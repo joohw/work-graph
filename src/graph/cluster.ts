@@ -218,3 +218,15 @@ export function boundaryView(doc: GraphDocument, clusterId: string): { nodes: No
 
   return { nodes, edges };
 }
+
+// Delete a cluster as a whole: its members and every edge touching the cluster or a member are removed.
+export function deleteCluster(doc: GraphDocument, clusterId: string): GraphDocument {
+  const cluster = doc.nodes.find((n) => n.id === clusterId);
+  if (!cluster) return doc;
+  const { members = [] } = cluster.data as Partial<ClusterData>;
+  const gone = new Set<string>([clusterId, ...members]);
+  return {
+    nodes: doc.nodes.filter((n) => !gone.has(n.id)),
+    edges: doc.edges.filter((e) => !gone.has(e.source) && !gone.has(e.target)),
+  };
+}

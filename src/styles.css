@@ -374,3 +374,28 @@ button:disabled {
   gap: 6px;
   color: var(--muted-foreground);
 }
+
+/* Selection: an outline drawn outside every node border, offset 3px from the edge. */
+.react-flow__node-default.selected,
+.react-flow__node.selected > .calc-node,
+.react-flow__node.selected > .cluster-node,
+.react-flow__node.selected > .boundary-node {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+
+.react-flow__node-default.selected {
+  border-color: var(--border);
+}
+
+/* Placement mode: the canvas shows a crosshair until a node is placed or Escape is pressed. */
+.canvas.placing .react-flow__pane {
+  cursor: crosshair;
+}
+
+/* Armed palette tool: shows which kind the next canvas click will place. */
+.toolbar button.armed {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+}

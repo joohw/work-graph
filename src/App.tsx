@@ -4,9 +4,11 @@ import {
   Controls,
   Position,
   ReactFlow,
+  ReactFlowProvider,
   addEdge,
   applyEdgeChanges,
   applyNodeChanges,
+  useReactFlow,
   type Connection,
   type EdgeChange,
   type Node,
@@ -16,19 +18,37 @@ import '@xyflow/react/dist/style.css';
 import { ClusterDialog } from './ClusterDialog';
 import { CALC_ADD, CALC_FORMAT, CALC_NUMBER, evaluateCalc, resetNumbers, stepNumbers } from './calc/calc';
 import { CalcContext } from './calc/context';
-import { BOUNDARY_IN, BOUNDARY_OUT, createCluster, dissolveCluster, type ClusterData } from './graph/cluster';
+import {
+  BOUNDARY_IN,
+  BOUNDARY_OUT,
+  createCluster,
+  deleteCluster,
+  dissolveCluster,
+  type ClusterData,
+} from './graph/cluster';
 import { initialDocument, useSharedDocument, type GraphDocument } from './graph/store';
 import { nodeTypes } from './nodeTypes';
 
-type CalcKind = typeof CALC_NUMBER | typeof CALC_ADD | typeof CALC_FORMAT;
+type PaletteKind = typeof CALC_NUMBER | typeof CALC_ADD | typeof CALC_FORMAT | typeof BOUNDARY_IN | typeof BOUNDARY_OUT;
 
 // Playback advances every number node by its step once per second.
 const TICK_MS = 1000;
 
-export function App() {
+const defaultData: Record<PaletteKind, Record<string, unknown>> = {
+  [CALC_NUMBER]: { label: '数字', value: 1, initial: 1, step: 1 },
+  [CALC_ADD]: {},
+  [CALC_FORMAT]: { precision: 2, grouping: true },
+  [BOUNDARY_IN]: { label: '入口' },
+  [BOUNDARY_OUT]: { label: '出口' },
+};
+
+function Editor() {
   const [doc, setDoc] = useSharedDocument(initialDocument);
   const [openClusterId, setOpenClusterId] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  // Palette tool armed for placement: the next canvas click places one node of this kind.
+  const [tool, setTool] = useState<PaletteKind | null>(null);
+  const { screenToFlowPosition } = useReactFlow();
 
   // Hidden members are kept in the document; edges touching them are hidden too.
   const { nodes, edges } = useMemo(() => {
@@ -63,38 +83,48 @@ export function App() {
     setDoc((d) => ({ ...d, nodes: resetNumbers(d.nodes) }));
   }, [setDoc]);
 
-  const addCalcNode = useCallback(
-    (kind: CalcKind) =>
-      setDoc((d) => {
-        const data: Record<string, unknown> =
-          kind === CALC_NUMBER
-            ? { label: '数字', value: 1, initial: 1, step: 1 }
-            : kind === CALC_FORMAT
-              ? { precision: 2, grouping: true }
-              : {};
-        const node: Node = {
-          id: `${kind}-${Date.now()}`,
-          type: kind,
-          position: { x: 0, y: 360 + (d.nodes.length % 4) * 110 },
-          sourcePosition: Position.Right,
-          targetPosition: Position.Left,
-          data,
-        };
-        return { ...d, nodes: [...d.nodes, node] };
-      }),
-    [setDoc],
+  // Place a node of the armed kind at the clicked canvas point. The tool stays armed for repeated placement.
+  const onPaneClick = useCallback(
+    (event: React.MouseEvent) => {
+      if (!tool) return;
+      const position = screenToFlowPosition({ x: event.clientX, y: event.clientY });
+      setDoc((d) => ({
+        ...d,
+        nodes: [
+          ...d.nodes,
+          {
+            id: `${tool}-${Date.now()}`,
+            type: tool,
+            position,
+            sourcePosition: Position.Right,
+            targetPosition: Position.Left,
+            data: { ...defaultData[tool] },
+          },
+        ],
+      }));
+    },
+    [tool, screenToFlowPosition, setDoc],
   );
+
+  // Escape disarms the tool.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setTool(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const onNodesChange = useCallback(
     (changes: NodeChange[]) =>
       setDoc((d) => {
-        // Deleting a cluster dissolves it first, so its members and boundary edges are kept.
-        const removed = changes.flatMap((c) =>
+        // Deleting a cluster removes it and all its members as one unit.
+        const removedClusters = changes.flatMap((c) =>
           c.type === 'remove' && d.nodes.some((n) => n.id === c.id && n.type === 'cluster') ? [c.id] : [],
         );
         let base: GraphDocument = d;
-        for (const id of removed) base = dissolveCluster(base, id);
-        const rest = changes.filter((c) => !(c.type === 'remove' && removed.includes(c.id)));
+        for (const id of removedClusters) base = deleteCluster(base, id);
+        const rest = changes.filter((c) => !(c.type === 'remove' && removedClusters.includes(c.id)));
 
         let nodes = applyNodeChanges(rest, base.nodes);
         // Dragging a cluster moves its hidden members by the same offset.
@@ -110,7 +140,7 @@ export function App() {
             members.includes(n.id) ? { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } } : n,
           );
         }
-        return { ...base, nodes };
+        return { ...base, nodes: nodes.filter((n) => !removedClusters.includes(n.id)) };
       }),
     [setDoc],
   );
@@ -132,23 +162,9 @@ export function App() {
     });
   }, [setDoc]);
 
+  // 拆散 only dissolves clusters; it never deletes.
   const uncluster = useCallback(() => {
     setDoc((d) => d.nodes.reduce((acc, n) => (n.selected && n.type === 'cluster' ? dissolveCluster(acc, n.id) : acc), d));
-  }, [setDoc]);
-
-  const addPlaceholder = useCallback((type: typeof BOUNDARY_IN | typeof BOUNDARY_OUT) => {
-    setDoc((d) => ({
-      ...d,
-      nodes: [
-        ...d.nodes,
-        {
-          id: `${type}-${Date.now()}`,
-          type,
-          position: { x: 0, y: 240 },
-          data: { label: type === BOUNDARY_IN ? '入口' : '出口' },
-        },
-      ],
-    }));
   }, [setDoc]);
 
   useEffect(() => {
@@ -166,19 +182,31 @@ export function App() {
     if (node.type === 'cluster') setOpenClusterId(node.id);
   }, []);
 
+  const pick = (kind: PaletteKind) => setTool((t) => (t === kind ? null : kind));
+  const toolButton = (kind: PaletteKind, label: string) => (
+    <button
+      type="button"
+      aria-pressed={tool === kind}
+      className={tool === kind ? 'armed' : undefined}
+      onClick={() => pick(kind)}
+    >
+      {label}
+    </button>
+  );
+
   return (
     <CalcContext.Provider value={calcContext}>
       <div className="app">
         <header className="app-header">
           <strong>work-graph</strong>
-          <div className="toolbar edit">
+          <div className="toolbar edit" role="toolbar" aria-label="放置工具">
+            {toolButton(BOUNDARY_IN, '入口')}
+            {toolButton(BOUNDARY_OUT, '出口')}
+            {toolButton(CALC_NUMBER, '数字')}
+            {toolButton(CALC_ADD, '加法')}
+            {toolButton(CALC_FORMAT, '格式化')}
             <button type="button" onClick={cluster}>打组 Ctrl+G</button>
             <button type="button" onClick={uncluster}>拆散 Ctrl+Shift+G</button>
-            <button type="button" onClick={() => addPlaceholder(BOUNDARY_IN)}>+ 入口</button>
-            <button type="button" onClick={() => addPlaceholder(BOUNDARY_OUT)}>+ 出口</button>
-            <button type="button" onClick={() => addCalcNode(CALC_NUMBER)}>+ 数字</button>
-            <button type="button" onClick={() => addCalcNode(CALC_ADD)}>+ 加法</button>
-            <button type="button" onClick={() => addCalcNode(CALC_FORMAT)}>+ 格式化</button>
           </div>
           <div className="toolbar playback" role="group" aria-label="播放控制">
             <button type="button" aria-pressed={running} onClick={() => setRunning((r) => !r)}>
@@ -187,7 +215,7 @@ export function App() {
             <button type="button" onClick={reset}>重置</button>
           </div>
         </header>
-        <main className="canvas">
+        <main className={`canvas${tool ? ' placing' : ''}`}>
           <ReactFlow
             nodes={nodes}
             edges={edges}
@@ -196,6 +224,7 @@ export function App() {
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
             onNodeDoubleClick={onNodeDoubleClick}
+            onPaneClick={onPaneClick}
             selectionOnDrag
             panOnDrag={[1, 2]}
             deleteKeyCode={['Delete']}
@@ -210,5 +239,13 @@ export function App() {
         )}
       </div>
     </CalcContext.Provider>
+  );
+}
+
+export function App() {
+  return (
+    <ReactFlowProvider>
+      <Editor />
+    </ReactFlowProvider>
   );
 }
