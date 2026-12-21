@@ -272,6 +272,7 @@ function Editor() {
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
             isValidConnection={isValidConnection}
+            connectionRadius={48}
             onNodeDoubleClick={onNodeDoubleClick}
             onNodeContextMenu={(event, node) => openMenu(event, node.id)}
             onSelectionContextMenu={(event) => openMenu(event)}

@@ -319,8 +319,9 @@ button:disabled {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  min-width: 170px;
-  padding: 10px 12px;
+  min-width: 200px;
+  min-height: 64px;
+  padding: 12px 14px;
   border: var(--border-width) solid var(--border);
   border-radius: var(--panel-radius);
   background: var(--card);
@@ -457,4 +458,10 @@ button:disabled {
   font-size: var(--type-caption);
   white-space: nowrap;
   box-shadow: var(--shadow-panel);
+}
+
+/* Larger drop target: calc nodes are bigger and their handles have a wider hit area. */
+.calc-node .react-flow__handle {
+  width: 14px;
+  height: 14px;
 }
