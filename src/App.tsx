@@ -13,11 +13,12 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { ClusterDialog } from './ClusterDialog';
+import { BoundaryNode } from './BoundaryNode';
 import { ClusterNode } from './ClusterNode';
-import { createCluster, dissolveCluster, type ClusterData } from './graph/cluster';
+import { BOUNDARY_IN, BOUNDARY_OUT, createCluster, dissolveCluster, type ClusterData } from './graph/cluster';
 import { initialDocument, useSharedDocument, type GraphDocument } from './graph/store';
 
-const nodeTypes = { cluster: ClusterNode };
+const nodeTypes = { cluster: ClusterNode, [BOUNDARY_IN]: BoundaryNode, [BOUNDARY_OUT]: BoundaryNode };
 
 export function App() {
   const [doc, setDoc] = useSharedDocument(initialDocument);
@@ -83,6 +84,21 @@ export function App() {
     setDoc((d) => d.nodes.reduce((acc, n) => (n.selected && n.type === 'cluster' ? dissolveCluster(acc, n.id) : acc), d));
   }, [setDoc]);
 
+  const addPlaceholder = useCallback((type: typeof BOUNDARY_IN | typeof BOUNDARY_OUT) => {
+    setDoc((d) => ({
+      ...d,
+      nodes: [
+        ...d.nodes,
+        {
+          id: `${type}-${Date.now()}`,
+          type,
+          position: { x: 0, y: 240 },
+          data: { label: type === BOUNDARY_IN ? '入口' : '出口' },
+        },
+      ],
+    }));
+  }, [setDoc]);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'g') return;
@@ -105,6 +121,8 @@ export function App() {
         <div className="toolbar">
           <button type="button" onClick={cluster}>打组 Ctrl+G</button>
           <button type="button" onClick={uncluster}>拆散 Ctrl+Shift+G</button>
+          <button type="button" onClick={() => addPlaceholder(BOUNDARY_IN)}>+ 入口</button>
+          <button type="button" onClick={() => addPlaceholder(BOUNDARY_OUT)}>+ 出口</button>
         </div>
       </header>
       <main className="canvas">
