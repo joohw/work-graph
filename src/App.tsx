@@ -3,6 +3,7 @@ import {
   Background,
   Controls,
   MiniMap,
+  Position,
   ReactFlow,
   addEdge,
   applyEdgeChanges,
@@ -15,11 +16,14 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 
+// Data flows left to right: input handles on the left, output handles on the right.
+const flowHandles = { sourcePosition: Position.Right, targetPosition: Position.Left };
+
 const initialNodes: Node[] = [
-  { id: 'client', position: { x: 0, y: 80 }, data: { label: 'Client' } },
-  { id: 'gateway', position: { x: 220, y: 80 }, data: { label: 'Gateway' } },
-  { id: 'router', position: { x: 440, y: 80 }, data: { label: 'Router' } },
-  { id: 'upstream', position: { x: 660, y: 80 }, data: { label: 'Upstream' } },
+  { id: 'client', position: { x: 0, y: 80 }, data: { label: 'Client' }, ...flowHandles },
+  { id: 'gateway', position: { x: 220, y: 80 }, data: { label: 'Gateway' }, ...flowHandles },
+  { id: 'router', position: { x: 440, y: 80 }, data: { label: 'Router' }, ...flowHandles },
+  { id: 'upstream', position: { x: 660, y: 80 }, data: { label: 'Upstream' }, ...flowHandles },
 ];
 
 const initialEdges: Edge[] = [
