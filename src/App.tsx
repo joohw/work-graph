@@ -198,6 +198,7 @@ export function App() {
             onNodeDoubleClick={onNodeDoubleClick}
             selectionOnDrag
             panOnDrag={[1, 2]}
+            deleteKeyCode={['Delete']}
             fitView
           >
             <Background />
