@@ -86,7 +86,8 @@ Rules:
 
 - Persisted per node: `id`, `type`, `position`, `data`, `hidden`, `sourcePosition`, and `targetPosition`, each when set.
 - Persisted per edge: `id`, `source`, `target`, `sourceHandle`, `targetHandle`, `animated`, and `data` (cluster boundary information), each when set.
-- Not persisted: selection, measured sizes, viewport, drag state, computed values, and running state. Values are recomputed on every run.
+- Not persisted in the document: selection, measured sizes, drag state, computed values, and running state. Values are recomputed on every run.
+- The viewport (pan and zoom) is saved in localStorage under its own key, updated on every move. It is kept out of the document so exported files do not depend on the view.
 - `data` holds node settings only, for example a number's `value`, a code node's `code`, or an agent's `prompt`. Every field has a default in code, so a missing field is not an error.
 - Old data does not need to be migrated (see AGENTS.md). A changed format bumps `version`, and documents with any other version are refused with a message.
 - Unknown node types are kept on load, written back unchanged, and drawn as a placeholder. An older app must not delete nodes it does not understand.
@@ -106,7 +107,7 @@ index.html -> src/main.tsx -> src/App.tsx
 
 - `App.tsx` owns graph state and the display timeline (delays, running states). Once the backend exists, it does not compute node values itself.
 - Graph logic lives in `src/graph/`: document types, format checks, and import/export.
-- Pure calculation logic is shared by the browser and the backend, so both evaluate the same way.
+- Evaluation lives only in the backend (`server/evaluate.ts`). The browser keeps node constants, editing helpers, and the display timeline in `src/calc/`.
 - Node renderers live in `src/calc/` for now and should move to `src/nodes/` once there are more custom node types.
 
 ## Calculation and Execution
@@ -153,6 +154,7 @@ Agent and GitHub nodes have a timeout set in code. The execute node has no timeo
 - Drag a node to move it.
 - Drag from a node handle to another node to create an edge.
 - Select a node or edge and press Delete to remove it.
+- Ctrl+C copies the selected nodes and the edges between them. Ctrl+V pastes them at the mouse position, selected, with new ids. The clipboard lives in memory for the current window; clusters are not copied.
 - Mouse wheel or pinch zooms; drag on the empty canvas pans.
 - Controls provide zoom in/out and fit view. The minimap shows the whole graph.
 
@@ -189,7 +191,7 @@ Agent and GitHub nodes have a timeout set in code. The execute node has no timeo
 ### Phase 6: Backend Execution
 
 - Add `server/` (Node, TypeScript) with `POST /api/run`.
-- Move pure calculation logic to a module shared by the browser and the backend.
+- Move evaluation from the browser to `server/evaluate.ts`, which returns values and timing per node.
 - Evaluate in the backend. Keep the display timeline and running states in the browser.
 - Run execute nodes in the backend.
 
