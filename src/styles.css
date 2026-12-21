@@ -202,16 +202,17 @@ button:disabled {
 
 .cluster-count {
   position: absolute;
-  top: -8px;
-  right: -8px;
-  min-width: 20px;
+  top: 6px;
+  right: 6px;
+  z-index: 1;
+  min-width: 22px;
   height: 20px;
   padding: 0 6px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--ring);
   border-radius: 999px;
-  background: var(--card);
-  color: var(--muted-foreground);
-  font-size: 11px;
+  background: var(--foreground);
+  color: var(--background);
+  font-size: var(--type-caption);
   font-weight: 600;
   line-height: 18px;
   text-align: center;
