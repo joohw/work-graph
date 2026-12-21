@@ -11,6 +11,7 @@ work-graph is an open-source, minimalist web app for visualizing and editing dat
 | `src/` | Application source (React + TypeScript) |
 | `index.html` | Vite entry HTML |
 | `docs/` | Design notes and decisions |
+| `server/` | Local calculation backend (`POST /api/run`); evaluates graphs for the browser |
 
 ## Tech Stack
 
@@ -24,6 +25,7 @@ work-graph is an open-source, minimalist web app for visualizing and editing dat
 
 - Install: `npm install`
 - Dev server: `npm run dev`
+- Calculation backend: `npm run server` (port 8787). Run it alongside the dev server; Vite proxies `/api` to it.
 - Type check: `npm run check`
 - Build: `npm run build`
 
