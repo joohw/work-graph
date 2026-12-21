@@ -21,7 +21,7 @@ import { ContextMenu, type MenuItem } from './ContextMenu';
 import { HoldTracker } from './HoldTracker';
 import type { HoldLatest } from './useHoldToReplace';
 import { NOTE } from './NoteNode';
-import { CALC_ACTIVATE, CALC_ARGMAX, CALC_DRAW, CALC_LOAD, DRAW_PIXELS, CALC_ADD, CALC_DELAY, CALC_EXEC, CALC_FORMAT, CALC_MATADD, CALC_MATMUL, CALC_MATRIX, CALC_NUMBER, CALC_TRANSPOSE, canConnect, type ExecData, isOccupiedSingle, nextInputHandle, replaceInput, resetNumbers, type CalcValue, type RunResult } from './calc/calc';
+import { CALC_DELAY, CALC_EXEC, NODE_KINDS, canConnect, isOccupiedSingle, kindOf, nextInputHandle, replaceInput, resetNumbers, type CalcValue, type ExecData, type RunResult } from './calc/calc';
 import { runGraph } from './calc/api';
 import { CalcContext } from './calc/context';
 import {
@@ -46,23 +46,8 @@ import { PixelIcon } from './calc/PixelIcon';
 import { copyNodes, pasteClipboard, type Clipboard } from './graph/clipboard';
 import { nodeTypes } from './nodeTypes';
 
-type PaletteKind =
-  | typeof CALC_NUMBER
-  | typeof CALC_ADD
-  | typeof CALC_FORMAT
-  | typeof CALC_DELAY
-  | typeof CALC_EXEC
-  | typeof CALC_MATRIX
-  | typeof CALC_TRANSPOSE
-  | typeof CALC_MATMUL
-  | typeof CALC_MATADD
-  | typeof CALC_ACTIVATE
-  | typeof CALC_DRAW
-  | typeof CALC_LOAD
-  | typeof CALC_ARGMAX
-  | typeof NOTE
-  | typeof BOUNDARY_IN
-  | typeof BOUNDARY_OUT;
+// A palette entry is a node type: calculator kinds come from NODE_KINDS, the rest are listed below.
+type PaletteKind = string;
 
 // Minimum time the running state stays visible before a one-shot result is shown.
 const RUN_FEEDBACK_MS = 450;
@@ -75,24 +60,16 @@ function without(ids: ReadonlySet<string>, id: string): ReadonlySet<string> {
   return next;
 }
 
-const defaultData: Record<PaletteKind, Record<string, unknown>> = {
-  [CALC_NUMBER]: { label: '数字', value: 1, initial: 1 },
-  [CALC_ADD]: {},
-  [CALC_FORMAT]: { precision: 2, grouping: true },
-  [CALC_DELAY]: { label: '延迟', ms: 1000 },
-  [CALC_EXEC]: { label: '执行', code: 'return inputs.reduce((sum, v) => sum + Number(v), 0);' },
-  [CALC_MATRIX]: { label: '矩阵', text: '1 0; 0 1' },
-  [CALC_TRANSPOSE]: {},
-  [CALC_MATMUL]: {},
-  [CALC_MATADD]: {},
-  [CALC_ACTIVATE]: { fn: 'sigmoid' },
-  [CALC_DRAW]: { pixels: new Array<number>(DRAW_PIXELS).fill(0) },
-  [CALC_LOAD]: { file: '', keys: [] },
-  [CALC_ARGMAX]: {},
+// Data a new node starts with. Calculator kinds come from their NODE_KINDS entry.
+const placedData: Record<string, Record<string, unknown>> = {
   [NOTE]: { text: '' },
   [BOUNDARY_IN]: { label: '入口' },
   [BOUNDARY_OUT]: { label: '出口' },
 };
+
+function defaultDataOf(kind: PaletteKind): Record<string, unknown> {
+  return kindOf(kind)?.defaultData ?? placedData[kind] ?? {};
+}
 
 interface MenuState {
   x: number;
@@ -284,7 +261,7 @@ function Editor() {
             position,
             sourcePosition: Position.Right,
             targetPosition: Position.Left,
-            data: { ...defaultData[tool] },
+            data: { ...defaultDataOf(tool) },
           },
         ],
       }));
@@ -491,6 +468,7 @@ function Editor() {
   const pick = (kind: PaletteKind) => setTool((t) => (t === kind ? null : kind));
   const toolButton = (kind: PaletteKind, label: string) => (
     <button
+      key={kind}
       type="button"
       aria-pressed={tool === kind}
       className={tool === kind ? 'armed' : undefined}
@@ -518,19 +496,7 @@ function Editor() {
           <div className="toolbar edit" role="toolbar" aria-label="放置工具">
             {toolButton(BOUNDARY_IN, '入口')}
             {toolButton(BOUNDARY_OUT, '出口')}
-            {toolButton(CALC_NUMBER, '数字')}
-            {toolButton(CALC_ADD, '加法')}
-            {toolButton(CALC_FORMAT, '格式化')}
-            {toolButton(CALC_DELAY, '延迟')}
-            {toolButton(CALC_EXEC, '执行')}
-            {toolButton(CALC_MATRIX, '矩阵')}
-            {toolButton(CALC_TRANSPOSE, '转置')}
-            {toolButton(CALC_MATMUL, '矩阵乘')}
-            {toolButton(CALC_MATADD, '矩阵加')}
-            {toolButton(CALC_ACTIVATE, '激活')}
-            {toolButton(CALC_DRAW, '画板')}
-            {toolButton(CALC_LOAD, '读取')}
-            {toolButton(CALC_ARGMAX, '取最大')}
+            {NODE_KINDS.filter((k) => k.palette).map((k) => toolButton(k.type, k.label))}
             {toolButton(NOTE, '注释')}
           </div>
         </header>

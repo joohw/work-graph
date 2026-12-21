@@ -171,62 +171,63 @@ function loadMatrix(file: string, key: string): Matrix {
   return m as Matrix;
 }
 
+// How each kind is computed, keyed by the same type as NODE_KINDS in src/calc/calc.ts.
+// A kind without an entry has no value (for example a note, or a cluster).
+type Compute = (node: Node, inputs: CalcValue[]) => CalcValue;
+
+const COMPUTE: Record<string, Compute> = {
+  [CALC_ARGMAX]: (_node, inputs) => {
+    const [a] = requireInputs(inputs, 1, '取最大');
+    // Position of the largest value, counted from 0 over all elements in row order.
+    const flat = typeof a === 'number' ? [a] : asMatrix(a, '取最大').flat();
+    let best = 0;
+    flat.forEach((x, i) => {
+      if (x > flat[best]) best = i;
+    });
+    return best;
+  },
+  [CALC_DRAW]: (node) => {
+    // The painted grid as one row of DRAW_PIXELS values, ready for a matrix product.
+    const pixels = (node.data as Partial<DrawData>).pixels ?? [];
+    return [Array.from({ length: DRAW_PIXELS }, (_, i) => (pixels[i] ? 1 : 0))];
+  },
+  [CALC_ACTIVATE]: (node, inputs) => {
+    const [a] = requireInputs(inputs, 1, '激活');
+    const fn = (node.data as Partial<ActivateData>).fn ?? 'sigmoid';
+    if (fn === 'softmax') return softmaxRows(asMatrix(a, '激活'));
+    return mapElements(a, ACTIVATIONS[fn], '激活');
+  },
+  [CALC_MATRIX]: (node) => parseMatrix((node.data as Partial<MatrixData>).text ?? ''),
+  [CALC_TRANSPOSE]: (_node, inputs) => {
+    const [a] = requireInputs(inputs, 1, '转置');
+    return transpose(asMatrix(a, '转置'));
+  },
+  [CALC_MATMUL]: (_node, inputs) => {
+    const [a, b] = requireInputs(inputs, 2, '矩阵乘');
+    return multiply(asMatrix(a, '矩阵乘'), asMatrix(b, '矩阵乘'));
+  },
+  [CALC_MATADD]: (_node, inputs) => {
+    if (inputs.length === 0 || inputs.some((v) => v === undefined)) throw new Error('矩阵加需要至少 1 个有效输入');
+    return addMatrices(inputs.map((v) => asMatrix(v, '矩阵加')));
+  },
+  [CALC_NUMBER]: (node) => (node.data as Partial<NumberData>).value ?? 0,
+  [CALC_ADD]: (_node, inputs) =>
+    trimFloat(inputs.reduce<number>((sum, v) => (typeof v === 'number' ? sum + v : sum), 0)),
+  [CALC_FORMAT]: (node, inputs) => {
+    const { precision = 2, grouping = true } = node.data as Partial<FormatData>;
+    // Single-input node: anything other than exactly one input has no value.
+    if (inputs.length !== 1) return '—';
+    const v = inputs[0];
+    return typeof v === 'number' ? formatNumber(v, precision, grouping) : '—';
+  },
+  // The value is passed through unchanged; the wait is applied by scheduleCalc.
+  [CALC_DELAY]: (_node, inputs) => (inputs.length === 1 ? inputs[0] : undefined),
+  [CALC_EXEC]: (node, inputs) => runExec((node.data as Partial<ExecData>).code ?? '', inputs),
+};
+
 function compute(node: Node, inputs: CalcValue[]): CalcValue {
-  switch (node.type) {
-    case CALC_ARGMAX: {
-      const [a] = requireInputs(inputs, 1, '取最大');
-      // Position of the largest value, counted from 0 over all elements in row order.
-      const flat = typeof a === 'number' ? [a] : asMatrix(a, '取最大').flat();
-      let best = 0;
-      flat.forEach((x, i) => {
-        if (x > flat[best]) best = i;
-      });
-      return best;
-    }
-    case CALC_DRAW: {
-      // The painted grid as one row of DRAW_PIXELS values, ready for a matrix product.
-      const pixels = (node.data as Partial<DrawData>).pixels ?? [];
-      return [Array.from({ length: DRAW_PIXELS }, (_, i) => (pixels[i] ? 1 : 0))];
-    }
-    case CALC_ACTIVATE: {
-      const [a] = requireInputs(inputs, 1, '激活');
-      const fn = (node.data as Partial<ActivateData>).fn ?? 'sigmoid';
-      if (fn === 'softmax') return softmaxRows(asMatrix(a, '激活'));
-      return mapElements(a, ACTIVATIONS[fn], '激活');
-    }
-    case CALC_MATRIX:
-      return parseMatrix((node.data as Partial<MatrixData>).text ?? '');
-    case CALC_TRANSPOSE: {
-      const [a] = requireInputs(inputs, 1, '转置');
-      return transpose(asMatrix(a, '转置'));
-    }
-    case CALC_MATMUL: {
-      const [a, b] = requireInputs(inputs, 2, '矩阵乘');
-      return multiply(asMatrix(a, '矩阵乘'), asMatrix(b, '矩阵乘'));
-    }
-    case CALC_MATADD: {
-      if (inputs.length === 0 || inputs.some((v) => v === undefined)) throw new Error('矩阵加需要至少 1 个有效输入');
-      return addMatrices(inputs.map((v) => asMatrix(v, '矩阵加')));
-    }
-    case CALC_NUMBER:
-      return (node.data as Partial<NumberData>).value ?? 0;
-    case CALC_ADD:
-      return trimFloat(inputs.reduce<number>((sum, v) => (typeof v === 'number' ? sum + v : sum), 0));
-    case CALC_FORMAT: {
-      const { precision = 2, grouping = true } = node.data as Partial<FormatData>;
-      // Single-input node: anything other than exactly one input has no value.
-      if (inputs.length !== 1) return '—';
-      const v = inputs[0];
-      return typeof v === 'number' ? formatNumber(v, precision, grouping) : '—';
-    }
-    case CALC_DELAY:
-      // The value is passed through unchanged; the wait is applied by scheduleCalc.
-      return inputs.length === 1 ? inputs[0] : undefined;
-    case CALC_EXEC:
-      return runExec((node.data as Partial<ExecData>).code ?? '', inputs);
-    default:
-      return undefined;
-  }
+  const fn = COMPUTE[node.type ?? ''];
+  return fn ? fn(node, inputs) : undefined;
 }
 
 // Incoming edges for each node, in input-slot order: the first input is the edge on in-0, then in-1, and so on.

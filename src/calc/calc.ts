@@ -141,26 +141,59 @@ export function resetNumbers(nodes: Node[]): Node[] {
 // none: no inputs (a source). single: at most one input. multi: any number of inputs.
 export type InputMode = 'none' | 'single' | 'multi';
 
-export const INPUT_MODE: Record<string, InputMode> = {
-  [CALC_NUMBER]: 'none',
-  [CALC_ADD]: 'multi',
-  [CALC_FORMAT]: 'single',
-  [CALC_DELAY]: 'single',
-  [CALC_EXEC]: 'multi',
-  [CALC_MATRIX]: 'none',
-  [CALC_TRANSPOSE]: 'single',
+// One entry per calculator node kind: the single place that says what a kind is called in the palette,
+// what it accepts, and what a new node starts with. The browser draws kinds from this table; the backend
+// computes them from its own table keyed by the same `type`. A new kind needs an entry here, a compute
+// function on the backend, and a component in the browser.
+export interface NodeKind {
+  type: string;
+  // Name shown in the palette.
+  label: string;
+  inputs: InputMode;
+  // Whether the palette offers this kind. Kinds that are not offered still load and compute.
+  palette: boolean;
+  defaultData: Record<string, unknown>;
+}
+
+// Palette order follows this table.
+export const NODE_KINDS: NodeKind[] = [
+  { type: CALC_NUMBER, label: '数字', inputs: 'none', palette: true, defaultData: { label: '数字', value: 1, initial: 1 } },
+  { type: CALC_ADD, label: '加法', inputs: 'multi', palette: true, defaultData: {} },
+  { type: CALC_FORMAT, label: '格式化', inputs: 'single', palette: true, defaultData: { precision: 2, grouping: true } },
+  { type: CALC_DELAY, label: '延迟', inputs: 'single', palette: true, defaultData: { label: '延迟', ms: 1000 } },
+  {
+    type: CALC_EXEC,
+    label: '执行',
+    inputs: 'multi',
+    palette: true,
+    defaultData: { label: '执行', code: 'return inputs.reduce((sum, v) => sum + Number(v), 0);' },
+  },
+  { type: CALC_MATRIX, label: '矩阵', inputs: 'none', palette: true, defaultData: { label: '矩阵', text: '1 0; 0 1' } },
+  { type: CALC_TRANSPOSE, label: '转置', inputs: 'single', palette: true, defaultData: {} },
   // A×B: the first input is A and the second is B, in handle order.
-  [CALC_MATMUL]: 'multi',
-  [CALC_MATADD]: 'multi',
-  [CALC_ACTIVATE]: 'single',
-  [CALC_DRAW]: 'none',
-  [CALC_LOAD]: 'none',
-  [CALC_ARGMAX]: 'single',
-};
+  { type: CALC_MATMUL, label: '矩阵乘', inputs: 'multi', palette: true, defaultData: {} },
+  { type: CALC_MATADD, label: '矩阵加', inputs: 'multi', palette: true, defaultData: {} },
+  { type: CALC_ACTIVATE, label: '激活', inputs: 'single', palette: true, defaultData: { fn: 'sigmoid' } },
+  {
+    type: CALC_DRAW,
+    label: '画板',
+    inputs: 'none',
+    palette: true,
+    defaultData: { pixels: new Array<number>(DRAW_PIXELS).fill(0) },
+  },
+  { type: CALC_LOAD, label: '读取', inputs: 'none', palette: true, defaultData: { file: '', keys: [] } },
+  { type: CALC_ARGMAX, label: '取最大', inputs: 'single', palette: true, defaultData: {} },
+];
+
+const KIND_BY_TYPE = new Map(NODE_KINDS.map((k) => [k.type, k] as const));
+
+export function kindOf(type: string | undefined): NodeKind | undefined {
+  return KIND_BY_TYPE.get(type ?? '');
+}
 
 // Non-calc nodes (default, cluster, placeholders) keep their existing behaviour: any number of inputs.
 export function inputModeOf(type: string | undefined): InputMode {
-  return INPUT_MODE[type ?? ''] ?? 'multi';
+  return kindOf(type)?.inputs ?? 'multi';
 }
 
 // Whether a new edge from source to target is allowed under the target's input rule.
