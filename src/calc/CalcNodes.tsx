@@ -32,7 +32,7 @@ export function CalcAddNode({ id }: NodeProps) {
   return (
     <div className="calc-node">
       <Handle type="target" position={Position.Left} />
-      <span className="calc-title">加法 +</span>
+      <span className="calc-title">加法 + · 多输入</span>
       <output className="calc-output">{typeof out === 'number' ? String(trimFloat(out)) : '—'}</output>
       <Handle type="source" position={Position.Right} />
     </div>
@@ -47,7 +47,7 @@ export function CalcFormatNode({ id, data }: NodeProps) {
   return (
     <div className="calc-node">
       <Handle type="target" position={Position.Left} />
-      <span className="calc-title">格式化</span>
+      <span className="calc-title">格式化 · 单输入</span>
       <output className="calc-output">{typeof out === 'string' ? out : '—'}</output>
       <div className="calc-row">
         <label className="calc-label">

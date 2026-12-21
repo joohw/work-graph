@@ -17,7 +17,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import { ClusterDialog } from './ClusterDialog';
 import { ContextMenu, type MenuItem } from './ContextMenu';
-import { CALC_ADD, CALC_FORMAT, CALC_NUMBER, evaluateCalc, resetNumbers } from './calc/calc';
+import { CALC_ADD, CALC_FORMAT, CALC_NUMBER, canConnect, evaluateCalc, resetNumbers } from './calc/calc';
 import { CalcContext } from './calc/context';
 import {
   BOUNDARY_IN,
@@ -154,9 +154,19 @@ function Editor() {
     [setDoc],
   );
 
+  // Only connections allowed by the target's input rule are added.
   const onConnect = useCallback(
-    (connection: Connection) => setDoc((d) => ({ ...d, edges: addEdge(connection, d.edges) })),
+    (connection: Connection) =>
+      setDoc((d) =>
+        canConnect(d.nodes, d.edges, connection) ? { ...d, edges: addEdge(connection, d.edges) } : d,
+      ),
     [setDoc],
+  );
+
+  // Invalid targets are not highlighted while dragging a line.
+  const isValidConnection = useCallback(
+    (connection: { source: string; target: string }) => canConnect(doc.nodes, doc.edges, connection),
+    [doc],
   );
 
   // 打组: wrap the selected nodes into one cluster.
@@ -249,6 +259,7 @@ function Editor() {
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
+            isValidConnection={isValidConnection}
             onNodeDoubleClick={onNodeDoubleClick}
             onNodeContextMenu={(event, node) => openMenu(event, node.id)}
             onSelectionContextMenu={(event) => openMenu(event)}

@@ -48,6 +48,8 @@ function compute(node: Node, inputs: CalcValue[]): CalcValue {
       return trimFloat(inputs.reduce<number>((sum, v) => (typeof v === 'number' ? sum + v : sum), 0));
     case CALC_FORMAT: {
       const { precision = 2, grouping = true } = node.data as Partial<FormatData>;
+      // Single-input node: anything other than exactly one input has no value.
+      if (inputs.length !== 1) return '—';
       const v = inputs[0];
       return typeof v === 'number' ? formatNumber(v, precision, grouping) : '—';
     }
@@ -97,4 +99,35 @@ export function resetNumbers(nodes: Node[]): Node[] {
     const d = n.data as Partial<NumberData>;
     return { ...n, data: { ...n.data, value: d.initial ?? 0 } };
   });
+}
+
+// How many incoming edges a node accepts.
+// none: no inputs (a source). single: at most one input. multi: any number of inputs.
+export type InputMode = 'none' | 'single' | 'multi';
+
+export const INPUT_MODE: Record<string, InputMode> = {
+  [CALC_NUMBER]: 'none',
+  [CALC_ADD]: 'multi',
+  [CALC_FORMAT]: 'single',
+};
+
+// Non-calc nodes (default, cluster, placeholders) keep their existing behaviour: any number of inputs.
+export function inputModeOf(type: string | undefined): InputMode {
+  return INPUT_MODE[type ?? ''] ?? 'multi';
+}
+
+// Whether a new edge from source to target is allowed under the target's input rule.
+export function canConnect(
+  nodes: Node[],
+  edges: Edge[],
+  connection: { source: string | null; target: string | null },
+): boolean {
+  const { source, target } = connection;
+  if (!source || !target || source === target) return false;
+  const targetNode = nodes.find((n) => n.id === target);
+  if (!targetNode) return false;
+  const mode = inputModeOf(targetNode.type);
+  if (mode === 'none') return false;
+  if (mode === 'single' && edges.some((e) => e.target === target)) return false;
+  return true;
 }
