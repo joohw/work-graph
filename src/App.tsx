@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import {
   Background,
   Controls,
@@ -16,6 +16,7 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { ClusterDialog } from './ClusterDialog';
+import { ContextMenu, type MenuItem } from './ContextMenu';
 import { CALC_ADD, CALC_FORMAT, CALC_NUMBER, evaluateCalc, resetNumbers, stepNumbers } from './calc/calc';
 import { CalcContext } from './calc/context';
 import {
@@ -42,12 +43,25 @@ const defaultData: Record<PaletteKind, Record<string, unknown>> = {
   [BOUNDARY_OUT]: { label: '出口' },
 };
 
+interface MenuState {
+  x: number;
+  y: number;
+  items: MenuItem[];
+}
+
+interface PointerLike {
+  preventDefault: () => void;
+  clientX: number;
+  clientY: number;
+}
+
 function Editor() {
   const [doc, setDoc] = useSharedDocument(initialDocument);
   const [openClusterId, setOpenClusterId] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   // Palette tool armed for placement: the next canvas click places one node of this kind.
   const [tool, setTool] = useState<PaletteKind | null>(null);
+  const [menu, setMenu] = useState<MenuState | null>(null);
   const { screenToFlowPosition } = useReactFlow();
 
   // Hidden members are kept in the document; edges touching them are hidden too.
@@ -85,7 +99,7 @@ function Editor() {
 
   // Place one node of the armed kind at the clicked canvas point, then disarm the tool.
   const onPaneClick = useCallback(
-    (event: React.MouseEvent) => {
+    (event: ReactMouseEvent) => {
       if (!tool) return;
       const position = screenToFlowPosition({ x: event.clientX, y: event.clientY });
       setTool(null);
@@ -107,7 +121,7 @@ function Editor() {
     [tool, screenToFlowPosition, setDoc],
   );
 
-  // Escape disarms the tool.
+  // Escape disarms the placement tool.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setTool(null);
@@ -156,6 +170,7 @@ function Editor() {
     [setDoc],
   );
 
+  // 打组: wrap the selected nodes into one cluster.
   const cluster = useCallback(() => {
     setDoc((d) => {
       const ids = d.nodes.filter((n) => n.selected).map((n) => n.id);
@@ -163,10 +178,36 @@ function Editor() {
     });
   }, [setDoc]);
 
-  // 拆散 only dissolves clusters; it never deletes.
+  // 拆散: dissolve the selected clusters. It never deletes members.
   const uncluster = useCallback(() => {
     setDoc((d) => d.nodes.reduce((acc, n) => (n.selected && n.type === 'cluster' ? dissolveCluster(acc, n.id) : acc), d));
   }, [setDoc]);
+
+  // Right-click menu for the canvas, a node, or a selection. A node that is not yet selected becomes the selection.
+  const openMenu = useCallback(
+    (event: PointerLike, clickedId?: string) => {
+      event.preventDefault();
+      const clicked = clickedId ? doc.nodes.find((n) => n.id === clickedId) : undefined;
+      const replaceSelection = clicked !== undefined && !clicked.selected;
+      if (replaceSelection) {
+        setDoc((d) => ({ ...d, nodes: d.nodes.map((n) => ({ ...n, selected: n.id === clickedId })) }));
+      }
+      const selected = replaceSelection ? [clicked] : doc.nodes.filter((n) => n.selected && !n.hidden);
+      const canGroup = selected.filter((n) => n.type !== 'cluster').length >= 2;
+      const canUngroup = selected.some((n) => n.type === 'cluster');
+      setMenu({
+        x: event.clientX,
+        y: event.clientY,
+        items: [
+          { label: '打组', hint: 'Ctrl+G', disabled: !canGroup, onSelect: cluster },
+          { label: '拆散', hint: 'Ctrl+Shift+G', disabled: !canUngroup, onSelect: uncluster },
+        ],
+      });
+    },
+    [doc, setDoc, cluster, uncluster],
+  );
+
+  const closeMenu = useCallback(() => setMenu(null), []);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -206,8 +247,6 @@ function Editor() {
             {toolButton(CALC_NUMBER, '数字')}
             {toolButton(CALC_ADD, '加法')}
             {toolButton(CALC_FORMAT, '格式化')}
-            <button type="button" onClick={cluster}>打组 Ctrl+G</button>
-            <button type="button" onClick={uncluster}>拆散 Ctrl+Shift+G</button>
           </div>
           <div className="toolbar playback" role="group" aria-label="播放控制">
             <button type="button" aria-pressed={running} onClick={() => setRunning((r) => !r)}>
@@ -225,6 +264,9 @@ function Editor() {
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
             onNodeDoubleClick={onNodeDoubleClick}
+            onNodeContextMenu={(event, node) => openMenu(event, node.id)}
+            onSelectionContextMenu={(event) => openMenu(event)}
+            onPaneContextMenu={(event) => openMenu(event)}
             onPaneClick={onPaneClick}
             selectionOnDrag
             panOnDrag={[1, 2]}
@@ -235,6 +277,7 @@ function Editor() {
             <Controls />
           </ReactFlow>
         </main>
+        {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={closeMenu} />}
         {openClusterId && (
           <ClusterDialog doc={doc} clusterId={openClusterId} onClose={() => setOpenClusterId(null)} />
         )}
