@@ -96,7 +96,7 @@ button:disabled {
   --xy-background-color: var(--background);
   --xy-background-pattern-dots-color-default: var(--border);
   --xy-edge-stroke-default: var(--muted-foreground);
-  --xy-edge-stroke-width-default: 1.5px;
+  --xy-edge-stroke-width-default: 3px;
   --xy-edge-stroke-selected-default: var(--foreground);
   --xy-handle-background-color-default: var(--card);
   --xy-handle-border-color-default: var(--muted-foreground);
@@ -162,8 +162,12 @@ button:disabled {
   border-color: var(--foreground);
 }
 
+.react-flow__edge-path {
+  stroke-width: 3px;
+}
+
 .react-flow__edge.selected .react-flow__edge-path {
-  stroke-width: 2px;
+  stroke-width: 4px;
 }
 
 /* Cluster: a larger rounded card with a dashed border to read as a container. */
