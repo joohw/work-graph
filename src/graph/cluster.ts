@@ -101,3 +101,80 @@ export function dissolveCluster(doc: GraphDocument, clusterId: string): GraphDoc
 
   return { nodes, edges };
 }
+
+export const BOUNDARY_IN = 'boundaryIn';
+export const BOUNDARY_OUT = 'boundaryOut';
+
+const NODE_WIDTH = 150;
+const BOUNDARY_GAP = 260;
+
+export function boundaryHeight(count: number): number {
+  return Math.max(MIN_HEIGHT, count * PORT_ROW + 12);
+}
+
+// Inside view of a cluster: the members plus one entry node on the left and one exit node on the right.
+// Every boundary connection becomes an edge to/from the entry/exit node, one handle per cluster port.
+export function boundaryView(doc: GraphDocument, clusterId: string): { nodes: Node[]; edges: Edge[] } {
+  const cluster = doc.nodes.find((n) => n.id === clusterId);
+  if (!cluster) return { nodes: [], edges: [] };
+
+  const { members = [], ports = [] } = cluster.data as Partial<ClusterData>;
+  const memberSet = new Set(members);
+  const inner: Node[] = doc.nodes
+    .filter((n) => memberSet.has(n.id))
+    .map(({ hidden: _hidden, selected: _selected, ...rest }) => rest as Node);
+
+  const minX = Math.min(...inner.map((n) => n.position.x));
+  const maxX = Math.max(...inner.map((n) => n.position.x)) + NODE_WIDTH;
+  const minY = Math.min(...inner.map((n) => n.position.y));
+  const maxY = Math.max(...inner.map((n) => n.position.y)) + MIN_HEIGHT;
+  const centerY = (minY + maxY) / 2;
+
+  const inPorts = ports.filter((p) => p.direction === 'in');
+  const outPorts = ports.filter((p) => p.direction === 'out');
+  const inId = `${clusterId}:entry`;
+  const outId = `${clusterId}:exit`;
+
+  const inHeight = boundaryHeight(inPorts.length);
+  const outHeight = boundaryHeight(outPorts.length);
+
+  const entry: Node = {
+    id: inId,
+    type: BOUNDARY_IN,
+    position: { x: minX - BOUNDARY_GAP, y: centerY - inHeight / 2 },
+    data: { ports: inPorts },
+    selectable: false,
+    draggable: false,
+  };
+  const exit: Node = {
+    id: outId,
+    type: BOUNDARY_OUT,
+    position: { x: maxX + BOUNDARY_GAP - NODE_WIDTH, y: centerY - outHeight / 2 },
+    data: { ports: outPorts },
+    selectable: false,
+    draggable: false,
+  };
+
+  const boundaryEdges: Edge[] = [
+    ...inPorts.map((p): Edge => ({
+      id: `in-${p.id}`,
+      source: inId,
+      sourceHandle: p.id,
+      target: p.innerNodeId,
+      targetHandle: p.innerHandle ?? undefined,
+      animated: true,
+    })),
+    ...outPorts.map((p): Edge => ({
+      id: `out-${p.id}`,
+      source: p.innerNodeId,
+      sourceHandle: p.innerHandle ?? undefined,
+      target: outId,
+      targetHandle: p.id,
+      animated: true,
+    })),
+  ];
+
+  const innerEdges = doc.edges.filter((e) => memberSet.has(e.source) && memberSet.has(e.target));
+
+  return { nodes: [entry, ...inner, exit], edges: [...boundaryEdges, ...innerEdges] };
+}

@@ -93,3 +93,20 @@ body,
   line-height: 18px;
   text-align: center;
 }
+.boundary-node {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 120px;
+  padding: 6px 10px;
+  border: 1px dashed #888;
+  border-radius: 8px;
+  background: #8882;
+  font-size: 12px;
+  opacity: 0.85;
+}
+
+.boundary-label {
+  font-weight: 600;
+}
