@@ -15,7 +15,7 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-ui);
-  font-size: 14px;
+  font-size: var(--type-body);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -48,9 +48,9 @@ button:disabled {
 }
 
 .app-header strong {
-  font-size: 15px;
+  font-size: var(--type-section);
   font-weight: 650;
-  letter-spacing: -0.2px;
+  letter-spacing: -0.5px;
 }
 
 .toolbar {
@@ -64,13 +64,13 @@ button:disabled {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 32px;
-  padding: 6px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  min-height: var(--control-height);
+  padding: 9px 13px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--control-radius);
   background: var(--card);
   color: var(--foreground);
-  font-size: 13px;
+  font-size: var(--type-caption);
   font-weight: 500;
   white-space: nowrap;
   transition: background-color 0.15s, border-color 0.15s;
@@ -136,7 +136,7 @@ button:disabled {
 /* Default node: card with border and soft shadow. */
 .react-flow__node-default > div,
 .react-flow__node-default {
-  font-size: 13px;
+  font-size: var(--type-caption);
 }
 
 .react-flow__handle {
@@ -163,11 +163,11 @@ button:disabled {
   width: 160px;
   padding: 8px 14px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--panel-radius);
   background: var(--card);
   color: var(--card-foreground);
   box-shadow: var(--shadow-panel);
-  font-size: 13px;
+  font-size: var(--type-caption);
 }
 
 .cluster-node::before {
@@ -214,7 +214,7 @@ button:disabled {
   border-radius: var(--radius-md);
   background: var(--muted);
   color: var(--muted-foreground);
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 
 .boundary-label {
@@ -240,7 +240,7 @@ button:disabled {
   width: min(900px, 92vw);
   height: min(640px, 84vh);
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--dialog-radius);
   background: var(--card);
   color: var(--card-foreground);
   box-shadow: var(--shadow-dialog);
@@ -257,13 +257,13 @@ button:disabled {
 }
 
 .dialog-header strong {
-  font-size: 15px;
+  font-size: var(--type-section);
   font-weight: 650;
 }
 
 .dialog-header .muted {
   color: var(--muted-foreground);
-  font-size: 12px;
+  font-size: var(--type-caption);
 }
 
 .dialog-close {
@@ -277,7 +277,7 @@ button:disabled {
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--muted-foreground);
-  font-size: 18px;
+  font-size: var(--type-section);
   line-height: 1;
 }
 
@@ -298,5 +298,5 @@ button:disabled {
 
 .empty {
   padding: 24px;
-  font-size: 13px;
+  font-size: var(--type-caption);
 }

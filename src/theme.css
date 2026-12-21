@@ -1,7 +1,24 @@
+/* Type scale and control metrics ported from clovapi (web/src/typography.css, base.css). */
+:root {
+  --font-ui: 'Outfit Variable', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-code: ui-monospace, 'Cascadia Code', Consolas, monospace;
+
+  --type-caption: 13px;
+  --type-body: 14px;
+  --type-section: 18px;
+  --type-title: 24px;
+  --type-display: 28px;
+
+  --control-height: 35px;
+  --control-height-sm: 30px;
+  --control-radius: 7px;
+  --panel-radius: 10px;
+  --dialog-radius: 13px;
+  --border-width: 1px;
+}
 /* Visual tokens ported from clovapi (web/src/shadcn.css). */
 
 :root {
-  --font-ui: 'Outfit Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
 
   --radius: 0.625rem;
   --radius-control: 7px;
