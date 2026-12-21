@@ -1,7 +1,7 @@
 import type { Edge, Node } from '@xyflow/react';
 import type { GraphDocument } from './store';
 
-// A port exposes one boundary connection of an inner node as a handle on the cluster.
+// A port exposes one boundary connection of an inner node as a handle on the cluster (outer view).
 export interface ClusterPort {
   id: string;
   direction: 'in' | 'out';
@@ -15,14 +15,28 @@ export interface ClusterData {
   ports: ClusterPort[];
 }
 
+export const BOUNDARY_IN = 'boundaryIn';
+export const BOUNDARY_OUT = 'boundaryOut';
+
+export interface BoundaryData {
+  // One handle per inner node: heads for the entry, terminals for the exit.
+  nodeIds: string[];
+}
+
 const MIN_HEIGHT = 40;
 const PORT_ROW = 20;
+const NODE_WIDTH = 150;
+const BOUNDARY_GAP = 260;
 
 // The cluster is drawn as one compact node; its height grows with the number of ports on the busier side.
 export function clusterHeight(ports: ClusterPort[]): number {
   const inputs = ports.filter((p) => p.direction === 'in').length;
   const outputs = ports.filter((p) => p.direction === 'out').length;
   return Math.max(MIN_HEIGHT, Math.max(inputs, outputs) * PORT_ROW + 12);
+}
+
+export function boundaryHeight(count: number): number {
+  return Math.max(MIN_HEIGHT, count * PORT_ROW + 12);
 }
 
 // Bind the given nodes into one cluster node.
@@ -102,27 +116,38 @@ export function dissolveCluster(doc: GraphDocument, clusterId: string): GraphDoc
   return { nodes, edges };
 }
 
-export const BOUNDARY_IN = 'boundaryIn';
-export const BOUNDARY_OUT = 'boundaryOut';
-
-const NODE_WIDTH = 150;
-const BOUNDARY_GAP = 260;
-
-export function boundaryHeight(count: number): number {
-  return Math.max(MIN_HEIGHT, count * PORT_ROW + 12);
+// Heads have no incoming edge from another member; terminals have no outgoing edge to another member.
+export function headsAndTerminals(members: Node[], edges: Edge[]): { heads: string[]; terminals: string[] } {
+  const ids = new Set(members.map((n) => n.id));
+  const hasIn = new Set<string>();
+  const hasOut = new Set<string>();
+  for (const e of edges) {
+    if (!ids.has(e.source) || !ids.has(e.target) || e.source === e.target) continue;
+    hasOut.add(e.source);
+    hasIn.add(e.target);
+  }
+  return {
+    heads: members.filter((n) => !hasIn.has(n.id)).map((n) => n.id),
+    terminals: members.filter((n) => !hasOut.has(n.id)).map((n) => n.id),
+  };
 }
 
-// Inside view of a cluster: the members plus one entry node on the left and one exit node on the right.
-// Every boundary connection becomes an edge to/from the entry/exit node, one handle per cluster port.
+// Inside view of a cluster: members plus a default entry node (left) and exit node (right).
+// The entry connects to every head node and the exit receives from every terminal node.
 export function boundaryView(doc: GraphDocument, clusterId: string): { nodes: Node[]; edges: Edge[] } {
   const cluster = doc.nodes.find((n) => n.id === clusterId);
   if (!cluster) return { nodes: [], edges: [] };
 
-  const { members = [], ports = [] } = cluster.data as Partial<ClusterData>;
+  const { members = [] } = cluster.data as Partial<ClusterData>;
   const memberSet = new Set(members);
+  const innerEdges = doc.edges.filter((e) => memberSet.has(e.source) && memberSet.has(e.target));
+
   const inner: Node[] = doc.nodes
     .filter((n) => memberSet.has(n.id))
-    .map(({ hidden: _hidden, selected: _selected, ...rest }) => rest as Node);
+    .map(({ hidden: _hidden, selected: _selected, ...rest }) => ({ ...rest, type: rest.type ?? 'default' }) as Node);
+  if (inner.length === 0) return { nodes: [], edges: [] };
+
+  const { heads, terminals } = headsAndTerminals(inner, innerEdges);
 
   const minX = Math.min(...inner.map((n) => n.position.x));
   const maxX = Math.max(...inner.map((n) => n.position.x)) + NODE_WIDTH;
@@ -130,19 +155,16 @@ export function boundaryView(doc: GraphDocument, clusterId: string): { nodes: No
   const maxY = Math.max(...inner.map((n) => n.position.y)) + MIN_HEIGHT;
   const centerY = (minY + maxY) / 2;
 
-  const inPorts = ports.filter((p) => p.direction === 'in');
-  const outPorts = ports.filter((p) => p.direction === 'out');
   const inId = `${clusterId}:entry`;
   const outId = `${clusterId}:exit`;
-
-  const inHeight = boundaryHeight(inPorts.length);
-  const outHeight = boundaryHeight(outPorts.length);
+  const inHeight = boundaryHeight(heads.length);
+  const outHeight = boundaryHeight(terminals.length);
 
   const entry: Node = {
     id: inId,
     type: BOUNDARY_IN,
     position: { x: minX - BOUNDARY_GAP, y: centerY - inHeight / 2 },
-    data: { ports: inPorts },
+    data: { nodeIds: heads } satisfies BoundaryData,
     selectable: false,
     draggable: false,
   };
@@ -150,31 +172,25 @@ export function boundaryView(doc: GraphDocument, clusterId: string): { nodes: No
     id: outId,
     type: BOUNDARY_OUT,
     position: { x: maxX + BOUNDARY_GAP - NODE_WIDTH, y: centerY - outHeight / 2 },
-    data: { ports: outPorts },
+    data: { nodeIds: terminals } satisfies BoundaryData,
     selectable: false,
     draggable: false,
   };
 
-  const boundaryEdges: Edge[] = [
-    ...inPorts.map((p): Edge => ({
-      id: `in-${p.id}`,
-      source: inId,
-      sourceHandle: p.id,
-      target: p.innerNodeId,
-      targetHandle: p.innerHandle ?? undefined,
-      animated: true,
-    })),
-    ...outPorts.map((p): Edge => ({
-      id: `out-${p.id}`,
-      source: p.innerNodeId,
-      sourceHandle: p.innerHandle ?? undefined,
-      target: outId,
-      targetHandle: p.id,
-      animated: true,
-    })),
-  ];
+  const entryEdges: Edge[] = heads.map((id) => ({
+    id: `entry-${id}`,
+    source: inId,
+    sourceHandle: `in:${id}`,
+    target: id,
+    animated: true,
+  }));
+  const exitEdges: Edge[] = terminals.map((id) => ({
+    id: `exit-${id}`,
+    source: id,
+    target: outId,
+    targetHandle: `out:${id}`,
+    animated: true,
+  }));
 
-  const innerEdges = doc.edges.filter((e) => memberSet.has(e.source) && memberSet.has(e.target));
-
-  return { nodes: [entry, ...inner, exit], edges: [...boundaryEdges, ...innerEdges] };
+  return { nodes: [entry, ...inner, exit], edges: [...entryEdges, ...innerEdges, ...exitEdges] };
 }
