@@ -1,18 +1,24 @@
 import type { Edge, Node } from '@xyflow/react';
 import type { GraphDocument } from './store';
 
-// A port exposes one boundary connection of an inner node as a handle on the cluster (outer view).
+// A port is one handle on the cluster node (outer view). Ports are derived from the inside structure:
+// heads become input ports, terminals become output ports.
 export interface ClusterPort {
   id: string;
   direction: 'in' | 'out';
   innerNodeId: string;
-  innerHandle: string | null;
 }
 
 export interface ClusterData {
   label: string;
   members: string[];
   ports: ClusterPort[];
+}
+
+// Original inner endpoint of a boundary edge, kept so dissolving the cluster can restore it.
+export interface BoundaryEdgeData {
+  innerNodeId: string;
+  innerHandle: string | null;
 }
 
 export const BOUNDARY_IN = 'boundaryIn';
@@ -28,6 +34,9 @@ const PORT_ROW = 20;
 const NODE_WIDTH = 150;
 const BOUNDARY_GAP = 260;
 
+export const inPortId = (nodeId: string) => `in:${nodeId}`;
+export const outPortId = (nodeId: string) => `out:${nodeId}`;
+
 // The cluster is drawn as one compact node; its height grows with the number of ports on the busier side.
 export function clusterHeight(ports: ClusterPort[]): number {
   const inputs = ports.filter((p) => p.direction === 'in').length;
@@ -39,24 +48,41 @@ export function boundaryHeight(count: number): number {
   return Math.max(MIN_HEIGHT, count * PORT_ROW + 12);
 }
 
+// Heads have no incoming edge from another member; terminals have no outgoing edge to another member.
+export function headsAndTerminals(members: Node[], edges: Edge[]): { heads: string[]; terminals: string[] } {
+  const ids = new Set(members.map((n) => n.id));
+  const hasIn = new Set<string>();
+  const hasOut = new Set<string>();
+  for (const e of edges) {
+    if (!ids.has(e.source) || !ids.has(e.target) || e.source === e.target) continue;
+    hasOut.add(e.source);
+    hasIn.add(e.target);
+  }
+  return {
+    heads: members.filter((n) => !hasIn.has(n.id)).map((n) => n.id),
+    terminals: members.filter((n) => !hasOut.has(n.id)).map((n) => n.id),
+  };
+}
+
 // Bind the given nodes into one cluster node.
-// Members stay in the document but are hidden. Edges crossing the boundary are rewired to cluster ports;
-// edges between members keep their endpoints and are hidden with them.
+// Members stay in the document but are hidden. The cluster exposes one input port per head and one output
+// port per terminal. Boundary edges are rewired to those ports; the original inner endpoint is kept on the edge.
 export function createCluster(doc: GraphDocument, ids: string[], clusterId: string, label: string): GraphDocument {
   const members = doc.nodes.filter((n) => ids.includes(n.id) && !n.hidden && n.type !== 'cluster');
   if (members.length < 2) return doc;
   const memberIds = new Set(members.map((n) => n.id));
 
-  const ports: ClusterPort[] = [];
-  const portFor = (direction: 'in' | 'out', innerNodeId: string, innerHandle: string | null) => {
-    let port = ports.find(
-      (p) => p.direction === direction && p.innerNodeId === innerNodeId && p.innerHandle === innerHandle,
-    );
-    if (!port) {
-      port = { id: `${clusterId}:${direction}${ports.length}`, direction, innerNodeId, innerHandle };
-      ports.push(port);
-    }
-    return port.id;
+  const internalEdges = doc.edges.filter((e) => memberIds.has(e.source) && memberIds.has(e.target));
+  const { heads, terminals } = headsAndTerminals(members, internalEdges);
+
+  const ports: ClusterPort[] = [
+    ...heads.map((id): ClusterPort => ({ id: inPortId(id), direction: 'in', innerNodeId: id })),
+    ...terminals.map((id): ClusterPort => ({ id: outPortId(id), direction: 'out', innerNodeId: id })),
+  ];
+  const ensurePort = (direction: 'in' | 'out', innerNodeId: string) => {
+    const id = direction === 'in' ? inPortId(innerNodeId) : outPortId(innerNodeId);
+    if (!ports.some((p) => p.id === id)) ports.push({ id, direction, innerNodeId });
+    return id;
   };
 
   const edges: Edge[] = doc.edges.map((e) => {
@@ -64,9 +90,11 @@ export function createCluster(doc: GraphDocument, ids: string[], clusterId: stri
     const tgtInside = memberIds.has(e.target);
     if (srcInside === tgtInside) return e;
     if (srcInside) {
-      return { ...e, source: clusterId, sourceHandle: portFor('out', e.source, e.sourceHandle ?? null) };
+      const data: BoundaryEdgeData = { innerNodeId: e.source, innerHandle: e.sourceHandle ?? null };
+      return { ...e, source: clusterId, sourceHandle: ensurePort('out', e.source), data: { ...e.data, boundary: data } };
     }
-    return { ...e, target: clusterId, targetHandle: portFor('in', e.target, e.targetHandle ?? null) };
+    const data: BoundaryEdgeData = { innerNodeId: e.target, innerHandle: e.targetHandle ?? null };
+    return { ...e, target: clusterId, targetHandle: ensurePort('in', e.target), data: { ...e.data, boundary: data } };
   });
 
   const x = members.reduce((sum, n) => sum + n.position.x, 0) / members.length;
@@ -87,21 +115,27 @@ export function createCluster(doc: GraphDocument, ids: string[], clusterId: stri
   return { nodes: [...nodes, clusterNode], edges };
 }
 
-// Dissolve a cluster: restore boundary edges to their inner nodes and show the members again.
+// Dissolve a cluster: restore boundary edges to their original inner endpoints and show the members again.
 export function dissolveCluster(doc: GraphDocument, clusterId: string): GraphDocument {
   const cluster = doc.nodes.find((n) => n.id === clusterId);
   if (!cluster) return doc;
 
-  const { members = [], ports = [] } = cluster.data as Partial<ClusterData>;
-  const portMap = new Map(ports.map((p) => [p.id, p]));
+  const { members = [] } = cluster.data as Partial<ClusterData>;
   const memberIds = new Set(members);
 
   const edges = doc.edges.map((e): Edge => {
-    let next = e;
-    const target = e.target === clusterId && e.targetHandle ? portMap.get(e.targetHandle) : undefined;
-    if (target) next = { ...next, target: target.innerNodeId, targetHandle: target.innerHandle };
-    const source = e.source === clusterId && e.sourceHandle ? portMap.get(e.sourceHandle) : undefined;
-    if (source) next = { ...next, source: source.innerNodeId, sourceHandle: source.innerHandle };
+    const boundary = (e.data as { boundary?: BoundaryEdgeData } | undefined)?.boundary;
+    if (!boundary) return e;
+    const { boundary: _boundary, ...restData } = e.data as Record<string, unknown>;
+    const next: Edge = { ...e, data: restData };
+    if (e.target === clusterId) {
+      next.target = boundary.innerNodeId;
+      next.targetHandle = boundary.innerHandle ?? undefined;
+    }
+    if (e.source === clusterId) {
+      next.source = boundary.innerNodeId;
+      next.sourceHandle = boundary.innerHandle ?? undefined;
+    }
     return next;
   });
 
@@ -114,22 +148,6 @@ export function dissolveCluster(doc: GraphDocument, clusterId: string): GraphDoc
     });
 
   return { nodes, edges };
-}
-
-// Heads have no incoming edge from another member; terminals have no outgoing edge to another member.
-export function headsAndTerminals(members: Node[], edges: Edge[]): { heads: string[]; terminals: string[] } {
-  const ids = new Set(members.map((n) => n.id));
-  const hasIn = new Set<string>();
-  const hasOut = new Set<string>();
-  for (const e of edges) {
-    if (!ids.has(e.source) || !ids.has(e.target) || e.source === e.target) continue;
-    hasOut.add(e.source);
-    hasIn.add(e.target);
-  }
-  return {
-    heads: members.filter((n) => !hasIn.has(n.id)).map((n) => n.id),
-    terminals: members.filter((n) => !hasOut.has(n.id)).map((n) => n.id),
-  };
 }
 
 // Inside view of a cluster: members plus a default entry node (left) and exit node (right).
