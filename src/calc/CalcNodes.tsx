@@ -1,5 +1,6 @@
 import { useContext } from 'react';
-import { Handle, Position, type NodeProps } from '@xyflow/react';
+import { Handle, Position, useEdges, type NodeProps } from '@xyflow/react';
+import { inputHandleIds } from './calc';
 import { trimFloat, type FormatData, type NumberData } from './calc';
 import { CalcContext } from './context';
 
@@ -28,10 +29,20 @@ export function CalcNumberNode({ id, data }: NodeProps) {
 // 加法: the sum of all connected inputs.
 export function CalcAddNode({ id }: NodeProps) {
   const { values } = useContext(CalcContext);
+  const edges = useEdges();
   const out = values[id];
+  const slots = inputHandleIds('calcAdd', id, edges);
   return (
     <div className="calc-node">
-      <Handle type="target" position={Position.Left} />
+      {slots.map((handleId, i) => (
+        <Handle
+          key={handleId}
+          id={handleId}
+          type="target"
+          position={Position.Left}
+          style={{ top: `${((i + 1) / (slots.length + 1)) * 100}%` }}
+        />
+      ))}
       <span className="calc-title">加法 + · 多输入</span>
       <output className="calc-output">{typeof out === 'number' ? String(trimFloat(out)) : '—'}</output>
       <Handle type="source" position={Position.Right} />
@@ -46,7 +57,7 @@ export function CalcFormatNode({ id, data }: NodeProps) {
   const out = values[id];
   return (
     <div className="calc-node">
-      <Handle type="target" position={Position.Left} />
+      <Handle id="in" type="target" position={Position.Left} />
       <span className="calc-title">格式化 · 单输入</span>
       <output className="calc-output">{typeof out === 'string' ? out : '—'}</output>
       <div className="calc-row">

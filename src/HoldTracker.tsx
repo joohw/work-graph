@@ -10,6 +10,6 @@ export function HoldTracker({
   isCandidate: (targetId: string) => boolean;
   latest: MutableRefObject<HoldLatest>;
 }) {
-  const { targetId, progress } = useHoldToReplace(isCandidate, latest);
-  return <HoldRing targetId={targetId} progress={progress} />;
+  const { targetId, toHandle, progress } = useHoldToReplace(isCandidate, latest);
+  return <HoldRing targetId={targetId} handleId={toHandle} progress={progress} />;
 }

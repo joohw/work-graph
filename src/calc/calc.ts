@@ -140,7 +140,26 @@ export function isOccupiedSingle(nodes: Node[], edges: Edge[], targetId: string)
 }
 
 // Replace the single input of target with a new edge from source. Other edges are untouched.
-export function replaceInput(edges: Edge[], source: string, target: string): Edge[] {
+export function replaceInput(edges: Edge[], source: string, target: string, targetHandle?: string): Edge[] {
   const kept = edges.filter((e) => e.target !== target);
-  return [...kept, { id: `${source}-${target}-${Date.now()}`, source, target }];
+  return [...kept, { id: `${source}-${target}-${Date.now()}`, source, target, targetHandle }];
+}
+
+// Input handles for a node. A single-input node has one handle. A multi-input node has one handle per
+// connected input plus one empty slot, so the next line has somewhere to land.
+export function inputHandleIds(nodeType: string | undefined, nodeId: string, edges: Edge[]): string[] {
+  const mode = inputModeOf(nodeType);
+  if (mode === 'none') return [];
+  if (mode === 'single') return ['in'];
+  const connected = edges.filter((e) => e.target === nodeId).length;
+  return Array.from({ length: connected + 1 }, (_, i) => `in-${i}`);
+}
+
+// The handle a new edge should land on. Single: always 'in'. Multi: the first free slot.
+export function nextInputHandle(nodeType: string | undefined, nodeId: string, edges: Edge[]): string {
+  if (inputModeOf(nodeType) === 'single') return 'in';
+  const used = new Set(edges.filter((e) => e.target === nodeId).map((e) => e.targetHandle));
+  let i = 0;
+  while (used.has(`in-${i}`)) i += 1;
+  return `in-${i}`;
 }

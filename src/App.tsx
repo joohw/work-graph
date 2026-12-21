@@ -19,7 +19,7 @@ import { ClusterDialog } from './ClusterDialog';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { HoldTracker } from './HoldTracker';
 import type { HoldLatest } from './useHoldToReplace';
-import { CALC_ADD, CALC_FORMAT, CALC_NUMBER, canConnect, evaluateCalc, isOccupiedSingle, replaceInput, resetNumbers } from './calc/calc';
+import { CALC_ADD, CALC_FORMAT, CALC_NUMBER, canConnect, evaluateCalc, isOccupiedSingle, nextInputHandle, replaceInput, resetNumbers } from './calc/calc';
 import { CalcContext } from './calc/context';
 import {
   BOUNDARY_IN,
@@ -63,7 +63,9 @@ function Editor() {
   const { screenToFlowPosition } = useReactFlow();
   // Written by HoldTracker during a drag; read by the drop handler. A ref keeps the editor from re-rendering.
   const holdLatest = useRef<HoldLatest>({ targetId: null, ready: false });
-  const isHoldCandidate = useCallback((id: string) => isOccupiedSingle(doc.nodes, doc.edges, id), [doc]);  // Hidden members are kept in the document; edges touching them are hidden too.
+  const isHoldCandidate = useCallback((id: string) => isOccupiedSingle(doc.nodes, doc.edges, id), [doc]);
+
+  // Hidden members are kept in the document; edges touching them are hidden too.
   const { nodes, edges } = useMemo(() => {
     const hiddenIds = new Set(doc.nodes.filter((n) => n.hidden).map((n) => n.id));
     return {
@@ -163,13 +165,17 @@ function Editor() {
     (connection: Connection) => {
       if (!connection.source || !connection.target) return;
       if (canConnect(doc.nodes, doc.edges, connection)) {
-        setDoc((d) => ({ ...d, edges: addEdge(connection, d.edges) }));
+        setDoc((d) => {
+          const type = d.nodes.find((n) => n.id === connection.target)?.type;
+          const targetHandle = nextInputHandle(type, connection.target!, d.edges);
+          return { ...d, edges: addEdge({ ...connection, targetHandle }, d.edges) };
+        });
         return;
       }
       const now = holdLatest.current;
       if (now.ready && now.targetId === connection.target) {
         const { source, target } = connection;
-        setDoc((d) => ({ ...d, edges: replaceInput(d.edges, source, target) }));
+        setDoc((d) => ({ ...d, edges: replaceInput(d.edges, source, target, connection.targetHandle ?? undefined) }));
       }
     },
     [doc, setDoc],

@@ -15,6 +15,7 @@ export interface HoldLatest {
 export function useHoldToReplace(isCandidate: (targetId: string) => boolean, latest: MutableRefObject<HoldLatest>) {
   const connection = useConnection();
   const hovered = connection.inProgress ? connection.toNode?.id ?? null : null;
+  const toHandle = connection.inProgress ? connection.toHandle?.id ?? null : null;
   const targetId = hovered !== null && isCandidate(hovered) ? hovered : null;
   const [progress, setProgress] = useState(0);
   const startedAt = useRef(0);
@@ -37,5 +38,5 @@ export function useHoldToReplace(isCandidate: (targetId: string) => boolean, lat
   }, [targetId]);
 
   latest.current = { targetId, ready: targetId !== null && progress >= 1 };
-  return { targetId, progress };
+  return { targetId, toHandle, progress };
 }
