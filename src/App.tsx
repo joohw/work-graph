@@ -13,15 +13,15 @@ import {
   type NodeChange,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { GroupNode } from './GroupNode';
-import { groupNodes, ungroupNodes } from './graph/grouping';
-import { initialDocument, useSharedDocument } from './graph/store';
+import { ClusterNode } from './ClusterNode';
+import { createCluster, dissolveCluster } from './graph/cluster';
+import { initialDocument, useSharedDocument, type GraphDocument } from './graph/store';
 
-const nodeTypes = { group: GroupNode };
+const nodeTypes = { cluster: ClusterNode };
 
-function openGroupWindow(groupId: string) {
-  const url = `${window.location.pathname}?group=${encodeURIComponent(groupId)}`;
-  window.open(url, `group-${groupId}`, 'width=900,height=640');
+function openClusterWindow(clusterId: string) {
+  const url = `${window.location.pathname}?group=${encodeURIComponent(clusterId)}`;
+  window.open(url, `cluster-${clusterId}`, 'width=900,height=640');
 }
 
 export function App() {
@@ -31,14 +31,14 @@ export function App() {
   const onNodesChange = useCallback(
     (changes: NodeChange[]) =>
       setDoc((d) => {
-        // Deleting a group must release its children first, so they keep their absolute positions.
-        const removedGroups = changes.flatMap((c) =>
-          c.type === 'remove' && d.nodes.some((n) => n.id === c.id && n.type === 'group') ? [c.id] : [],
+        // Deleting a cluster dissolves it first, so its members and boundary edges are kept.
+        const removed = changes.flatMap((c) =>
+          c.type === 'remove' && d.nodes.some((n) => n.id === c.id && n.type === 'cluster') ? [c.id] : [],
         );
-        let base = d.nodes;
-        for (const id of removedGroups) base = ungroupNodes(base, id);
-        const rest = changes.filter((c) => !(c.type === 'remove' && removedGroups.includes(c.id)));
-        return { ...d, nodes: applyNodeChanges(rest, base) };
+        let next: GraphDocument = d;
+        for (const id of removed) next = dissolveCluster(next, id);
+        const rest = changes.filter((c) => !(c.type === 'remove' && removed.includes(c.id)));
+        return { ...next, nodes: applyNodeChanges(rest, next.nodes) };
       }),
     [setDoc],
   );
@@ -53,36 +53,30 @@ export function App() {
     [setDoc],
   );
 
-  const group = useCallback(() => {
+  const cluster = useCallback(() => {
     setDoc((d) => {
       const ids = d.nodes.filter((n) => n.selected).map((n) => n.id);
-      return { ...d, nodes: groupNodes(d.nodes, ids, `group-${Date.now()}`, 'Group') };
+      return createCluster(d, ids, `cluster-${Date.now()}`, 'Cluster');
     });
   }, [setDoc]);
 
-  const ungroup = useCallback(() => {
-    setDoc((d) => {
-      let next = d.nodes;
-      for (const n of d.nodes) {
-        if (n.selected && n.type === 'group') next = ungroupNodes(next, n.id);
-      }
-      return { ...d, nodes: next };
-    });
+  const uncluster = useCallback(() => {
+    setDoc((d) => d.nodes.reduce((acc, n) => (n.selected && n.type === 'cluster' ? dissolveCluster(acc, n.id) : acc), d));
   }, [setDoc]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'g') return;
       event.preventDefault();
-      if (event.shiftKey) ungroup();
-      else group();
+      if (event.shiftKey) uncluster();
+      else cluster();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [group, ungroup]);
+  }, [cluster, uncluster]);
 
   const onNodeDoubleClick = useCallback((_: unknown, node: Node) => {
-    if (node.type === 'group') openGroupWindow(node.id);
+    if (node.type === 'cluster') openClusterWindow(node.id);
   }, []);
 
   return (
@@ -90,8 +84,8 @@ export function App() {
       <header className="app-header">
         <strong>work-graph</strong>
         <div className="toolbar">
-          <button type="button" onClick={group}>打组 Ctrl+G</button>
-          <button type="button" onClick={ungroup}>拆散 Ctrl+Shift+G</button>
+          <button type="button" onClick={cluster}>打组 Ctrl+G</button>
+          <button type="button" onClick={uncluster}>拆散 Ctrl+Shift+G</button>
         </div>
       </header>
       <main className="canvas">

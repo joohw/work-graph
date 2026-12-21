@@ -2,11 +2,12 @@ import { useMemo } from 'react';
 import { Background, Controls, ReactFlow, type Node } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { initialDocument, useStoredDocument } from './graph/store';
+import type { ClusterData } from './graph/cluster';
 
-// Read-only window showing the inside of one group. It follows the main window through localStorage.
+// Read-only window showing the inside of one cluster. It follows the main window through localStorage.
 export function GroupView({ groupId }: { groupId: string }) {
   const doc = useStoredDocument(initialDocument);
-  const group = doc.nodes.find((n) => n.id === groupId);
+  const cluster = doc.nodes.find((n) => n.id === groupId);
 
   const nodes = useMemo<Node[]>(
     () =>
@@ -18,10 +19,10 @@ export function GroupView({ groupId }: { groupId: string }) {
 
   const edges = useMemo(() => {
     const ids = new Set(nodes.map((n) => n.id));
-    return doc.edges.filter((e) => ids.has(e.source) && ids.has(e.target));
+    return doc.edges.filter((e) => ids.has(e.source) || ids.has(e.target));
   }, [doc.edges, nodes]);
 
-  const label = (group?.data as { label?: string } | undefined)?.label ?? 'Group';
+  const label = (cluster?.data as Partial<ClusterData> | undefined)?.label ?? 'Cluster';
 
   return (
     <div className="app">
@@ -30,7 +31,7 @@ export function GroupView({ groupId }: { groupId: string }) {
         <span className="muted">只读 · 与主窗口同步</span>
       </header>
       <main className="canvas">
-        {group ? (
+        {cluster ? (
           <ReactFlow
             nodes={nodes}
             edges={edges}
@@ -43,7 +44,7 @@ export function GroupView({ groupId }: { groupId: string }) {
             <Controls />
           </ReactFlow>
         ) : (
-          <p className="muted empty">该分组不存在，可能已被拆散。</p>
+          <p className="muted empty">该 cluster 不存在，可能已被拆散。</p>
         )}
       </main>
     </div>
