@@ -53,3 +53,12 @@ Long-lived branches are only `dev` and `main`.
 
 - Use short imperative commit messages, for example `Add edge label editing`.
 - Keep one logical change per commit.
+
+### UI verification
+
+- UI checks (layout, styling, interaction, browser rendering) are done by the user. Do not claim a visual result as verified; say only what was checked by code, type check, or build.
+
+### Cluster presentation
+
+- A cluster is shown as a single compact node. Do not show internal complexity on the canvas: no member counts, badges, or previews.
+- Internal structure is visible only when the user opens the cluster.
