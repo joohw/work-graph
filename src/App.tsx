@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import {
   Background,
   Controls,
@@ -17,7 +17,8 @@ import {
 import '@xyflow/react/dist/style.css';
 import { ClusterDialog } from './ClusterDialog';
 import { ContextMenu, type MenuItem } from './ContextMenu';
-import { ReplaceHint } from './ReplaceHint';
+import { HoldRing } from './HoldRing';
+import { useHoldToReplace } from './useHoldToReplace';
 import { CALC_ADD, CALC_FORMAT, CALC_NUMBER, canConnect, evaluateCalc, isOccupiedSingle, replaceInput, resetNumbers } from './calc/calc';
 import { CalcContext } from './calc/context';
 import {
@@ -60,18 +61,8 @@ function Editor() {
   const [tool, setTool] = useState<PaletteKind | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const { screenToFlowPosition } = useReactFlow();
-  // A line dropped on an occupied single-input node waits here until the user right-clicks that node.
-  const [pending, setPending] = useState<{ source: string; target: string } | null>(null);
-  // Last pointer position, used to open the replace menu where a line was dropped.
-  const pointer = useRef({ x: 0, y: 0 });
-  useEffect(() => {
-    const onMove = (event: PointerEvent) => {
-      pointer.current = { x: event.clientX, y: event.clientY };
-    };
-    window.addEventListener('pointermove', onMove);
-    return () => window.removeEventListener('pointermove', onMove);
-  }, []);
-  // Hidden members are kept in the document; edges touching them are hidden too.
+  // Dragging a line over an occupied single-input node: the ring fills over HOLD_MS, and only then may the drop replace.
+  const hold = useHoldToReplace((id) => isOccupiedSingle(doc.nodes, doc.edges, id));  // Hidden members are kept in the document; edges touching them are hidden too.
   const { nodes, edges } = useMemo(() => {
     const hiddenIds = new Set(doc.nodes.filter((n) => n.hidden).map((n) => n.id));
     return {
@@ -121,12 +112,10 @@ function Editor() {
     [tool, screenToFlowPosition, setDoc],
   );
 
-  // Escape disarms the placement tool and drops a pending replacement.
+  // Escape disarms the placement tool.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      setTool(null);
-      setPending(null);
+      if (event.key === 'Escape') setTool(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -167,8 +156,8 @@ function Editor() {
     [setDoc],
   );
 
-  // A valid connection is added. A drop on an occupied single-input node is kept as pending until
-  // the user right-clicks that node and chooses to replace its input.
+  // A normal connection is added. Dropping on an occupied single-input node replaces its input,
+  // but only if the ring was held full (hold.ready). Otherwise the drop is ignored.
   const onConnect = useCallback(
     (connection: Connection) => {
       if (!connection.source || !connection.target) return;
@@ -176,18 +165,23 @@ function Editor() {
         setDoc((d) => ({ ...d, edges: addEdge(connection, d.edges) }));
         return;
       }
-      if (isOccupiedSingle(doc.nodes, doc.edges, connection.target)) {
-        setPending({ source: connection.source, target: connection.target });
+      if (hold.ready && hold.targetId === connection.target) {
+        const { source, target } = connection;
+        setDoc((d) => ({ ...d, edges: replaceInput(d.edges, source, target) }));
       }
     },
-    [doc, setDoc],
+    [doc, setDoc, hold.ready, hold.targetId],
   );
-  // Dragging may end on an occupied single-input node. Allow that drop so the replace menu can open.
+
+  // A drop is valid when it is a normal connection, or a replacement whose ring is already full.
   const isValidConnection = useCallback(
     (connection: { source: string; target: string }) =>
       canConnect(doc.nodes, doc.edges, connection) ||
-      (connection.source !== connection.target && isOccupiedSingle(doc.nodes, doc.edges, connection.target)),
-    [doc],
+      (connection.source !== connection.target &&
+        isOccupiedSingle(doc.nodes, doc.edges, connection.target) &&
+        hold.ready &&
+        hold.targetId === connection.target),
+    [doc, hold.ready, hold.targetId],
   );
   // 打组: wrap the selected nodes into one cluster.
   const cluster = useCallback(() => {
@@ -215,17 +209,6 @@ function Editor() {
       const canGroup = selected.filter((n) => n.type !== 'cluster').length >= 2;
       const canUngroup = selected.some((n) => n.type === 'cluster');
       const items: MenuItem[] = [];
-      if (clickedId && pending && pending.target === clickedId) {
-        const link = pending;
-        items.push({
-          label: '替换输入',
-          hint: '用新线替换',
-          onSelect: () => {
-            setDoc((d) => ({ ...d, edges: replaceInput(d.edges, link.source, link.target) }));
-            setPending(null);
-          },
-        });
-      }
       items.push(
         { label: '打组', hint: 'Ctrl+G', disabled: !canGroup, onSelect: cluster },
         { label: '拆散', hint: 'Ctrl+Shift+G', disabled: !canUngroup, onSelect: uncluster },
@@ -301,7 +284,7 @@ function Editor() {
           >
             <Background />
             <Controls />
-            <ReplaceHint targetId={pending?.target ?? null} />
+            <HoldRing targetId={hold.targetId} progress={hold.progress} />
           </ReactFlow>
         </main>
         {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={closeMenu} />}
