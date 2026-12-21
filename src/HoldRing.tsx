@@ -10,7 +10,7 @@ export function HoldRing({ targetId, progress }: { targetId: string | null; prog
   const node = useStore((s) => (targetId ? s.nodeLookup.get(targetId) : undefined));
   if (!targetId || !node) return null;
   const [tx, ty, zoom] = transform;
-  const abs = node.internals.positionAbsolute;
+  const abs = node.internals?.positionAbsolute ?? node.position;
   const width = node.measured?.width ?? 0;
   const centerX = (abs.x + width / 2) * zoom + tx;
   const top = abs.y * zoom + ty - SIZE - 6;
