@@ -1,11 +1,9 @@
 import { useEffect, useMemo } from 'react';
 import { Background, Controls, ReactFlow } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { BoundaryNode } from './BoundaryNode';
-import { boundaryView, BOUNDARY_IN, BOUNDARY_OUT, type ClusterData } from './graph/cluster';
+import { boundaryView, type ClusterData } from './graph/cluster';
 import type { GraphDocument } from './graph/store';
-
-const nodeTypes = { [BOUNDARY_IN]: BoundaryNode, [BOUNDARY_OUT]: BoundaryNode };
+import { nodeTypes } from './nodeTypes';
 
 // Modal showing the inside of one cluster. It is read-only and reads the live document.
 export function ClusterDialog({

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Background,
   Controls,
+  Position,
   ReactFlow,
   addEdge,
   applyEdgeChanges,
@@ -13,16 +14,21 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { ClusterDialog } from './ClusterDialog';
-import { BoundaryNode } from './BoundaryNode';
-import { ClusterNode } from './ClusterNode';
+import { CALC_ADD, CALC_FORMAT, CALC_NUMBER, evaluateCalc, resetNumbers, stepNumbers } from './calc/calc';
+import { CalcContext } from './calc/context';
 import { BOUNDARY_IN, BOUNDARY_OUT, createCluster, dissolveCluster, type ClusterData } from './graph/cluster';
 import { initialDocument, useSharedDocument, type GraphDocument } from './graph/store';
+import { nodeTypes } from './nodeTypes';
 
-const nodeTypes = { cluster: ClusterNode, [BOUNDARY_IN]: BoundaryNode, [BOUNDARY_OUT]: BoundaryNode };
+type CalcKind = typeof CALC_NUMBER | typeof CALC_ADD | typeof CALC_FORMAT;
+
+// Playback advances every number node by its step once per second.
+const TICK_MS = 1000;
 
 export function App() {
   const [doc, setDoc] = useSharedDocument(initialDocument);
   const [openClusterId, setOpenClusterId] = useState<string | null>(null);
+  const [running, setRunning] = useState(false);
 
   // Hidden members are kept in the document; edges touching them are hidden too.
   const { nodes, edges } = useMemo(() => {
@@ -32,6 +38,52 @@ export function App() {
       edges: doc.edges.map((e) => ({ ...e, hidden: hiddenIds.has(e.source) || hiddenIds.has(e.target) })),
     };
   }, [doc]);
+
+  const values = useMemo(() => evaluateCalc(doc.nodes, doc.edges), [doc]);
+
+  const updateNode = useCallback(
+    (id: string, patch: Record<string, unknown>) =>
+      setDoc((d) => ({
+        ...d,
+        nodes: d.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...patch } } : n)),
+      })),
+    [setDoc],
+  );
+
+  const calcContext = useMemo(() => ({ values, updateNode }), [values, updateNode]);
+
+  useEffect(() => {
+    if (!running) return;
+    const timer = window.setInterval(() => setDoc((d) => ({ ...d, nodes: stepNumbers(d.nodes) })), TICK_MS);
+    return () => window.clearInterval(timer);
+  }, [running, setDoc]);
+
+  const reset = useCallback(() => {
+    setRunning(false);
+    setDoc((d) => ({ ...d, nodes: resetNumbers(d.nodes) }));
+  }, [setDoc]);
+
+  const addCalcNode = useCallback(
+    (kind: CalcKind) =>
+      setDoc((d) => {
+        const data: Record<string, unknown> =
+          kind === CALC_NUMBER
+            ? { label: '数字', value: 1, initial: 1, step: 1 }
+            : kind === CALC_FORMAT
+              ? { precision: 2, grouping: true }
+              : {};
+        const node: Node = {
+          id: `${kind}-${Date.now()}`,
+          type: kind,
+          position: { x: 0, y: 360 + (d.nodes.length % 4) * 110 },
+          sourcePosition: Position.Right,
+          targetPosition: Position.Left,
+          data,
+        };
+        return { ...d, nodes: [...d.nodes, node] };
+      }),
+    [setDoc],
+  );
 
   const onNodesChange = useCallback(
     (changes: NodeChange[]) =>
@@ -115,36 +167,47 @@ export function App() {
   }, []);
 
   return (
-    <div className="app">
-      <header className="app-header">
-        <strong>work-graph</strong>
-        <div className="toolbar">
-          <button type="button" onClick={cluster}>打组 Ctrl+G</button>
-          <button type="button" onClick={uncluster}>拆散 Ctrl+Shift+G</button>
-          <button type="button" onClick={() => addPlaceholder(BOUNDARY_IN)}>+ 入口</button>
-          <button type="button" onClick={() => addPlaceholder(BOUNDARY_OUT)}>+ 出口</button>
-        </div>
-      </header>
-      <main className="canvas">
-        <ReactFlow
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          onNodesChange={onNodesChange}
-          onEdgesChange={onEdgesChange}
-          onConnect={onConnect}
-          onNodeDoubleClick={onNodeDoubleClick}
-          selectionOnDrag
-          panOnDrag={[1, 2]}
-          fitView
-        >
-          <Background />
-          <Controls />
-        </ReactFlow>
-      </main>
-      {openClusterId && (
-        <ClusterDialog doc={doc} clusterId={openClusterId} onClose={() => setOpenClusterId(null)} />
-      )}
-    </div>
+    <CalcContext.Provider value={calcContext}>
+      <div className="app">
+        <header className="app-header">
+          <strong>work-graph</strong>
+          <div className="toolbar edit">
+            <button type="button" onClick={cluster}>打组 Ctrl+G</button>
+            <button type="button" onClick={uncluster}>拆散 Ctrl+Shift+G</button>
+            <button type="button" onClick={() => addPlaceholder(BOUNDARY_IN)}>+ 入口</button>
+            <button type="button" onClick={() => addPlaceholder(BOUNDARY_OUT)}>+ 出口</button>
+            <button type="button" onClick={() => addCalcNode(CALC_NUMBER)}>+ 数字</button>
+            <button type="button" onClick={() => addCalcNode(CALC_ADD)}>+ 加法</button>
+            <button type="button" onClick={() => addCalcNode(CALC_FORMAT)}>+ 格式化</button>
+          </div>
+          <div className="toolbar playback" role="group" aria-label="播放控制">
+            <button type="button" aria-pressed={running} onClick={() => setRunning((r) => !r)}>
+              {running ? '暂停' : '播放'}
+            </button>
+            <button type="button" onClick={reset}>重置</button>
+          </div>
+        </header>
+        <main className="canvas">
+          <ReactFlow
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={nodeTypes}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
+            onConnect={onConnect}
+            onNodeDoubleClick={onNodeDoubleClick}
+            selectionOnDrag
+            panOnDrag={[1, 2]}
+            fitView
+          >
+            <Background />
+            <Controls />
+          </ReactFlow>
+        </main>
+        {openClusterId && (
+          <ClusterDialog doc={doc} clusterId={openClusterId} onClose={() => setOpenClusterId(null)} />
+        )}
+      </div>
+    </CalcContext.Provider>
   );
 }
