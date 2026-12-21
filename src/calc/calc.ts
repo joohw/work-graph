@@ -131,3 +131,16 @@ export function canConnect(
   if (mode === 'single' && edges.some((e) => e.target === target)) return false;
   return true;
 }
+
+// A single-input node that already has an incoming edge. Dropping another line on it needs a replace.
+export function isOccupiedSingle(nodes: Node[], edges: Edge[], targetId: string): boolean {
+  const target = nodes.find((n) => n.id === targetId);
+  if (!target || inputModeOf(target.type) !== 'single') return false;
+  return edges.some((e) => e.target === targetId);
+}
+
+// Replace the single input of target with a new edge from source. Other edges are untouched.
+export function replaceInput(edges: Edge[], source: string, target: string): Edge[] {
+  const kept = edges.filter((e) => e.target !== target);
+  return [...kept, { id: `${source}-${target}-${Date.now()}`, source, target }];
+}

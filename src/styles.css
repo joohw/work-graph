@@ -443,3 +443,18 @@ button:disabled {
   font-family: var(--font-ui);
   font-size: var(--type-caption);
 }
+
+/* Hint shown above an occupied single-input node while a line is dragged over it. */
+.replace-hint {
+  position: absolute;
+  z-index: 10;
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--foreground);
+  color: var(--background);
+  font-size: var(--type-caption);
+  white-space: nowrap;
+  box-shadow: var(--shadow-panel);
+}
