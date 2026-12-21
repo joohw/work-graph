@@ -57,6 +57,8 @@ export function App() {
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onConnect={onConnect}
+          selectionOnDrag
+          panOnDrag={[1, 2]}
           fitView
         >
           <Background />
