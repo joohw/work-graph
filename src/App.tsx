@@ -165,23 +165,22 @@ function Editor() {
         setDoc((d) => ({ ...d, edges: addEdge(connection, d.edges) }));
         return;
       }
-      if (hold.ready && hold.targetId === connection.target) {
+      const now = hold.latest.current;
+      if (now.ready && now.targetId === connection.target) {
         const { source, target } = connection;
         setDoc((d) => ({ ...d, edges: replaceInput(d.edges, source, target) }));
       }
     },
-    [doc, setDoc, hold.ready, hold.targetId],
+    [doc, setDoc, hold],
   );
 
-  // A drop is valid when it is a normal connection, or a replacement whose ring is already full.
+  // React Flow only fires onConnect for a drop it considers valid. An occupied single-input target is
+  // therefore valid here, so the drop reaches onConnect; onConnect then replaces only if the ring is full.
   const isValidConnection = useCallback(
     (connection: { source: string; target: string }) =>
       canConnect(doc.nodes, doc.edges, connection) ||
-      (connection.source !== connection.target &&
-        isOccupiedSingle(doc.nodes, doc.edges, connection.target) &&
-        hold.ready &&
-        hold.targetId === connection.target),
-    [doc, hold.ready, hold.targetId],
+      (connection.source !== connection.target && isOccupiedSingle(doc.nodes, doc.edges, connection.target)),
+    [doc],
   );
   // 打组: wrap the selected nodes into one cluster.
   const cluster = useCallback(() => {

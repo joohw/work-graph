@@ -30,5 +30,10 @@ export function useHoldToReplace(isCandidate: (targetId: string) => boolean) {
     return () => cancelAnimationFrame(frame);
   }, [targetId]);
 
-  return { targetId, progress, ready: targetId !== null && progress >= 1 };
+  const ready = targetId !== null && progress >= 1;
+  // Latest value for event handlers: React Flow may call a drop handler with a stale closure.
+  const latest = useRef({ targetId: null as string | null, ready: false });
+  latest.current = { targetId, ready };
+
+  return { targetId, progress, ready, latest };
 }
