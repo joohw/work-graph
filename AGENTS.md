@@ -1,0 +1,55 @@
+# AGENTS.md - Project Conventions for work-graph
+
+## Overview
+
+work-graph is an open-source, minimalist web app for visualizing and editing data flow graphs. It is built on React Flow (`@xyflow/react`) and Vite.
+
+## Repository Layout
+
+| Path | Role |
+| --- | --- |
+| `src/` | Application source (React + TypeScript) |
+| `index.html` | Vite entry HTML |
+| `docs/` | Design notes and decisions |
+
+## Tech Stack
+
+- UI: React 19, TypeScript (strict)
+- Graph canvas: `@xyflow/react` (React Flow v12)
+- Build/dev: Vite 6
+
+## Rules
+
+### Commands
+
+- Install: `npm install`
+- Dev server: `npm run dev`
+- Type check: `npm run check`
+- Build: `npm run build`
+
+Run `npm run check` and `npm run build` before committing.
+
+### Code
+
+- Keep the core dependency set small. Add a dependency only when it removes real complexity.
+- Keep graph data (nodes and edges) as plain serializable JSON so it can be saved and loaded without transformation.
+- Prefer controlled components: state lives in React and changes flow through `applyNodeChanges` / `applyEdgeChanges`.
+
+### Branches
+
+Long-lived branches are only `dev` and `main`.
+
+- `dev` integrates features. Commit and merge feature work here.
+- `main` publishes versions. Bring `dev` into `main` when cutting a release, and put release-only commits here (version bump, release notes, release fixes). Do not land feature work directly on `main`.
+- Do not create extra long-lived branches. Do not force-push `main`.
+- Cut version tags (`v*`) from `main`.
+
+### Versioning
+
+- The version in `package.json` changes only when cutting a release, not on routine feature commits.
+- Release tags use the form `v<semver>` and are cut from `main`.
+
+### Commits
+
+- Use short imperative commit messages, for example `Add edge label editing`.
+- Keep one logical change per commit.
