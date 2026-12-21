@@ -34,6 +34,7 @@ Run `npm run check` and `npm run build` before committing.
 - Keep the core dependency set small. Add a dependency only when it removes real complexity.
 - Keep graph data (nodes and edges) as plain serializable JSON so it can be saved and loaded without transformation.
 - Prefer controlled components: state lives in React and changes flow through `applyNodeChanges` / `applyEdgeChanges`.
+- Old data does not need to be migrated. Do not write migrations or compatibility code for previous document formats; change the format directly. The `version` field identifies the format, and documents with an unknown version are refused.
 
 ### Branches
 
