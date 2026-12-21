@@ -8,10 +8,8 @@ export const CALC_FORMAT = 'calcFormat';
 export interface NumberData {
   label?: string;
   value: number;
-  // Value restored by reset.
+  // Default value. Reset restores the node to this value; it never changes on its own.
   initial: number;
-  // Amount added on each playback tick.
-  step: number;
 }
 
 export interface FormatData {
@@ -91,14 +89,6 @@ export function evaluateCalc(nodes: Node[], edges: Edge[]): Record<string, CalcV
   return Object.fromEntries(memo);
 }
 
-// One playback tick: every number node moves by its step.
-export function stepNumbers(nodes: Node[]): Node[] {
-  return nodes.map((n) => {
-    if (n.type !== CALC_NUMBER) return n;
-    const d = n.data as Partial<NumberData>;
-    return { ...n, data: { ...n.data, value: trimFloat((d.value ?? 0) + (d.step ?? 0)) } };
-  });
-}
 
 // Reset: every number node returns to its initial value.
 export function resetNumbers(nodes: Node[]): Node[] {

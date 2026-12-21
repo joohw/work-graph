@@ -17,7 +17,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import { ClusterDialog } from './ClusterDialog';
 import { ContextMenu, type MenuItem } from './ContextMenu';
-import { CALC_ADD, CALC_FORMAT, CALC_NUMBER, evaluateCalc, resetNumbers, stepNumbers } from './calc/calc';
+import { CALC_ADD, CALC_FORMAT, CALC_NUMBER, evaluateCalc, resetNumbers } from './calc/calc';
 import { CalcContext } from './calc/context';
 import {
   BOUNDARY_IN,
@@ -32,11 +32,8 @@ import { nodeTypes } from './nodeTypes';
 
 type PaletteKind = typeof CALC_NUMBER | typeof CALC_ADD | typeof CALC_FORMAT | typeof BOUNDARY_IN | typeof BOUNDARY_OUT;
 
-// Playback advances every number node by its step once per second.
-const TICK_MS = 1000;
-
 const defaultData: Record<PaletteKind, Record<string, unknown>> = {
-  [CALC_NUMBER]: { label: '数字', value: 1, initial: 1, step: 1 },
+  [CALC_NUMBER]: { label: '数字', value: 1, initial: 1 },
   [CALC_ADD]: {},
   [CALC_FORMAT]: { precision: 2, grouping: true },
   [BOUNDARY_IN]: { label: '入口' },
@@ -58,7 +55,6 @@ interface PointerLike {
 function Editor() {
   const [doc, setDoc] = useSharedDocument(initialDocument);
   const [openClusterId, setOpenClusterId] = useState<string | null>(null);
-  const [running, setRunning] = useState(false);
   // Palette tool armed for placement: the next canvas click places one node of this kind.
   const [tool, setTool] = useState<PaletteKind | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
@@ -86,14 +82,7 @@ function Editor() {
 
   const calcContext = useMemo(() => ({ values, updateNode }), [values, updateNode]);
 
-  useEffect(() => {
-    if (!running) return;
-    const timer = window.setInterval(() => setDoc((d) => ({ ...d, nodes: stepNumbers(d.nodes) })), TICK_MS);
-    return () => window.clearInterval(timer);
-  }, [running, setDoc]);
-
   const reset = useCallback(() => {
-    setRunning(false);
     setDoc((d) => ({ ...d, nodes: resetNumbers(d.nodes) }));
   }, [setDoc]);
 
@@ -248,10 +237,7 @@ function Editor() {
             {toolButton(CALC_ADD, '加法')}
             {toolButton(CALC_FORMAT, '格式化')}
           </div>
-          <div className="toolbar playback" role="group" aria-label="播放控制">
-            <button type="button" aria-pressed={running} onClick={() => setRunning((r) => !r)}>
-              {running ? '暂停' : '播放'}
-            </button>
+          <div className="toolbar playback" role="group" aria-label="重置">
             <button type="button" onClick={reset}>重置</button>
           </div>
         </header>
