@@ -125,18 +125,30 @@ button:disabled {
   border-bottom: none;
 }
 
-.react-flow__node-default,
+.react-flow__node-default {
+  min-height: 44px;
+  min-width: 120px;
+  padding: 10px 14px;
+  font-size: var(--type-caption);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--panel-radius);
+  background: var(--card);
+  color: var(--card-foreground);
+  box-shadow: var(--shadow-panel);
+}
+
+.react-flow__node-default.selected {
+  border-color: var(--ring);
+}
+
 .react-flow__node-cluster {
   padding: 0;
   border: none;
   background: transparent;
   box-shadow: none;
-}
-
-/* Default node: card with border and soft shadow. */
-.react-flow__node-default > div,
-.react-flow__node-default {
-  font-size: var(--type-caption);
 }
 
 .react-flow__handle {
