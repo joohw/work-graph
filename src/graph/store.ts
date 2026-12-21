@@ -58,18 +58,3 @@ export function useSharedDocument(fallback: GraphDocument) {
 
   return [doc, setDoc] as const;
 }
-
-// Read-only view of the shared document; it follows changes made in other windows.
-export function useStoredDocument(fallback: GraphDocument): GraphDocument {
-  const [doc, setDoc] = useState<GraphDocument>(() => load() ?? fallback);
-
-  useEffect(() => {
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === STORAGE_KEY && event.newValue) setDoc(JSON.parse(event.newValue) as GraphDocument);
-    };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, []);
-
-  return doc;
-}

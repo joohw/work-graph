@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Background,
   Controls,
-  MiniMap,
   ReactFlow,
   addEdge,
   applyEdgeChanges,
@@ -13,19 +12,16 @@ import {
   type NodeChange,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
+import { ClusterDialog } from './ClusterDialog';
 import { ClusterNode } from './ClusterNode';
 import { createCluster, dissolveCluster, type ClusterData } from './graph/cluster';
 import { initialDocument, useSharedDocument, type GraphDocument } from './graph/store';
 
 const nodeTypes = { cluster: ClusterNode };
 
-function openClusterWindow(clusterId: string) {
-  const url = `${window.location.pathname}?group=${encodeURIComponent(clusterId)}`;
-  window.open(url, `cluster-${clusterId}`, 'width=900,height=640');
-}
-
 export function App() {
   const [doc, setDoc] = useSharedDocument(initialDocument);
+  const [openClusterId, setOpenClusterId] = useState<string | null>(null);
 
   // Hidden members are kept in the document; edges touching them are hidden too.
   const { nodes, edges } = useMemo(() => {
@@ -99,7 +95,7 @@ export function App() {
   }, [cluster, uncluster]);
 
   const onNodeDoubleClick = useCallback((_: unknown, node: Node) => {
-    if (node.type === 'cluster') openClusterWindow(node.id);
+    if (node.type === 'cluster') setOpenClusterId(node.id);
   }, []);
 
   return (
@@ -126,9 +122,11 @@ export function App() {
         >
           <Background />
           <Controls />
-          <MiniMap />
         </ReactFlow>
       </main>
+      {openClusterId && (
+        <ClusterDialog doc={doc} clusterId={openClusterId} onClose={() => setOpenClusterId(null)} />
+      )}
     </div>
   );
 }
