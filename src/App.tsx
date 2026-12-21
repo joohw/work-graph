@@ -83,11 +83,12 @@ function Editor() {
     setDoc((d) => ({ ...d, nodes: resetNumbers(d.nodes) }));
   }, [setDoc]);
 
-  // Place a node of the armed kind at the clicked canvas point. The tool stays armed for repeated placement.
+  // Place one node of the armed kind at the clicked canvas point, then disarm the tool.
   const onPaneClick = useCallback(
     (event: React.MouseEvent) => {
       if (!tool) return;
       const position = screenToFlowPosition({ x: event.clientX, y: event.clientY });
+      setTool(null);
       setDoc((d) => ({
         ...d,
         nodes: [
