@@ -170,6 +170,22 @@ button:disabled {
   stroke-width: 4px;
 }
 
+/* Transmitting: an edge leaving a delay node that is counting down. Dashes flow toward the target. */
+.react-flow__edge.transmitting .react-flow__edge-path {
+  stroke: var(--ring);
+  stroke-dasharray: 8 6;
+  animation: edge-flow 0.6s linear infinite;
+}
+
+@keyframes edge-flow {
+  from {
+    stroke-dashoffset: 14;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
 /* Cluster: a larger rounded card with a dashed border to read as a container. */
 .cluster-node {
   position: relative;
@@ -308,6 +324,10 @@ button:disabled {
   margin-left: auto;
 }
 
+.toolbar.file {
+  margin-left: 0;
+}
+
 .toolbar button[aria-pressed='true'] {
   background: var(--primary);
   border-color: var(--primary);
@@ -331,9 +351,45 @@ button:disabled {
 }
 
 .calc-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   color: var(--muted-foreground);
   font-size: var(--type-caption);
   font-weight: 600;
+}
+
+/* Running state: one-shot execution shows a highlight and a small spinner badge. */
+.calc-node.running {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px rgb(from var(--ring) r g b / 0.18), var(--shadow-panel);
+}
+
+.calc-running {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  color: var(--ring);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.calc-running::before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: calc-spin 0.7s linear infinite;
+}
+
+@keyframes calc-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .calc-input {
@@ -350,6 +406,73 @@ button:disabled {
 
 .calc-small {
   width: 64px;
+}
+
+/* Exec node: wider, with a monospace code field. */
+.calc-exec {
+  min-width: 260px;
+}
+
+/* Code preview on the node: lines are kept as written, never wrapped, and clipped to a few lines. */
+.calc-code-preview {
+  margin: 0;
+  max-height: 90px;
+  overflow: hidden;
+  padding: 6px 8px;
+  border: var(--border-width) solid var(--input);
+  border-radius: 6px;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: var(--type-caption);
+  line-height: 1.5;
+  white-space: pre;
+  tab-size: 2;
+}
+
+/* Code dialog: the editor does not wrap lines, so indentation and long lines stay readable. */
+.dialog-code {
+  width: min(720px, 92vw);
+  height: min(480px, 70vh);
+}
+
+.code-dialog-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 14px 18px 18px;
+}
+
+.code-editor {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  padding: 10px 12px;
+  border: var(--border-width) solid var(--input);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--foreground);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: var(--type-caption);
+  line-height: 1.5;
+  white-space: pre;
+  tab-size: 2;
+  overflow: auto;
+  resize: none;
+}
+
+.code-dialog-output {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--type-caption);
+}
+
+.code-dialog-output output {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
 }
 
 .calc-output {

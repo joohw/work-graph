@@ -96,7 +96,7 @@ export function createCluster(doc: GraphDocument, ids: string[], clusterId: stri
     memberIds.has(n.id) ? { ...n, hidden: true, selected: false } : { ...n, selected: false },
   );
 
-  return { nodes: [...nodes, clusterNode], edges };
+  return { ...doc, nodes: [...nodes, clusterNode], edges };
 }
 
 // Dissolve a cluster: restore every boundary edge to its original endpoint and show the members again.
@@ -133,7 +133,7 @@ export function dissolveCluster(doc: GraphDocument, clusterId: string): GraphDoc
       return visible;
     });
 
-  return { nodes, edges };
+  return { ...doc, nodes, edges };
 }
 
 // Inside view of a cluster.
@@ -226,6 +226,7 @@ export function deleteCluster(doc: GraphDocument, clusterId: string): GraphDocum
   const { members = [] } = cluster.data as Partial<ClusterData>;
   const gone = new Set<string>([clusterId, ...members]);
   return {
+    ...doc,
     nodes: doc.nodes.filter((n) => !gone.has(n.id)),
     edges: doc.edges.filter((e) => !gone.has(e.source) && !gone.has(e.target)),
   };

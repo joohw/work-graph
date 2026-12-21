@@ -1,14 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Edge, Node } from '@xyflow/react';
 
+// File identity and the current document version. A change to the format bumps the version.
+export const FORMAT_NAME = 'work-graph';
+export const FORMAT_VERSION = 1;
+
 export interface GraphDocument {
+  format: typeof FORMAT_NAME;
+  version: number;
   nodes: Node[];
   edges: Edge[];
 }
 
 const STORAGE_KEY = 'work-graph:document';
 
+// Only these fields are saved. Selection, measured sizes, and drag state are runtime state.
+const NODE_FIELDS = ['id', 'type', 'position', 'data', 'hidden', 'sourcePosition', 'targetPosition'];
+const EDGE_FIELDS = ['id', 'source', 'target', 'sourceHandle', 'targetHandle', 'animated', 'data'];
+
 export const initialDocument: GraphDocument = {
+  format: FORMAT_NAME,
+  version: FORMAT_VERSION,
   // Data flows left to right: input handles on the left, output handles on the right.
   nodes: [
     { id: 'client', position: { x: 0, y: 80 }, data: { label: 'Client' }, sourcePosition: 'right', targetPosition: 'left' },
@@ -23,10 +35,63 @@ export const initialDocument: GraphDocument = {
   ],
 };
 
-function load(): GraphDocument | null {
+function pick(item: object, fields: readonly string[]): Record<string, unknown> {
+  const source = item as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const key of fields) {
+    const value = source[key];
+    if (value !== undefined && value !== null) out[key] = value;
+  }
+  return out;
+}
+
+// The document as it is saved to a file and to localStorage.
+export function serializeDocument(doc: GraphDocument): GraphDocument {
+  return {
+    format: FORMAT_NAME,
+    version: FORMAT_VERSION,
+    nodes: doc.nodes.map((n) => pick(n, NODE_FIELDS) as unknown as Node),
+    edges: doc.edges.map((e) => pick(e, EDGE_FIELDS) as unknown as Edge),
+  };
+}
+
+// Checks a parsed file or autosave. Only the current version is accepted; other versions are refused.
+export function readDocument(raw: unknown): GraphDocument {
+  if (typeof raw !== 'object' || raw === null) throw new Error('不是有效的 work-graph 文件');
+  const file = raw as Partial<Record<keyof GraphDocument, unknown>>;
+  if (file.format !== FORMAT_NAME) throw new Error('不是 work-graph 文件');
+  if (!Array.isArray(file.nodes) || !Array.isArray(file.edges)) throw new Error('不是有效的 work-graph 文件');
+  if (file.version !== FORMAT_VERSION) {
+    throw new Error(`不支持的文件版本 ${String(file.version)}，当前支持的版本是 ${FORMAT_VERSION}`);
+  }
+  return { format: FORMAT_NAME, version: FORMAT_VERSION, nodes: file.nodes as Node[], edges: file.edges as Edge[] };
+}
+
+export function parseDocument(text: string): GraphDocument {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new Error('文件不是有效的 JSON');
+  }
+  return readDocument(raw);
+}
+
+// Saves the document as a .wg.json file download.
+export function downloadDocument(doc: GraphDocument, name = 'work-graph.wg.json') {
+  const blob = new Blob([JSON.stringify(serializeDocument(doc), null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+function loadAutosave(): GraphDocument | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as GraphDocument) : null;
+    return raw ? readDocument(JSON.parse(raw)) : null;
   } catch {
     return null;
   }
@@ -35,14 +100,19 @@ function load(): GraphDocument | null {
 // Editable document shared across windows of the same origin.
 // Local changes are written to localStorage; changes from other windows are applied on the 'storage' event.
 export function useSharedDocument(fallback: GraphDocument) {
-  const [doc, setDoc] = useState<GraphDocument>(() => load() ?? fallback);
+  const [doc, setDoc] = useState<GraphDocument>(() => loadAutosave() ?? fallback);
   const skipWrite = useRef(false);
 
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       if (event.key !== STORAGE_KEY || !event.newValue) return;
-      skipWrite.current = true;
-      setDoc(JSON.parse(event.newValue) as GraphDocument);
+      try {
+        const next = readDocument(JSON.parse(event.newValue));
+        skipWrite.current = true;
+        setDoc(next);
+      } catch {
+        // Another window wrote something this version cannot read; keep the current document.
+      }
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
@@ -53,7 +123,7 @@ export function useSharedDocument(fallback: GraphDocument) {
       skipWrite.current = false;
       return;
     }
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(doc));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(serializeDocument(doc)));
   }, [doc]);
 
   return [doc, setDoc] as const;

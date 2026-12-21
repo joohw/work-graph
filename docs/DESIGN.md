@@ -26,7 +26,7 @@ source node -> processing node -> destination node
 ## Non-Goals
 
 - Multi-user collaboration or cloud sync.
-- Executing the data flow. The app visualizes and edits graphs; it does not run them.
+- Cloud execution or multi-tenant runs. Graphs run on the user's own machine through a local backend. Code nodes are trusted local programs and are not sandboxed.
 - A plugin system in the first version.
 - Auto-layout in the first version (planned later with dagre or elkjs).
 
@@ -71,30 +71,82 @@ Notes:
 
 ### Graph Document
 
-The saved file format:
+The saved document (a `.wg.json` file, and the autosave in localStorage) has this shape:
 
 ```json
 {
+  "format": "work-graph",
   "version": 1,
   "nodes": [],
   "edges": []
 }
 ```
 
-Only `version`, `nodes`, and `edges` are persisted. Selection, measured sizes, and viewport state are not saved in v1.
+Rules:
+
+- Persisted per node: `id`, `type`, `position`, `data`, `hidden`, `sourcePosition`, and `targetPosition`, each when set.
+- Persisted per edge: `id`, `source`, `target`, `sourceHandle`, `targetHandle`, `animated`, and `data` (cluster boundary information), each when set.
+- Not persisted: selection, measured sizes, viewport, drag state, computed values, and running state. Values are recomputed on every run.
+- `data` holds node settings only, for example a number's `value`, a code node's `code`, or an agent's `prompt`. Every field has a default in code, so a missing field is not an error.
+- Old data does not need to be migrated (see AGENTS.md). A changed format bumps `version`, and documents with any other version are refused with a message.
+- Unknown node types are kept on load, written back unchanged, and drawn as a placeholder. An older app must not delete nodes it does not understand.
+- Credentials are never stored in the document. GitHub and LLM access come from the local CLI logins or environment variables.
+- Storage: localStorage keeps the autosave of the current document. Import and export use `.wg.json` files. Editing and saving work offline. Running needs the local backend.
 
 ## Architecture
 
 ```text
+Browser (React Flow editor)                    Local backend (Node, server/)
 index.html -> src/main.tsx -> src/App.tsx
-                                 |
-                                 +-- React Flow canvas (nodes, edges, controls, minimap)
-                                 +-- graph state (useState + applyNodeChanges / applyEdgeChanges)
+                                 |  POST /api/run (graph JSON)
+                                 +----------------------------->  evaluate in dependency order
+                                 <-----------------------------    values per node
+                                 +-- localStorage autosave, .wg.json import/export
 ```
 
-- `App.tsx` owns graph state and passes change handlers to React Flow.
-- Graph logic should move to `src/graph/` as it grows: document types, validation, and import/export.
-- Node renderers should live in `src/nodes/` once there is more than one custom node type.
+- `App.tsx` owns graph state and the display timeline (delays, running states). Once the backend exists, it does not compute node values itself.
+- Graph logic lives in `src/graph/`: document types, format checks, and import/export.
+- Pure calculation logic is shared by the browser and the backend, so both evaluate the same way.
+- Node renderers live in `src/calc/` for now and should move to `src/nodes/` once there are more custom node types.
+
+## Calculation and Execution
+
+A run is explicit: the user presses 播放. The browser sends the document to the backend, the backend evaluates it in dependency order and returns one value per node, and the browser reveals the values on its timeline.
+
+API (first version):
+
+- `POST /api/run` with a graph document as the body, returning `{ "values": { "<nodeId>": value } }`.
+- If progress is needed later, the same run can stream per-node results with server-sent events.
+
+Node kinds:
+
+| type | Node | Data | Runs in |
+| --- | --- | --- | --- |
+| `calcNumber` | Number | `value`, `initial` | backend, pure |
+| `calcAdd` | Add | none | backend, pure |
+| `calcFormat` | Format | `precision`, `grouping` | backend, pure |
+| `calcDelay` | Delay | `ms` | backend value, browser timeline |
+| `calcExec` | Execute | `code` | backend, local JavaScript function |
+| `githubRepo` (planned) | GitHub repo | `repo` (`owner/name`) | backend, `gh api` |
+| `agent` (planned) | Agent | `prompt`, `agent` (`codex`, `claude`, `opencode`) | backend, local CLI |
+
+Execute node:
+
+- The code is the body of a function. `inputs` holds the connected values in edge order, and `return` sets the output.
+- It runs as a local program in the backend process, with no sandbox.
+- An exception becomes the output text, so one failing node does not stop the run.
+
+Agent node:
+
+- The prompt may use `{input}` for the first connected value and `{inputs[n]}` for the others.
+- The backend runs the selected CLI non-interactively and uses stdout as the output: `codex exec` for codex, `claude -p` for Claude Code, and `opencode run` for opencode. The exact flags are confirmed when the node is implemented.
+- The CLI must be installed and logged in on the same machine.
+
+GitHub repo node:
+
+- The backend calls `gh api` with the local `gh` login. The output is the repository JSON, or a selected field.
+
+Agent and GitHub nodes have a timeout set in code. The execute node has no timeout by default (see Open Questions).
 
 ## Interaction Model
 
@@ -129,10 +181,33 @@ index.html -> src/main.tsx -> src/App.tsx
 - Add auto-layout with dagre or elkjs.
 - Add custom node types (source, processor, sink) with distinct styles.
 
+### Phase 5: Offline Document Format
+
+- Add `format` and `version` to the document, and refuse documents with any other version.
+- Add `.wg.json` import and export. Keep the localStorage autosave.
+
+### Phase 6: Backend Execution
+
+- Add `server/` (Node, TypeScript) with `POST /api/run`.
+- Move pure calculation logic to a module shared by the browser and the backend.
+- Evaluate in the backend. Keep the display timeline and running states in the browser.
+- Run execute nodes in the backend.
+
+### Phase 7: GitHub Repo Node
+
+- Add `githubRepo` with a `gh api` call and a timeout.
+
+### Phase 8: Agent Node
+
+- Add `agent` for the codex, claude code, and opencode CLIs.
+- Support `{input}` and `{inputs[n]}` placeholders in prompts.
+
 ## Open Questions
 
+- Should the execute node have a default timeout, or none, since it is a local program?
+- Which working directory should an agent node use: the graph's own folder, a per-node setting, or the server's current directory?
+- Should run results stream per node (server-sent events), or come back in one response?
 - Should edges carry labels that describe the data being passed?
-- Should the document format be versioned from v1, or only after the first external user?
 - Should auto-layout be a one-shot action or a persistent mode?
 
 ## Recommended First Milestone

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import {
   Background,
   Controls,
@@ -16,10 +16,11 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { ClusterDialog } from './ClusterDialog';
+import { CodeDialog } from './calc/CodeDialog';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { HoldTracker } from './HoldTracker';
 import type { HoldLatest } from './useHoldToReplace';
-import { CALC_ADD, CALC_FORMAT, CALC_NUMBER, canConnect, evaluateCalc, isOccupiedSingle, nextInputHandle, replaceInput, resetNumbers } from './calc/calc';
+import { CALC_ADD, CALC_DELAY, CALC_EXEC, CALC_FORMAT, CALC_NUMBER, canConnect, type ExecData, evaluateCalc, isOccupiedSingle, nextInputHandle, replaceInput, resetNumbers, scheduleCalc, type CalcValue } from './calc/calc';
 import { CalcContext } from './calc/context';
 import {
   BOUNDARY_IN,
@@ -29,15 +30,35 @@ import {
   dissolveCluster,
   type ClusterData,
 } from './graph/cluster';
-import { initialDocument, useSharedDocument, type GraphDocument } from './graph/store';
+import { downloadDocument, initialDocument, parseDocument, useSharedDocument, type GraphDocument } from './graph/store';
 import { nodeTypes } from './nodeTypes';
 
-type PaletteKind = typeof CALC_NUMBER | typeof CALC_ADD | typeof CALC_FORMAT | typeof BOUNDARY_IN | typeof BOUNDARY_OUT;
+type PaletteKind =
+  | typeof CALC_NUMBER
+  | typeof CALC_ADD
+  | typeof CALC_FORMAT
+  | typeof CALC_DELAY
+  | typeof CALC_EXEC
+  | typeof BOUNDARY_IN
+  | typeof BOUNDARY_OUT;
+
+// Minimum time the running state stays visible before a one-shot result is shown.
+const RUN_FEEDBACK_MS = 450;
+const NO_IDS: ReadonlySet<string> = new Set<string>();
+
+function without(ids: ReadonlySet<string>, id: string): ReadonlySet<string> {
+  if (!ids.has(id)) return ids;
+  const next = new Set(ids);
+  next.delete(id);
+  return next;
+}
 
 const defaultData: Record<PaletteKind, Record<string, unknown>> = {
   [CALC_NUMBER]: { label: '数字', value: 1, initial: 1 },
   [CALC_ADD]: {},
   [CALC_FORMAT]: { precision: 2, grouping: true },
+  [CALC_DELAY]: { label: '延迟', ms: 1000 },
+  [CALC_EXEC]: { label: '执行', code: 'return inputs.reduce((sum, v) => sum + Number(v), 0);' },
   [BOUNDARY_IN]: { label: '入口' },
   [BOUNDARY_OUT]: { label: '出口' },
 };
@@ -57,24 +78,69 @@ interface PointerLike {
 function Editor() {
   const [doc, setDoc] = useSharedDocument(initialDocument);
   const [openClusterId, setOpenClusterId] = useState<string | null>(null);
+  const [codeNodeId, setCodeNodeId] = useState<string | null>(null);
   // Palette tool armed for placement: the next canvas click places one node of this kind.
   const [tool, setTool] = useState<PaletteKind | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
+  // Calculated outputs stay empty until the user explicitly runs the graph once.
+  const [values, setValues] = useState<Record<string, CalcValue>>({});
+  // Nodes whose result has not been revealed yet in the current run.
+  const [pending, setPending] = useState<ReadonlySet<string>>(NO_IDS);
+  // Delay nodes counting down their wait right now.
+  const [counting, setCounting] = useState<ReadonlySet<string>>(NO_IDS);
+  const timers = useRef<number[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
   const { screenToFlowPosition } = useReactFlow();
   // Written by HoldTracker during a drag; read by the drop handler. A ref keeps the editor from re-rendering.
   const holdLatest = useRef<HoldLatest>({ targetId: null, ready: false });
   const isHoldCandidate = useCallback((id: string) => isOccupiedSingle(doc.nodes, doc.edges, id), [doc]);
 
   // Hidden members are kept in the document; edges touching them are hidden too.
+  // Edges leaving a node that is counting down are drawn as transmitting.
   const { nodes, edges } = useMemo(() => {
     const hiddenIds = new Set(doc.nodes.filter((n) => n.hidden).map((n) => n.id));
     return {
       nodes: doc.nodes,
-      edges: doc.edges.map((e) => ({ ...e, hidden: hiddenIds.has(e.source) || hiddenIds.has(e.target) })),
+      edges: doc.edges.map((e) => ({
+        ...e,
+        hidden: hiddenIds.has(e.source) || hiddenIds.has(e.target),
+        className: counting.has(e.source) ? 'transmitting' : undefined,
+      })),
     };
-  }, [doc]);
+  }, [doc, counting]);
 
-  const values = useMemo(() => evaluateCalc(doc.nodes, doc.edges), [doc]);
+  const clearTimers = useCallback(() => {
+    for (const t of timers.current) window.clearTimeout(t);
+    timers.current = [];
+  }, []);
+
+  // Each node's result is revealed once it is ready: RUN_FEEDBACK_MS plus any delay upstream of it.
+  // A delay node is marked as counting only while its own wait runs.
+  const run = useCallback(() => {
+    clearTimers();
+    const results = evaluateCalc(doc.nodes, doc.edges);
+    const timing = scheduleCalc(doc.nodes, doc.edges);
+    const after = (ms: number, fn: () => void) => {
+      timers.current.push(window.setTimeout(fn, RUN_FEEDBACK_MS + ms));
+    };
+    setValues({});
+    setCounting(NO_IDS);
+    setPending(new Set(doc.nodes.map((n) => n.id)));
+    for (const n of doc.nodes) {
+      const id = n.id;
+      const { start, end } = timing[id] ?? { start: 0, end: 0 };
+      if (n.type === CALC_DELAY && end > start) {
+        after(start, () => setCounting((c) => new Set(c).add(id)));
+      }
+      after(end, () => {
+        setValues((v) => ({ ...v, [id]: results[id] }));
+        setPending((p) => without(p, id));
+        setCounting((c) => without(c, id));
+      });
+    }
+  }, [doc, clearTimers]);
+
+  useEffect(() => clearTimers, [clearTimers]);
 
   const updateNode = useCallback(
     (id: string, patch: Record<string, unknown>) =>
@@ -85,11 +151,40 @@ function Editor() {
     [setDoc],
   );
 
-  const calcContext = useMemo(() => ({ values, updateNode }), [values, updateNode]);
+  const calcContext = useMemo(() => ({ values, running: counting, updateNode }), [values, counting, updateNode]);
+
+  // Stops the current run and clears its results.
+  const clearRun = useCallback(() => {
+    clearTimers();
+    setPending(NO_IDS);
+    setCounting(NO_IDS);
+    setValues({});
+  }, [clearTimers]);
 
   const reset = useCallback(() => {
+    clearRun();
     setDoc((d) => ({ ...d, nodes: resetNumbers(d.nodes) }));
-  }, [setDoc]);
+  }, [setDoc, clearRun]);
+
+  // Importing replaces the whole document after the user confirms; the file must be a valid work-graph document.
+  const onImportFile = useCallback(
+    async (event: ChangeEvent<HTMLInputElement>) => {
+      const file = event.target.files?.[0];
+      event.target.value = '';
+      if (!file) return;
+      let next: GraphDocument;
+      try {
+        next = parseDocument(await file.text());
+      } catch (err) {
+        window.alert(`导入失败：${err instanceof Error ? err.message : String(err)}`);
+        return;
+      }
+      if (!window.confirm('导入会替换当前的图，确定继续吗？')) return;
+      clearRun();
+      setDoc(next);
+    },
+    [setDoc, clearRun],
+  );
 
   // Place one node of the armed kind at the clicked canvas point, then disarm the tool.
   const onPaneClick = useCallback(
@@ -219,12 +314,19 @@ function Editor() {
         { label: '打组', hint: 'Ctrl+G', disabled: !canGroup, onSelect: cluster },
         { label: '拆散', hint: 'Ctrl+Shift+G', disabled: !canUngroup, onSelect: uncluster },
       );
+      if (clicked?.type === CALC_EXEC) {
+        const execId = clicked.id;
+        items.push({ label: '编辑代码', onSelect: () => setCodeNodeId(execId) });
+      }
       setMenu({ x: event.clientX, y: event.clientY, items });
     },
     [doc, setDoc, cluster, uncluster],
   );
 
   const closeMenu = useCallback(() => setMenu(null), []);
+
+  // The dialog follows the live document; it closes by itself if the node is deleted.
+  const codeNode = codeNodeId ? doc.nodes.find((n) => n.id === codeNodeId && n.type === CALC_EXEC) : undefined;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -264,9 +366,25 @@ function Editor() {
             {toolButton(CALC_NUMBER, '数字')}
             {toolButton(CALC_ADD, '加法')}
             {toolButton(CALC_FORMAT, '格式化')}
+            {toolButton(CALC_DELAY, '延迟')}
+            {toolButton(CALC_EXEC, '执行')}
           </div>
-          <div className="toolbar playback" role="group" aria-label="重置">
+          <div className="toolbar playback" role="group" aria-label="播放与重置">
+            <button type="button" onClick={run} disabled={pending.size > 0} aria-busy={pending.size > 0}>
+              {pending.size > 0 ? '运行中…' : '播放'}
+            </button>
             <button type="button" onClick={reset}>重置</button>
+          </div>
+          <div className="toolbar file" role="group" aria-label="文件">
+            <button type="button" onClick={() => fileInput.current?.click()}>导入</button>
+            <button type="button" onClick={() => downloadDocument(doc)}>导出</button>
+            <input
+              ref={fileInput}
+              type="file"
+              accept=".json,.wg.json,application/json"
+              hidden
+              onChange={onImportFile}
+            />
           </div>
         </header>
         <main className={`canvas${tool ? ' placing' : ''}`}>
@@ -297,6 +415,14 @@ function Editor() {
         {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={closeMenu} />}
         {openClusterId && (
           <ClusterDialog doc={doc} clusterId={openClusterId} onClose={() => setOpenClusterId(null)} />
+        )}
+        {codeNode && (
+          <CodeDialog
+            code={(codeNode.data as Partial<ExecData>).code ?? ''}
+            output={values[codeNode.id]}
+            onChange={(code) => updateNode(codeNode.id, { code })}
+            onClose={() => setCodeNodeId(null)}
+          />
         )}
       </div>
     </CalcContext.Provider>

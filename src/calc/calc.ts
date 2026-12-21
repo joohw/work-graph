@@ -4,6 +4,8 @@ import type { Edge, Node } from '@xyflow/react';
 export const CALC_NUMBER = 'calcNumber';
 export const CALC_ADD = 'calcAdd';
 export const CALC_FORMAT = 'calcFormat';
+export const CALC_DELAY = 'calcDelay';
+export const CALC_EXEC = 'calcExec';
 
 export interface NumberData {
   label?: string;
@@ -17,7 +19,26 @@ export interface FormatData {
   grouping: boolean;
 }
 
+export interface DelayData {
+  label?: string;
+  // Time the input waits before it is passed on, in milliseconds.
+  ms: number;
+}
+
+export interface ExecData {
+  label?: string;
+  // Body of a function that receives the input values as `inputs` and returns the output.
+  code: string;
+}
+
 export type CalcValue = number | string | undefined;
+
+export const MAX_DELAY_MS = 60000;
+
+export function clampDelay(ms: number): number {
+  if (!Number.isFinite(ms)) return 0;
+  return Math.min(MAX_DELAY_MS, Math.max(0, Math.round(ms)));
+}
 
 export const MAX_PRECISION = 6;
 
@@ -40,6 +61,19 @@ export function formatNumber(value: number, precision: number, grouping: boolean
   }).format(value);
 }
 
+// Runs the user's code. A thrown error becomes the output text, so one bad node does not stop the run.
+function runExec(code: string, inputs: CalcValue[]): CalcValue {
+  try {
+    const fn = new Function('inputs', code) as (inputs: CalcValue[]) => unknown;
+    const result = fn(inputs);
+    if (typeof result === 'number') return trimFloat(result);
+    if (result === undefined || typeof result === 'string') return result;
+    return JSON.stringify(result) ?? String(result);
+  } catch (err) {
+    return `错误: ${err instanceof Error ? err.message : String(err)}`;
+  }
+}
+
 function compute(node: Node, inputs: CalcValue[]): CalcValue {
   switch (node.type) {
     case CALC_NUMBER:
@@ -53,15 +87,18 @@ function compute(node: Node, inputs: CalcValue[]): CalcValue {
       const v = inputs[0];
       return typeof v === 'number' ? formatNumber(v, precision, grouping) : '—';
     }
+    case CALC_DELAY:
+      // The value is passed through unchanged; the wait is applied by scheduleCalc.
+      return inputs.length === 1 ? inputs[0] : undefined;
+    case CALC_EXEC:
+      return runExec((node.data as Partial<ExecData>).code ?? '', inputs);
     default:
       return undefined;
   }
 }
 
-// Evaluate every node from its incoming edges. Values flow along edges from source to target.
-// Cluster nodes are not computable, so edges touching a cluster are skipped.
-// A cycle is cut where it closes, so evaluation always terminates.
-export function evaluateCalc(nodes: Node[], edges: Edge[]): Record<string, CalcValue> {
+// Upstream node ids for each node. Cluster nodes are not computable, so edges touching a cluster are skipped.
+function upstreamOf(nodes: Node[], edges: Edge[]): Map<string, string[]> {
   const byId = new Map(nodes.map((n) => [n.id, n] as const));
   const incoming = new Map<string, string[]>();
   for (const e of edges) {
@@ -72,6 +109,14 @@ export function evaluateCalc(nodes: Node[], edges: Edge[]): Record<string, CalcV
     list.push(e.source);
     incoming.set(e.target, list);
   }
+  return incoming;
+}
+
+// Evaluate every node from its incoming edges. Values flow along edges from source to target.
+// A cycle is cut where it closes, so evaluation always terminates.
+export function evaluateCalc(nodes: Node[], edges: Edge[]): Record<string, CalcValue> {
+  const byId = new Map(nodes.map((n) => [n.id, n] as const));
+  const incoming = upstreamOf(nodes, edges);
 
   const memo = new Map<string, CalcValue>();
   const visiting = new Set<string>();
@@ -88,6 +133,38 @@ export function evaluateCalc(nodes: Node[], edges: Edge[]): Record<string, CalcV
   };
 
   for (const n of nodes) resolve(n.id);
+  return Object.fromEntries(memo);
+}
+
+export interface CalcTiming {
+  // When the node has all its inputs, in milliseconds after a run starts.
+  start: number;
+  // When its value is ready. Only a delay node has end later than start.
+  end: number;
+}
+
+// Timing of each node in a run. A delay node waits between start and end; every other node is ready as
+// soon as its inputs are. A cycle is cut where it closes.
+export function scheduleCalc(nodes: Node[], edges: Edge[]): Record<string, CalcTiming> {
+  const byId = new Map(nodes.map((n) => [n.id, n] as const));
+  const incoming = upstreamOf(nodes, edges);
+
+  const memo = new Map<string, CalcTiming>();
+  const visiting = new Set<string>();
+  const ready = (id: string): number => {
+    const known = memo.get(id);
+    if (known) return known.end;
+    if (visiting.has(id)) return 0;
+    visiting.add(id);
+    const start = Math.max(0, ...(incoming.get(id) ?? []).map(ready));
+    const node = byId.get(id);
+    const wait = node?.type === CALC_DELAY ? clampDelay((node.data as Partial<DelayData>).ms ?? 0) : 0;
+    visiting.delete(id);
+    memo.set(id, { start, end: start + wait });
+    return start + wait;
+  };
+
+  for (const n of nodes) ready(n.id);
   return Object.fromEntries(memo);
 }
 
@@ -109,6 +186,8 @@ export const INPUT_MODE: Record<string, InputMode> = {
   [CALC_NUMBER]: 'none',
   [CALC_ADD]: 'multi',
   [CALC_FORMAT]: 'single',
+  [CALC_DELAY]: 'single',
+  [CALC_EXEC]: 'multi',
 };
 
 // Non-calc nodes (default, cluster, placeholders) keep their existing behaviour: any number of inputs.
@@ -145,20 +224,35 @@ export function replaceInput(edges: Edge[], source: string, target: string, targ
   return [...kept, { id: `${source}-${target}-${Date.now()}`, source, target, targetHandle }];
 }
 
-// Input handles for a node. A single-input node has one handle. A multi-input node has one handle per
-// connected input plus one empty slot, so the next line has somewhere to land.
+// Input handles for a node. A single-input node has one handle. A multi-input node shows one handle
+// per incoming edge, so no extra slot is drawn before a connection exists. A node with no inputs
+// keeps one idle handle so the first line has somewhere to land.
 export function inputHandleIds(nodeType: string | undefined, nodeId: string, edges: Edge[]): string[] {
   const mode = inputModeOf(nodeType);
   if (mode === 'none') return [];
   if (mode === 'single') return ['in'];
-  const connected = edges.filter((e) => e.target === nodeId).length;
-  return Array.from({ length: connected + 1 }, (_, i) => `in-${i}`);
+  const ids = new Set<string>();
+  for (const e of edges) {
+    if (e.target === nodeId) ids.add(e.targetHandle ?? 'in-0');
+  }
+  if (ids.size === 0) return ['in-0'];
+  return [...ids].sort((a, b) => slotIndex(a) - slotIndex(b));
 }
 
-// The handle a new edge should land on. Single: always 'in'. Multi: the first free slot.
+function slotIndex(handleId: string): number {
+  const n = Number(handleId.replace(/^in-/, ''));
+  return Number.isFinite(n) ? n : Number.MAX_SAFE_INTEGER;
+}
+
+// The handle a new edge should land on. Single: always 'in'. Multi: the first free slot. The handle
+// does not need to exist before the drop; the edge is committed with this id and the node renders
+// the matching handle right after.
 export function nextInputHandle(nodeType: string | undefined, nodeId: string, edges: Edge[]): string {
   if (inputModeOf(nodeType) === 'single') return 'in';
-  const used = new Set(edges.filter((e) => e.target === nodeId).map((e) => e.targetHandle));
+  const used = new Set<string>();
+  for (const e of edges) {
+    if (e.target === nodeId) used.add(e.targetHandle ?? 'in-0');
+  }
   let i = 0;
   while (used.has(`in-${i}`)) i += 1;
   return `in-${i}`;
