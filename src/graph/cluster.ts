@@ -1,13 +1,7 @@
 import type { Edge, Node } from '@xyflow/react';
 import type { GraphDocument } from './store';
 
-const PADDING = 24;
-const HEADER = 32;
-const ROW = 28;
-const MIN_HEIGHT = 60;
-const FALLBACK = { width: 150, height: 40 };
-
-// A cluster port exposes one boundary connection of an inner node as a handle on the cluster.
+// A port exposes one boundary connection of an inner node as a handle on the cluster.
 export interface ClusterPort {
   id: string;
   direction: 'in' | 'out';
@@ -17,20 +11,25 @@ export interface ClusterPort {
 
 export interface ClusterData {
   label: string;
+  members: string[];
   ports: ClusterPort[];
 }
 
-function sizeOf(node: Node) {
-  return {
-    width: node.measured?.width ?? node.width ?? FALLBACK.width,
-    height: node.measured?.height ?? node.height ?? FALLBACK.height,
-  };
+const MIN_HEIGHT = 40;
+const PORT_ROW = 20;
+
+// The cluster is drawn as one compact node; its height grows with the number of ports on the busier side.
+export function clusterHeight(ports: ClusterPort[]): number {
+  const inputs = ports.filter((p) => p.direction === 'in').length;
+  const outputs = ports.filter((p) => p.direction === 'out').length;
+  return Math.max(MIN_HEIGHT, Math.max(inputs, outputs) * PORT_ROW + 12);
 }
 
-// Bind the given top-level nodes into a cluster.
-// Edges that cross the boundary are rewired to new cluster ports; edges between members stay as they are.
+// Bind the given nodes into one cluster node.
+// Members stay in the document but are hidden. Edges crossing the boundary are rewired to cluster ports;
+// edges between members keep their endpoints and are hidden with them.
 export function createCluster(doc: GraphDocument, ids: string[], clusterId: string, label: string): GraphDocument {
-  const members = doc.nodes.filter((n) => ids.includes(n.id) && !n.parentId && n.type !== 'cluster');
+  const members = doc.nodes.filter((n) => ids.includes(n.id) && !n.hidden && n.type !== 'cluster');
   if (members.length < 2) return doc;
   const memberIds = new Set(members.map((n) => n.id));
 
@@ -56,67 +55,48 @@ export function createCluster(doc: GraphDocument, ids: string[], clusterId: stri
     return { ...e, target: clusterId, targetHandle: portFor('in', e.target, e.targetHandle ?? null) };
   });
 
-  const minX = Math.min(...members.map((n) => n.position.x));
-  const minY = Math.min(...members.map((n) => n.position.y));
-  const maxX = Math.max(...members.map((n) => n.position.x + sizeOf(n).width));
-  const maxY = Math.max(...members.map((n) => n.position.y + sizeOf(n).height));
-
-  const origin = { x: minX - PADDING, y: minY - PADDING - HEADER };
-  const sideCount = Math.max(ports.filter((p) => p.direction === 'in').length, ports.filter((p) => p.direction === 'out').length);
-  const height = Math.max(maxY - minY + PADDING * 2 + HEADER, MIN_HEIGHT, (sideCount + 1) * ROW);
+  const x = members.reduce((sum, n) => sum + n.position.x, 0) / members.length;
+  const y = members.reduce((sum, n) => sum + n.position.y, 0) / members.length;
 
   const clusterNode: Node = {
     id: clusterId,
     type: 'cluster',
-    position: origin,
-    style: { width: maxX - minX + PADDING * 2, height },
-    data: { label, ports } satisfies ClusterData,
+    position: { x, y },
+    data: { label, members: members.map((n) => n.id), ports } satisfies ClusterData,
     selected: true,
   };
 
-  const nodes: Node[] = doc.nodes.map((n): Node => {
-    if (!memberIds.has(n.id)) return { ...n, selected: false };
-    return {
-      ...n,
-      parentId: clusterId,
-      extent: 'parent' as const,
-      position: { x: n.position.x - origin.x, y: n.position.y - origin.y },
-      selected: false,
-    };
-  });
+  const nodes: Node[] = doc.nodes.map((n): Node =>
+    memberIds.has(n.id) ? { ...n, hidden: true, selected: false } : { ...n, selected: false },
+  );
 
-  return { nodes: [clusterNode, ...nodes], edges };
+  return { nodes: [...nodes, clusterNode], edges };
 }
 
-// Dissolve a cluster: restore boundary edges to their inner nodes and move members back to top level.
+// Dissolve a cluster: restore boundary edges to their inner nodes and show the members again.
 export function dissolveCluster(doc: GraphDocument, clusterId: string): GraphDocument {
   const cluster = doc.nodes.find((n) => n.id === clusterId);
   if (!cluster) return doc;
 
-  const ports = new Map(((cluster.data as Partial<ClusterData>).ports ?? []).map((p) => [p.id, p]));
+  const { members = [], ports = [] } = cluster.data as Partial<ClusterData>;
+  const portMap = new Map(ports.map((p) => [p.id, p]));
+  const memberIds = new Set(members);
 
   const edges = doc.edges.map((e): Edge => {
     let next = e;
-    const target = e.targetHandle ? ports.get(e.targetHandle) : undefined;
-    if (e.target === clusterId && target) {
-      next = { ...next, target: target.innerNodeId, targetHandle: target.innerHandle };
-    }
-    const source = e.sourceHandle ? ports.get(e.sourceHandle) : undefined;
-    if (e.source === clusterId && source) {
-      next = { ...next, source: source.innerNodeId, sourceHandle: source.innerHandle };
-    }
+    const target = e.target === clusterId && e.targetHandle ? portMap.get(e.targetHandle) : undefined;
+    if (target) next = { ...next, target: target.innerNodeId, targetHandle: target.innerHandle };
+    const source = e.source === clusterId && e.sourceHandle ? portMap.get(e.sourceHandle) : undefined;
+    if (source) next = { ...next, source: source.innerNodeId, sourceHandle: source.innerHandle };
     return next;
   });
 
   const nodes = doc.nodes
     .filter((n) => n.id !== clusterId)
     .map((n): Node => {
-      if (n.parentId !== clusterId) return n;
-      const { parentId: _parentId, extent: _extent, ...rest } = n;
-      return {
-        ...rest,
-        position: { x: n.position.x + cluster.position.x, y: n.position.y + cluster.position.y },
-      };
+      if (!memberIds.has(n.id)) return n;
+      const { hidden: _hidden, ...visible } = n;
+      return visible;
     });
 
   return { nodes, edges };

@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import {
   Background,
   Controls,
@@ -14,7 +14,7 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { ClusterNode } from './ClusterNode';
-import { createCluster, dissolveCluster } from './graph/cluster';
+import { createCluster, dissolveCluster, type ClusterData } from './graph/cluster';
 import { initialDocument, useSharedDocument, type GraphDocument } from './graph/store';
 
 const nodeTypes = { cluster: ClusterNode };
@@ -26,7 +26,15 @@ function openClusterWindow(clusterId: string) {
 
 export function App() {
   const [doc, setDoc] = useSharedDocument(initialDocument);
-  const { nodes, edges } = doc;
+
+  // Hidden members are kept in the document; edges touching them are hidden too.
+  const { nodes, edges } = useMemo(() => {
+    const hiddenIds = new Set(doc.nodes.filter((n) => n.hidden).map((n) => n.id));
+    return {
+      nodes: doc.nodes,
+      edges: doc.edges.map((e) => ({ ...e, hidden: hiddenIds.has(e.source) || hiddenIds.has(e.target) })),
+    };
+  }, [doc]);
 
   const onNodesChange = useCallback(
     (changes: NodeChange[]) =>
@@ -35,10 +43,25 @@ export function App() {
         const removed = changes.flatMap((c) =>
           c.type === 'remove' && d.nodes.some((n) => n.id === c.id && n.type === 'cluster') ? [c.id] : [],
         );
-        let next: GraphDocument = d;
-        for (const id of removed) next = dissolveCluster(next, id);
+        let base: GraphDocument = d;
+        for (const id of removed) base = dissolveCluster(base, id);
         const rest = changes.filter((c) => !(c.type === 'remove' && removed.includes(c.id)));
-        return { ...next, nodes: applyNodeChanges(rest, next.nodes) };
+
+        let nodes = applyNodeChanges(rest, base.nodes);
+        // Dragging a cluster moves its hidden members by the same offset.
+        for (const c of rest) {
+          if (c.type !== 'position' || !c.position) continue;
+          const before = base.nodes.find((n) => n.id === c.id);
+          if (!before || before.type !== 'cluster') continue;
+          const members = (before.data as Partial<ClusterData>).members ?? [];
+          const dx = c.position.x - before.position.x;
+          const dy = c.position.y - before.position.y;
+          if (dx === 0 && dy === 0) continue;
+          nodes = nodes.map((n) =>
+            members.includes(n.id) ? { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } } : n,
+          );
+        }
+        return { ...base, nodes };
       }),
     [setDoc],
   );

@@ -8,19 +8,20 @@ import type { ClusterData } from './graph/cluster';
 export function GroupView({ groupId }: { groupId: string }) {
   const doc = useStoredDocument(initialDocument);
   const cluster = doc.nodes.find((n) => n.id === groupId);
+  const members = useMemo(() => (cluster?.data as Partial<ClusterData> | undefined)?.members ?? [], [cluster]);
 
   const nodes = useMemo<Node[]>(
     () =>
       doc.nodes
-        .filter((n) => n.parentId === groupId)
-        .map(({ parentId: _parentId, extent: _extent, selected: _selected, ...rest }) => rest as Node),
-    [doc.nodes, groupId],
+        .filter((n) => members.includes(n.id))
+        .map(({ hidden: _hidden, selected: _selected, ...rest }) => rest as Node),
+    [doc.nodes, members],
   );
 
   const edges = useMemo(() => {
-    const ids = new Set(nodes.map((n) => n.id));
-    return doc.edges.filter((e) => ids.has(e.source) || ids.has(e.target));
-  }, [doc.edges, nodes]);
+    const ids = new Set(members);
+    return doc.edges.filter((e) => ids.has(e.source) && ids.has(e.target));
+  }, [doc.edges, members]);
 
   const label = (cluster?.data as Partial<ClusterData> | undefined)?.label ?? 'Cluster';
 
