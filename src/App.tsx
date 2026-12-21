@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import {
   Background,
   Controls,
@@ -17,8 +17,8 @@ import {
 import '@xyflow/react/dist/style.css';
 import { ClusterDialog } from './ClusterDialog';
 import { ContextMenu, type MenuItem } from './ContextMenu';
-import { HoldRing } from './HoldRing';
-import { useHoldToReplace } from './useHoldToReplace';
+import { HoldTracker } from './HoldTracker';
+import type { HoldLatest } from './useHoldToReplace';
 import { CALC_ADD, CALC_FORMAT, CALC_NUMBER, canConnect, evaluateCalc, isOccupiedSingle, replaceInput, resetNumbers } from './calc/calc';
 import { CalcContext } from './calc/context';
 import {
@@ -61,8 +61,9 @@ function Editor() {
   const [tool, setTool] = useState<PaletteKind | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const { screenToFlowPosition } = useReactFlow();
-  // Dragging a line over an occupied single-input node: the ring fills over HOLD_MS, and only then may the drop replace.
-  const hold = useHoldToReplace((id) => isOccupiedSingle(doc.nodes, doc.edges, id));  // Hidden members are kept in the document; edges touching them are hidden too.
+  // Written by HoldTracker during a drag; read by the drop handler. A ref keeps the editor from re-rendering.
+  const holdLatest = useRef<HoldLatest>({ targetId: null, ready: false });
+  const isHoldCandidate = useCallback((id: string) => isOccupiedSingle(doc.nodes, doc.edges, id), [doc]);  // Hidden members are kept in the document; edges touching them are hidden too.
   const { nodes, edges } = useMemo(() => {
     const hiddenIds = new Set(doc.nodes.filter((n) => n.hidden).map((n) => n.id));
     return {
@@ -157,7 +158,7 @@ function Editor() {
   );
 
   // A normal connection is added. Dropping on an occupied single-input node replaces its input,
-  // but only if the ring was held full (hold.ready). Otherwise the drop is ignored.
+  // but only if the ring was held full. Otherwise the drop is ignored.
   const onConnect = useCallback(
     (connection: Connection) => {
       if (!connection.source || !connection.target) return;
@@ -165,13 +166,13 @@ function Editor() {
         setDoc((d) => ({ ...d, edges: addEdge(connection, d.edges) }));
         return;
       }
-      const now = hold.latest.current;
+      const now = holdLatest.current;
       if (now.ready && now.targetId === connection.target) {
         const { source, target } = connection;
         setDoc((d) => ({ ...d, edges: replaceInput(d.edges, source, target) }));
       }
     },
-    [doc, setDoc, hold],
+    [doc, setDoc],
   );
 
   // React Flow only fires onConnect for a drop it considers valid. An occupied single-input target is
@@ -284,7 +285,7 @@ function Editor() {
           >
             <Background />
             <Controls />
-            <HoldRing targetId={hold.targetId} progress={hold.progress} />
+            <HoldTracker isCandidate={isHoldCandidate} latest={holdLatest} />
           </ReactFlow>
         </main>
         {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={closeMenu} />}

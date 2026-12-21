@@ -1,20 +1,26 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { useConnection } from '@xyflow/react';
 
 export const HOLD_MS = 800;
 
+// Shared with the editor through a ref, so drop handlers can read the latest value without re-rendering.
+export interface HoldLatest {
+  targetId: string | null;
+  ready: boolean;
+}
+
 // Tracks how long a dragged line has stayed over one candidate node.
-// progress goes 0 -> 1 over HOLD_MS; ready is true once it is full.
-// Leaving the node or moving to another one resets it.
-export function useHoldToReplace(isCandidate: (targetId: string) => boolean) {
+// progress goes 0 -> 1 over HOLD_MS. Leaving the node or switching targets resets it.
+// Only the component that calls this re-renders during a drag; the editor does not.
+export function useHoldToReplace(isCandidate: (targetId: string) => boolean, latest: MutableRefObject<HoldLatest>) {
   const connection = useConnection();
   const hovered = connection.inProgress ? connection.toNode?.id ?? null : null;
-  const targetId = hovered && isCandidate(hovered) ? hovered : null;
+  const targetId = hovered !== null && isCandidate(hovered) ? hovered : null;
   const [progress, setProgress] = useState(0);
   const startedAt = useRef(0);
 
   useEffect(() => {
-    if (!targetId) {
+    if (targetId === null) {
       setProgress(0);
       return;
     }
@@ -30,10 +36,6 @@ export function useHoldToReplace(isCandidate: (targetId: string) => boolean) {
     return () => cancelAnimationFrame(frame);
   }, [targetId]);
 
-  const ready = targetId !== null && progress >= 1;
-  // Latest value for event handlers: React Flow may call a drop handler with a stale closure.
-  const latest = useRef({ targetId: null as string | null, ready: false });
-  latest.current = { targetId, ready };
-
-  return { targetId, progress, ready, latest };
+  latest.current = { targetId, ready: targetId !== null && progress >= 1 };
+  return { targetId, progress };
 }
