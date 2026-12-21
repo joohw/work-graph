@@ -1,11 +1,20 @@
 import type { Edge, Node } from '@xyflow/react';
 
 // Node kinds for the small calculator. They are ordinary React Flow nodes, so they save and load with the graph.
+// Values are computed by the local backend (server/evaluate.ts); this file holds the shared constants and types.
 export const CALC_NUMBER = 'calcNumber';
 export const CALC_ADD = 'calcAdd';
 export const CALC_FORMAT = 'calcFormat';
 export const CALC_DELAY = 'calcDelay';
 export const CALC_EXEC = 'calcExec';
+export const CALC_MATRIX = 'calcMatrix';
+export const CALC_TRANSPOSE = 'calcTranspose';
+export const CALC_MATMUL = 'calcMatMul';
+export const CALC_MATADD = 'calcMatAdd';
+export const CALC_ACTIVATE = 'calcActivate';
+export const CALC_DRAW = 'calcDraw';
+export const CALC_LOAD = 'calcLoad';
+export const CALC_ARGMAX = 'calcArgmax';
 
 export interface NumberData {
   label?: string;
@@ -31,7 +40,65 @@ export interface ExecData {
   code: string;
 }
 
-export type CalcValue = number | string | undefined;
+export interface MatrixData {
+  label?: string;
+  // Rows separated by ';', elements by spaces or commas, e.g. "1 0; 0 1".
+  text: string;
+}
+
+export type Matrix = number[][];
+
+// Elementwise function applied by the activation node.
+export type ActivationName = 'sigmoid' | 'relu' | 'tanh' | 'softmax';
+
+export interface ActivateData {
+  fn: ActivationName;
+}
+
+export interface LoadKey {
+  // Stable id, used as this key's output handle, so edges stay attached when other keys are removed.
+  id: string;
+  // Name of the matrix inside the file.
+  key: string;
+}
+
+export interface LoadData {
+  // A JSON file in weights/, and the matrices read from it. Each key is one output.
+  file: string;
+  keys: LoadKey[];
+}
+
+export const DRAW_SIZE = 28;
+export const DRAW_PIXELS = DRAW_SIZE * DRAW_SIZE;
+
+export interface DrawData {
+  // Ink in row order: 1 for a painted cell, 0 for an empty one. DRAW_PIXELS long.
+  pixels: number[];
+}
+
+export type CalcValue = number | string | Matrix | undefined;
+
+// Text shown on a node for a value. A matrix is shown by its shape only (rows×columns), never its elements.
+export function displayValue(v: CalcValue): string {
+  if (v === undefined) return '—';
+  if (typeof v === 'number') return String(trimFloat(v));
+  if (typeof v === 'string') return v;
+  return `${v.length}×${v[0]?.length ?? 0}`;
+}
+
+export interface CalcTiming {
+  // When the node has all its inputs, in milliseconds after a run starts.
+  start: number;
+  // When its value is ready. Only a delay node has end later than start.
+  end: number;
+}
+
+// The backend's answer to a run: one value, one timing, and at most one error per node.
+export interface RunResult {
+  values: Record<string, CalcValue>;
+  timing: Record<string, CalcTiming>;
+  errors: Record<string, string>;
+}
 
 export const MAX_DELAY_MS = 60000;
 
@@ -61,114 +128,6 @@ export function formatNumber(value: number, precision: number, grouping: boolean
   }).format(value);
 }
 
-// Runs the user's code. A thrown error becomes the output text, so one bad node does not stop the run.
-function runExec(code: string, inputs: CalcValue[]): CalcValue {
-  try {
-    const fn = new Function('inputs', code) as (inputs: CalcValue[]) => unknown;
-    const result = fn(inputs);
-    if (typeof result === 'number') return trimFloat(result);
-    if (result === undefined || typeof result === 'string') return result;
-    return JSON.stringify(result) ?? String(result);
-  } catch (err) {
-    return `错误: ${err instanceof Error ? err.message : String(err)}`;
-  }
-}
-
-function compute(node: Node, inputs: CalcValue[]): CalcValue {
-  switch (node.type) {
-    case CALC_NUMBER:
-      return (node.data as Partial<NumberData>).value ?? 0;
-    case CALC_ADD:
-      return trimFloat(inputs.reduce<number>((sum, v) => (typeof v === 'number' ? sum + v : sum), 0));
-    case CALC_FORMAT: {
-      const { precision = 2, grouping = true } = node.data as Partial<FormatData>;
-      // Single-input node: anything other than exactly one input has no value.
-      if (inputs.length !== 1) return '—';
-      const v = inputs[0];
-      return typeof v === 'number' ? formatNumber(v, precision, grouping) : '—';
-    }
-    case CALC_DELAY:
-      // The value is passed through unchanged; the wait is applied by scheduleCalc.
-      return inputs.length === 1 ? inputs[0] : undefined;
-    case CALC_EXEC:
-      return runExec((node.data as Partial<ExecData>).code ?? '', inputs);
-    default:
-      return undefined;
-  }
-}
-
-// Upstream node ids for each node. Cluster nodes are not computable, so edges touching a cluster are skipped.
-function upstreamOf(nodes: Node[], edges: Edge[]): Map<string, string[]> {
-  const byId = new Map(nodes.map((n) => [n.id, n] as const));
-  const incoming = new Map<string, string[]>();
-  for (const e of edges) {
-    const source = byId.get(e.source);
-    const target = byId.get(e.target);
-    if (!source || !target || source.type === 'cluster' || target.type === 'cluster') continue;
-    const list = incoming.get(e.target) ?? [];
-    list.push(e.source);
-    incoming.set(e.target, list);
-  }
-  return incoming;
-}
-
-// Evaluate every node from its incoming edges. Values flow along edges from source to target.
-// A cycle is cut where it closes, so evaluation always terminates.
-export function evaluateCalc(nodes: Node[], edges: Edge[]): Record<string, CalcValue> {
-  const byId = new Map(nodes.map((n) => [n.id, n] as const));
-  const incoming = upstreamOf(nodes, edges);
-
-  const memo = new Map<string, CalcValue>();
-  const visiting = new Set<string>();
-  const resolve = (id: string): CalcValue => {
-    if (memo.has(id)) return memo.get(id);
-    if (visiting.has(id)) return undefined;
-    visiting.add(id);
-    const node = byId.get(id);
-    const inputs = (incoming.get(id) ?? []).map(resolve);
-    const value = node ? compute(node, inputs) : undefined;
-    visiting.delete(id);
-    memo.set(id, value);
-    return value;
-  };
-
-  for (const n of nodes) resolve(n.id);
-  return Object.fromEntries(memo);
-}
-
-export interface CalcTiming {
-  // When the node has all its inputs, in milliseconds after a run starts.
-  start: number;
-  // When its value is ready. Only a delay node has end later than start.
-  end: number;
-}
-
-// Timing of each node in a run. A delay node waits between start and end; every other node is ready as
-// soon as its inputs are. A cycle is cut where it closes.
-export function scheduleCalc(nodes: Node[], edges: Edge[]): Record<string, CalcTiming> {
-  const byId = new Map(nodes.map((n) => [n.id, n] as const));
-  const incoming = upstreamOf(nodes, edges);
-
-  const memo = new Map<string, CalcTiming>();
-  const visiting = new Set<string>();
-  const ready = (id: string): number => {
-    const known = memo.get(id);
-    if (known) return known.end;
-    if (visiting.has(id)) return 0;
-    visiting.add(id);
-    const start = Math.max(0, ...(incoming.get(id) ?? []).map(ready));
-    const node = byId.get(id);
-    const wait = node?.type === CALC_DELAY ? clampDelay((node.data as Partial<DelayData>).ms ?? 0) : 0;
-    visiting.delete(id);
-    memo.set(id, { start, end: start + wait });
-    return start + wait;
-  };
-
-  for (const n of nodes) ready(n.id);
-  return Object.fromEntries(memo);
-}
-
-
 // Reset: every number node returns to its initial value.
 export function resetNumbers(nodes: Node[]): Node[] {
   return nodes.map((n) => {
@@ -188,6 +147,15 @@ export const INPUT_MODE: Record<string, InputMode> = {
   [CALC_FORMAT]: 'single',
   [CALC_DELAY]: 'single',
   [CALC_EXEC]: 'multi',
+  [CALC_MATRIX]: 'none',
+  [CALC_TRANSPOSE]: 'single',
+  // A×B: the first input is A and the second is B, in handle order.
+  [CALC_MATMUL]: 'multi',
+  [CALC_MATADD]: 'multi',
+  [CALC_ACTIVATE]: 'single',
+  [CALC_DRAW]: 'none',
+  [CALC_LOAD]: 'none',
+  [CALC_ARGMAX]: 'single',
 };
 
 // Non-calc nodes (default, cluster, placeholders) keep their existing behaviour: any number of inputs.
@@ -239,7 +207,7 @@ export function inputHandleIds(nodeType: string | undefined, nodeId: string, edg
   return [...ids].sort((a, b) => slotIndex(a) - slotIndex(b));
 }
 
-function slotIndex(handleId: string): number {
+export function slotIndex(handleId: string): number {
   const n = Number(handleId.replace(/^in-/, ''));
   return Number.isFinite(n) ? n : Number.MAX_SAFE_INTEGER;
 }

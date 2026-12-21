@@ -1,0 +1,30 @@
+{
+  "format": "work-graph",
+  "version": 1,
+  "nodes": [
+    { "id": "note", "type": "note", "position": { "x": 0, "y": 0 }, "data": { "text": "先在本机运行 scripts/train_mnist.py，生成 weights/mnist-mlp.json。\n然后在画板上写一个数字，点击播放。" } },
+    { "id": "draw", "type": "calcDraw", "position": { "x": 0, "y": 200 }, "data": { "pixels": [] } },
+    { "id": "lW1", "type": "calcLoad", "position": { "x": 0, "y": 560 }, "data": { "file": "mnist-mlp.json", "keys": [{ "id": "W1", "key": "W1" }, { "id": "b1", "key": "b1" }] } },
+    { "id": "mm1", "type": "calcMatMul", "position": { "x": 330, "y": 200 }, "data": {} },
+    { "id": "add1", "type": "calcMatAdd", "position": { "x": 600, "y": 200 }, "data": {} },
+    { "id": "relu", "type": "calcActivate", "position": { "x": 870, "y": 200 }, "data": { "fn": "relu" } },
+    { "id": "lW2", "type": "calcLoad", "position": { "x": 870, "y": 560 }, "data": { "file": "mnist-mlp.json", "keys": [{ "id": "W2", "key": "W2" }, { "id": "b2", "key": "b2" }] } },
+    { "id": "mm2", "type": "calcMatMul", "position": { "x": 1140, "y": 200 }, "data": {} },
+    { "id": "add2", "type": "calcMatAdd", "position": { "x": 1410, "y": 200 }, "data": {} },
+    { "id": "sm", "type": "calcActivate", "position": { "x": 1680, "y": 200 }, "data": { "fn": "softmax" } },
+    { "id": "amax", "type": "calcArgmax", "position": { "x": 1950, "y": 200 }, "data": {} }
+  ],
+  "edges": [
+    { "id": "draw-mm1", "source": "draw", "target": "mm1", "targetHandle": "in-0" },
+    { "id": "lW1-mm1", "source": "lW1", "sourceHandle": "W1", "target": "mm1", "targetHandle": "in-1" },
+    { "id": "mm1-add1", "source": "mm1", "target": "add1", "targetHandle": "in-0" },
+    { "id": "lb1-add1", "source": "lW1", "sourceHandle": "b1", "target": "add1", "targetHandle": "in-1" },
+    { "id": "add1-relu", "source": "add1", "target": "relu", "targetHandle": "in" },
+    { "id": "relu-mm2", "source": "relu", "target": "mm2", "targetHandle": "in-0" },
+    { "id": "lW2-mm2", "source": "lW2", "sourceHandle": "W2", "target": "mm2", "targetHandle": "in-1" },
+    { "id": "mm2-add2", "source": "mm2", "target": "add2", "targetHandle": "in-0" },
+    { "id": "lb2-add2", "source": "lW2", "sourceHandle": "b2", "target": "add2", "targetHandle": "in-1" },
+    { "id": "add2-sm", "source": "add2", "target": "sm", "targetHandle": "in" },
+    { "id": "sm-amax", "source": "sm", "target": "amax", "targetHandle": "in" }
+  ]
+}

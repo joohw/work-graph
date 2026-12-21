@@ -1,0 +1,25 @@
+{
+  "format": "work-graph",
+  "version": 1,
+  "nodes": [
+    { "id": "x1", "type": "calcNumber", "position": { "x": 0, "y": 100 }, "data": { "label": "x1", "value": 1, "initial": 1 } },
+    { "id": "x2", "type": "calcNumber", "position": { "x": 0, "y": 300 }, "data": { "label": "x2", "value": 0, "initial": 0 } },
+    { "id": "h1", "type": "calcExec", "position": { "x": 240, "y": 0 }, "data": { "code": "const z = 0.5 * inputs[0] - 0.8 * inputs[1] + 0.1;\nreturn 1 / (1 + Math.exp(-z));" } },
+    { "id": "h2", "type": "calcExec", "position": { "x": 240, "y": 200 }, "data": { "code": "const z = -0.3 * inputs[0] + 0.9 * inputs[1] - 0.2;\nreturn 1 / (1 + Math.exp(-z));" } },
+    { "id": "h3", "type": "calcExec", "position": { "x": 240, "y": 400 }, "data": { "code": "const z = 0.7 * inputs[0] + 0.4 * inputs[1] - 0.5;\nreturn 1 / (1 + Math.exp(-z));" } },
+    { "id": "y", "type": "calcExec", "position": { "x": 480, "y": 200 }, "data": { "code": "const z = 1.2 * inputs[0] - 0.6 * inputs[1] + 0.9 * inputs[2] - 0.1;\nreturn 1 / (1 + Math.exp(-z));" } },
+    { "id": "out", "type": "calcFormat", "position": { "x": 720, "y": 200 }, "data": { "precision": 4, "grouping": false } }
+  ],
+  "edges": [
+    { "id": "x1-h1", "source": "x1", "target": "h1", "targetHandle": "in-0" },
+    { "id": "x2-h1", "source": "x2", "target": "h1", "targetHandle": "in-1" },
+    { "id": "x1-h2", "source": "x1", "target": "h2", "targetHandle": "in-0" },
+    { "id": "x2-h2", "source": "x2", "target": "h2", "targetHandle": "in-1" },
+    { "id": "x1-h3", "source": "x1", "target": "h3", "targetHandle": "in-0" },
+    { "id": "x2-h3", "source": "x2", "target": "h3", "targetHandle": "in-1" },
+    { "id": "h1-y", "source": "h1", "target": "y", "targetHandle": "in-0" },
+    { "id": "h2-y", "source": "h2", "target": "y", "targetHandle": "in-1" },
+    { "id": "h3-y", "source": "h3", "target": "y", "targetHandle": "in-2" },
+    { "id": "y-out", "source": "y", "target": "out", "targetHandle": "in" }
+  ]
+}

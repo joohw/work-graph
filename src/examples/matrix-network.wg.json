@@ -1,0 +1,39 @@
+{
+  "format": "work-graph",
+  "version": 1,
+  "nodes": [
+    { "id": "X", "type": "calcMatrix", "position": { "x": 0, "y": 100 }, "data": { "label": "输入 X", "text": "0.5 -1" } },
+    { "id": "W1", "type": "calcMatrix", "position": { "x": 230, "y": 320 }, "data": { "label": "W1", "text": "0.2 -0.4 0.6; 0.7 0.1 -0.3" } },
+    { "id": "mm1", "type": "calcMatMul", "position": { "x": 460, "y": 100 }, "data": {} },
+    { "id": "b1", "type": "calcMatrix", "position": { "x": 460, "y": 320 }, "data": { "label": "b1", "text": "0.1 0 -0.2" } },
+    { "id": "add1", "type": "calcMatAdd", "position": { "x": 690, "y": 100 }, "data": {} },
+    { "id": "act1", "type": "calcActivate", "position": { "x": 920, "y": 100 }, "data": { "fn": "relu" } },
+    { "id": "W2", "type": "calcMatrix", "position": { "x": 1150, "y": 320 }, "data": { "label": "W2", "text": "0.5 -0.2 0.1; -0.6 0.4 0.3; 0.2 0.1 -0.5" } },
+    { "id": "mm2", "type": "calcMatMul", "position": { "x": 1380, "y": 100 }, "data": {} },
+    { "id": "b2", "type": "calcMatrix", "position": { "x": 1380, "y": 320 }, "data": { "label": "b2", "text": "0 0.1 -0.1" } },
+    { "id": "add2", "type": "calcMatAdd", "position": { "x": 1610, "y": 100 }, "data": {} },
+    { "id": "act2", "type": "calcActivate", "position": { "x": 1840, "y": 100 }, "data": { "fn": "tanh" } },
+    { "id": "W3", "type": "calcMatrix", "position": { "x": 2070, "y": 320 }, "data": { "label": "W3", "text": "0.4 -0.7; 0.9 0.2; -0.3 0.5" } },
+    { "id": "mm3", "type": "calcMatMul", "position": { "x": 2300, "y": 100 }, "data": {} },
+    { "id": "b3", "type": "calcMatrix", "position": { "x": 2300, "y": 320 }, "data": { "label": "b3", "text": "-0.1 0.2" } },
+    { "id": "add3", "type": "calcMatAdd", "position": { "x": 2530, "y": 100 }, "data": {} },
+    { "id": "act3", "type": "calcActivate", "position": { "x": 2760, "y": 100 }, "data": { "fn": "sigmoid" } }
+  ],
+  "edges": [
+    { "id": "X-mm1", "source": "X", "target": "mm1", "targetHandle": "in-0" },
+    { "id": "W1-mm1", "source": "W1", "target": "mm1", "targetHandle": "in-1" },
+    { "id": "mm1-add1", "source": "mm1", "target": "add1", "targetHandle": "in-0" },
+    { "id": "b1-add1", "source": "b1", "target": "add1", "targetHandle": "in-1" },
+    { "id": "add1-act1", "source": "add1", "target": "act1", "targetHandle": "in" },
+    { "id": "act1-mm2", "source": "act1", "target": "mm2", "targetHandle": "in-0" },
+    { "id": "W2-mm2", "source": "W2", "target": "mm2", "targetHandle": "in-1" },
+    { "id": "mm2-add2", "source": "mm2", "target": "add2", "targetHandle": "in-0" },
+    { "id": "b2-add2", "source": "b2", "target": "add2", "targetHandle": "in-1" },
+    { "id": "add2-act2", "source": "add2", "target": "act2", "targetHandle": "in" },
+    { "id": "act2-mm3", "source": "act2", "target": "mm3", "targetHandle": "in-0" },
+    { "id": "W3-mm3", "source": "W3", "target": "mm3", "targetHandle": "in-1" },
+    { "id": "mm3-add3", "source": "mm3", "target": "add3", "targetHandle": "in-0" },
+    { "id": "b3-add3", "source": "b3", "target": "add3", "targetHandle": "in-1" },
+    { "id": "add3-act3", "source": "add3", "target": "act3", "targetHandle": "in" }
+  ]
+}
