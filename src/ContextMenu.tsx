@@ -1,10 +1,12 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 export interface MenuItem {
   label: string;
   hint?: string;
   disabled?: boolean;
   onSelect: () => void;
+  // Items shown in a submenu to the right. When set, the item opens the submenu instead of running onSelect.
+  children?: MenuItem[];
 }
 
 // Small popup menu at a screen point. Closes on an outside press, Escape, or after an item is chosen.
@@ -20,6 +22,24 @@ export function ContextMenu({
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  // Label of the item whose submenu is open.
+  const [open, setOpen] = useState<string | null>(null);
+
+  const renderItem = (item: MenuItem) => (
+    <button
+      key={item.label}
+      type="button"
+      role="menuitem"
+      disabled={item.disabled}
+      onClick={() => {
+        item.onSelect();
+        onClose();
+      }}
+    >
+      <span>{item.label}</span>
+      {item.hint && <kbd>{item.hint}</kbd>}
+    </button>
+  );
 
   useEffect(() => {
     const onPointerDown = (event: PointerEvent) => {
@@ -38,21 +58,34 @@ export function ContextMenu({
 
   return (
     <div ref={ref} className="context-menu" role="menu" style={{ left: x, top: y }}>
-      {items.map((item) => (
-        <button
-          key={item.label}
-          type="button"
-          role="menuitem"
-          disabled={item.disabled}
-          onClick={() => {
-            item.onSelect();
-            onClose();
-          }}
-        >
-          <span>{item.label}</span>
-          {item.hint && <kbd>{item.hint}</kbd>}
-        </button>
-      ))}
+      {items.map((item) =>
+        item.children ? (
+          <div
+            key={item.label}
+            className="context-submenu"
+            onMouseEnter={() => setOpen(item.label)}
+            onMouseLeave={() => setOpen(null)}
+          >
+            <button
+              type="button"
+              role="menuitem"
+              aria-haspopup="menu"
+              aria-expanded={open === item.label}
+              onClick={() => setOpen(open === item.label ? null : item.label)}
+            >
+              <span>{item.label}</span>
+              <span aria-hidden="true">›</span>
+            </button>
+            {open === item.label && (
+              <div className="context-menu submenu" role="menu">
+                {item.children.map(renderItem)}
+              </div>
+            )}
+          </div>
+        ) : (
+          renderItem(item)
+        ),
+      )}
     </div>
   );
 }
