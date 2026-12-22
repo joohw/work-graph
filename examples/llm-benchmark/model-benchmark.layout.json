@@ -1,0 +1,46 @@
+{
+  "format": "work-graph-layout",
+  "version": 1,
+  "positions": {
+    "answer": {
+      "x": 1480,
+      "y": 40
+    },
+    "body": {
+      "x": 320,
+      "y": 60
+    },
+    "call": {
+      "x": 620,
+      "y": 60
+    },
+    "expected": {
+      "x": 0,
+      "y": 330
+    },
+    "model": {
+      "x": 0,
+      "y": 150
+    },
+    "note": {
+      "x": 0,
+      "y": -130
+    },
+    "parse": {
+      "x": 900,
+      "y": 60
+    },
+    "prompt": {
+      "x": 0,
+      "y": 0
+    },
+    "score": {
+      "x": 1160,
+      "y": 200
+    },
+    "scoreOut": {
+      "x": 1480,
+      "y": 200
+    }
+  }
+}

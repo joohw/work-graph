@@ -84,10 +84,11 @@ This page tracks what is actually implemented in the repository and where the co
 
 ## Examples
 
-- `examples/benchmark-workflow/`: comprehensive offline benchmark project:
-  - main graph with number/matrix sources, JS compute benchmark, simulated delay, reusable matrix subgraph, compact scoring cluster, formatted output, and notes;
-  - `matrix-benchmark.wg.json`: reusable matrix inference module (`relu(XW + B)` then transpose);
-  - `.layout.json` layouts for both graphs;
+- `examples/llm-benchmark/`: comprehensive LLM benchmark project:
+  - `main.wg.json` / `main.layout.json`: benchmark prompt, three model branches via a reusable `graphRef` module, score aggregation, average score, leaderboard, notes;
+  - `model-benchmark.wg.json` / `model-benchmark.layout.json`: constructs an OpenAI-compatible chat/completions request, calls it with `httpRequest`, extracts the answer, and scores it against the expected answer;
+  - `README.md`: flow, scoring, offline mock usage, real gateway setup, limits;
+  - `scripts/llm-benchmark-server.mjs`: local OpenAI-compatible mock (`npm run llm-benchmark-server`, default `http://127.0.0.1:8788`);
   - covered by `engine/test/examples.test.ts`.
 - Existing examples (`neural-network`, `matrix-network`, `mnist`) remain for quick demos; `src/examples/index.ts` lists all shipped example folders.
 
@@ -97,6 +98,7 @@ This page tracks what is actually implemented in the repository and where the co
 - `npm run check` — client and server TypeScript checks.
 - `npm run build` — type-check and production build.
 - `npm run server` — local API on port 8787.
+- `npm run llm-benchmark-server` — local OpenAI-compatible mock for `examples/llm-benchmark` on port 8788.
 - `npm run dev` — Vite client on port 55555 (proxies `/api`).
 
 ## Not implemented yet

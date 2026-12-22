@@ -1,0 +1,74 @@
+{
+  "format": "work-graph-layout",
+  "version": 1,
+  "positions": {
+    "avgFormat": {
+      "x": 1140,
+      "y": 440
+    },
+    "avgScore": {
+      "x": 900,
+      "y": 440
+    },
+    "benchBalanced": {
+      "x": 330,
+      "y": 530
+    },
+    "benchFast": {
+      "x": 330,
+      "y": 380
+    },
+    "benchReasoning": {
+      "x": 330,
+      "y": 680
+    },
+    "expected": {
+      "x": 0,
+      "y": 150
+    },
+    "leaderboard": {
+      "x": 900,
+      "y": 650
+    },
+    "modelBalanced": {
+      "x": 0,
+      "y": 570
+    },
+    "modelCount": {
+      "x": 0,
+      "y": 300
+    },
+    "modelFast": {
+      "x": 0,
+      "y": 430
+    },
+    "modelReasoning": {
+      "x": 0,
+      "y": 710
+    },
+    "note-goal": {
+      "x": 0,
+      "y": -150
+    },
+    "note-report": {
+      "x": 660,
+      "y": 820
+    },
+    "outAvg": {
+      "x": 1400,
+      "y": 440
+    },
+    "outLeaderboard": {
+      "x": 1180,
+      "y": 650
+    },
+    "prompt": {
+      "x": 0,
+      "y": 0
+    },
+    "sumScores": {
+      "x": 660,
+      "y": 500
+    }
+  }
+}
