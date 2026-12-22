@@ -46,15 +46,22 @@ A run refuses a graph that contains a loop: the run ends `failed` with `edge.cyc
 
 ## Order
 
-When several nodes are ready, the engine runs them by rank, then by `id`. A node's rank is the length of the longest path from a node with no inputs. The order is the same on every run, so a step sequence is reproducible.
+The engine runs a graph level layer by layer. A node's layer (its rank) is the length of the longest path from a node with no inputs. No wire joins two nodes of one layer.
+
+- The nodes of one layer run at the same time. They are started in `id` order.
+- The next layer starts when every node of the current layer has settled.
+- The inner graph of a block runs the same way, inside its block's node.
+- Start events (`node.state` `running`) of a layer are emitted in `id` order. Result events follow the order in which nodes settle, so they can interleave between nodes of one layer.
+
+The layers and the start order are the same on every run, so a step sequence is reproducible.
 
 ## Run control (implemented)
 
 - `run.start` creates a persistent run from a snapshot of the graph and starts it. `POST /api/runs` returns the `running` record; `POST /api/run` and `/api/test` await completion for compatibility.
 - `pause` puts the gate in the paused state. Every top-level node start checks the gate before running; a node already running is allowed to finish. `pause` can be called on a `running` or `paused` run.
 - `resume` releases the gate and returns a paused run to `running`.
-- `step` requires a paused run. It releases the gate for exactly one top-level node, and the nodes inside a block run with it; then it pauses before the next top-level node. If the stepped node was the last node, the run finishes `succeeded` or `failed`.
-- `layer` requires a paused run. It runs every node of the next layer, then pauses before the first node of the following layer. Layers are the same as the engine's order: nodes run in rank order, so each layer is one run of consecutive nodes.
+- `step` requires a paused run. It releases the gate for exactly one top-level node, the first in `id` order among those waiting, and the nodes inside a block run with it; then it pauses before the next top-level node. The other nodes of its layer keep waiting. If the stepped node was the last node, the run finishes `succeeded` or `failed`.
+- `layer` requires a paused run. It runs every node of the next layer at the same time, then pauses before the first node of the following layer.
 - A run started with `paused: true` holds before its first node, so the first `step` or `layer` runs the first node or layer.
 - `stop` sets `stopping`, aborts the run signal, and kills a running `calcExec` child. A node aborted this way records `run.cancelled`; the run ends `stopped` rather than `failed`.
 - `retry` creates a new run from the finished run's stored graph snapshot and sets `retryOf`. It does not mutate the old run.

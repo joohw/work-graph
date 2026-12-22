@@ -158,9 +158,10 @@ function planLevel(graph: GraphRecord, host: Host, modules: readonly string[]): 
   return plans;
 }
 
-// Runs the nodes in the order the protocol defines: by rank (the longest path from a node with no inputs), then by id.
+// Groups the nodes into the layers the protocol defines: by rank (the longest path from a node with no inputs), each
+// layer sorted by id. No wire joins two nodes of one layer, so a layer's nodes can run at the same time.
 // Throws edge.cycle when the level has a loop.
-function orderOf(plans: Map<string, Plan>, edges: EdgeRecord[]): string[] {
+function layersOfLevel(plans: Map<string, Plan>, edges: EdgeRecord[]): string[][] {
   const pending = new Map<string, number>();
   const after = new Map<string, string[]>();
   const rank = new Map<string, number>();
@@ -187,11 +188,23 @@ function orderOf(plans: Map<string, Plan>, edges: EdgeRecord[]): string[] {
     }
   }
   if (order.length < plans.size) throw new Fault('edge.cycle', '图中有环，不能运行');
-  return order.filter((id) => plans.get(id)?.kind?.role !== 'note');
+  // The order never goes down in rank: a node becomes ready only after every node before it, at a higher rank.
+  const layers: string[][] = [];
+  let current = -1;
+  for (const id of order) {
+    if (plans.get(id)?.kind?.role === 'note') continue;
+    const r = rank.get(id) ?? 0;
+    if (r !== current) {
+      layers.push([]);
+      current = r;
+    }
+    layers[layers.length - 1].push(id);
+  }
+  return layers;
 }
 
-// The layer of each top-level node: the length of the longest path from a node with no inputs. It is the rank orderOf
-// sorts by, so the nodes of one layer run next to each other, and a layer is one step of a layer run.
+// The layer of each top-level node: the length of the longest path from a node with no inputs. It is the rank
+// layersOfLevel groups by, so the nodes of one layer run together, and a layer is one step of a layer run.
 export function layersOf(graph: GraphRecord): Map<string, number> {
   const layer = new Map<string, number>();
   const pending = new Map<string, number>();
@@ -221,14 +234,24 @@ export function layersOf(graph: GraphRecord): Map<string, number> {
 
 async function runLevel(graph: GraphRecord, frame: Frame): Promise<Scope> {
   const plans = planLevel(graph, frame.ctx.host, frame.modules);
-  const order = orderOf(plans, graph.edges);
+  const layers = layersOfLevel(plans, graph.edges);
   const scope: Scope = { ...frame, plans, nodes: new Map(), ports: new Map() };
-  for (const id of order) {
-    await scope.ctx.control?.beforeNode?.(id, scope.path);
-    await settle(plans.get(id) as Plan, scope);
-    await scope.ctx.control?.afterNode?.(id, scope.path);
+  // The nodes of a layer run at the same time; the next layer starts when every node of this one has settled. They are
+  // started in id order, so they reach the gate in that order. A node that throws (run.cancelled at the gate) does not
+  // stop the level until its siblings have settled too, so no node is still running when the level ends.
+  for (const layer of layers) {
+    const settled = await Promise.allSettled(layer.map((id) => runNode(plans.get(id) as Plan, scope)));
+    const rejected = settled.find((s): s is PromiseRejectedResult => s.status === 'rejected');
+    if (rejected) throw rejected.reason;
   }
   return scope;
+}
+
+async function runNode(plan: Plan, scope: Scope): Promise<void> {
+  const id = plan.node.id;
+  await scope.ctx.control?.beforeNode?.(id, scope.path);
+  await settle(plan, scope);
+  await scope.ctx.control?.afterNode?.(id, scope.path);
 }
 
 async function settle(plan: Plan, scope: Scope): Promise<void> {

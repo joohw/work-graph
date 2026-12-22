@@ -158,9 +158,10 @@ export class MemoryRunStore implements RunStore {
   }
 }
 
-// Gates node starts. Pausing waits before the next node. A node step lets one top-level node run, with the nodes of its
-// block; a layer step lets the nodes of one layer run and holds at the first node of the next. Cancel aborts the current
-// signal and wakes any waiter so it can throw run.cancelled.
+// Gates node starts. The nodes of one layer reach the gate together, in id order. Pausing holds every node that has not
+// started yet; nodes already running finish. A node step lets one top-level node run, with the nodes of its block, and
+// holds its layer siblings; a layer step lets the nodes of one layer run and holds at the first node of the next. Cancel
+// aborts the current signal and wakes any waiter so it can throw run.cancelled.
 class RunGate {
   readonly controller = new AbortController();
   private paused = false;

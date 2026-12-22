@@ -201,9 +201,9 @@ test('pause holds before the next node and resume finishes the run', async () =>
   const graph: GraphRecord = {
     nodes: [
       node('a-slow', 'calcExec', { code: 'const end = Date.now() + 120; while (Date.now() < end) {} return 1;' }),
-      node('z-next', 'calcNumber', { value: 5 }),
+      node('z-next', 'calcFormat', { precision: 0 }),
     ],
-    edges: [],
+    edges: [wire('e1', 'a-slow', 'z-next', 'in')],
   };
   const started = await runs.start('play', graph);
   await runs.pause(started.id);
@@ -218,7 +218,77 @@ test('pause holds before the next node and resume finishes the run', async () =>
   await runs.resume(started.id);
   const done = await runs.wait(started.id);
   assert.equal(done?.status, 'succeeded');
-  assert.equal(done?.report?.nodes['z-next']?.value, 5);
+  assert.equal(done?.report?.nodes['z-next']?.value, '1');
+});
+
+test('step runs one node of a layer and holds its siblings', async () => {
+  const store = new MemoryRunStore();
+  const runs = new RunManager({ store, host });
+  const graph: GraphRecord = {
+    nodes: [node('c', 'calcNumber', { value: 8 }), node('a', 'calcNumber', { value: 6 }), node('b', 'calcNumber', { value: 7 })],
+    edges: [],
+  };
+  const started = await runs.start('play', graph, { paused: true });
+  const report = async () => (await runs.get(started.id))?.report?.nodes ?? {};
+
+  await runs.step(started.id);
+  await poll(async () => (await runs.get(started.id))?.status === 'paused' && (await report()).a?.state === 'done');
+  assert.equal((await report()).b, undefined, 'a sibling waits for its own step');
+  assert.equal((await report()).c, undefined);
+
+  await runs.step(started.id);
+  await poll(async () => (await runs.get(started.id))?.status === 'paused' && (await report()).b?.state === 'done');
+  assert.equal((await report()).c, undefined);
+
+  await runs.step(started.id);
+  await poll(async () => (await report()).c?.state === 'done');
+  const current = await runs.get(started.id);
+  if (current?.status === 'paused') {
+    await runs.resume(started.id).catch((err: unknown) => {
+      if (!(err instanceof Fault) || err.code !== 'run.state') throw err;
+    });
+  }
+  const done = await runs.wait(started.id);
+  assert.equal(done?.status, 'succeeded');
+  assert.equal(done?.report?.nodes.c?.value, 8);
+});
+
+test('the nodes of one layer run at the same time', async () => {
+  const store = new MemoryRunStore();
+  const runs = new RunManager({ store, host });
+  const slow = 'const end = Date.now() + 300; while (Date.now() < end) {} return 1;';
+  const started = await runs.start('play', {
+    nodes: [node('a', 'calcExec', { code: slow }), node('b', 'calcExec', { code: slow }), node('f', 'calcFormat')],
+    edges: [wire('e1', 'a', 'f', 'in')],
+  });
+  await poll(async () => runs.running(started.id).length === 2);
+  assert.deepEqual(runs.running(started.id).sort(), ['a', 'b']);
+  const done = await runs.wait(started.id);
+  assert.equal(done?.status, 'succeeded');
+  assert.equal(done?.report?.nodes.f?.state, 'done');
+
+  const events = await runs.events(started.id);
+  const at = (key: string, state: string) =>
+    events.findIndex((e) => e.type === 'node.state' && e.data.key === key && e.data.state === state);
+  assert.ok(at('b', 'running') < at('a', 'done'), 'the sibling starts before the first node settles');
+  assert.ok(at('f', 'running') > at('a', 'done') && at('f', 'running') > at('b', 'done'), 'the next layer waits for the whole layer');
+});
+
+test('stop cancels every running node of a layer', async () => {
+  const store = new MemoryRunStore();
+  const runs = new RunManager({ store, host });
+  const loop = { code: 'while (true) {}', timeoutMs: 60000 };
+  const started = await runs.start('play', {
+    nodes: [node('a', 'calcExec', loop), node('b', 'calcExec', loop), node('f', 'calcFormat')],
+    edges: [wire('e1', 'a', 'f', 'in')],
+  });
+  await poll(async () => runs.running(started.id).length === 2);
+  const stopped = await runs.stop(started.id);
+  assert.equal(stopped.status, 'stopped');
+  assert.equal(stopped.report?.nodes.a?.error?.code, 'run.cancelled');
+  assert.equal(stopped.report?.nodes.b?.error?.code, 'run.cancelled');
+  assert.equal(stopped.report?.nodes.f, undefined);
+  assert.deepEqual(runs.running(started.id), []);
 });
 
 test('step advances one pending node and pauses again', async () => {
@@ -227,10 +297,10 @@ test('step advances one pending node and pauses again', async () => {
   const graph: GraphRecord = {
     nodes: [
       node('a-slow', 'calcExec', { code: 'const end = Date.now() + 80; while (Date.now() < end) {} return 1;' }),
-      node('b', 'calcNumber', { value: 7 }),
-      node('c', 'calcNumber', { value: 8 }),
+      node('b', 'calcFormat', { precision: 0 }),
+      node('c', 'calcFormat', { precision: 0 }),
     ],
-    edges: [],
+    edges: [wire('e1', 'a-slow', 'b', 'in'), wire('e2', 'a-slow', 'c', 'in')],
   };
   const started = await runs.start('play', graph);
   await runs.pause(started.id);
@@ -265,7 +335,7 @@ test('step advances one pending node and pauses again', async () => {
   }
   const done = await runs.wait(started.id);
   assert.equal(done?.status, 'succeeded');
-  assert.equal(done?.report?.nodes.c?.value, 8);
+  assert.equal(done?.report?.nodes.c?.value, '1');
 });
 
 test('a node is reported running from its start until it settles, and is not a report state', async () => {
@@ -274,9 +344,9 @@ test('a node is reported running from its start until it settles, and is not a r
   const started = await runs.start('play', {
     nodes: [
       node('a-slow', 'calcExec', { code: 'const end = Date.now() + 120; while (Date.now() < end) {} return 1;' }),
-      node('b', 'calcNumber', { value: 2 }),
+      node('b', 'calcFormat'),
     ],
-    edges: [],
+    edges: [wire('e1', 'a-slow', 'b', 'in')],
   });
   await poll(async () => runs.running(started.id).includes('a-slow'));
   assert.equal(runs.running(started.id).includes('b'), false, 'the next node has not started');
@@ -395,9 +465,9 @@ test('a paused run records checkpoints with state references and emits checkpoin
   const started = await runs.start('play', {
     nodes: [
       node('a-slow', 'calcExec', { code: 'const end = Date.now() + 60; while (Date.now() < end) {} return 1;' }),
-      node('b', 'calcNumber', { value: 1 }),
+      node('b', 'calcFormat'),
     ],
-    edges: [],
+    edges: [wire('e1', 'a-slow', 'b', 'in')],
   });
   await runs.pause(started.id);
   await poll(async () => {

@@ -7,7 +7,7 @@ This page tracks what is actually implemented in the repository and where the co
 ### Graph engine and protocol
 
 - Graph document validation, typed ports, fixed/variadic/named inputs, clusters/blocks, module references, test inputs.
-- In-process evaluation with deterministic order, error root causes, blocked propagation.
+- In-process evaluation layer by layer: the nodes of one layer run at the same time, started in id order; the next layer starts when the layer has settled. Error root causes, blocked propagation.
 - `engine/exec.ts`: `calcExec` child process with timeout and cancellation.
 - Protocol draft and conformance cases in `protocol/`.
 
