@@ -36,6 +36,7 @@ Run `npm test`, `npm run check` and `npm run build` before committing.
 ### Code
 
 - Keep the core dependency set small. Add a dependency only when it removes real complexity.
+- Build interactive UI controls (menus, submenus, dropdowns, selects, popovers) on a mature primitive library: Radix UI (`@radix-ui/*`). Do not hand-write their positioning, focus, keyboard or submenu behaviour.
 - Keep graph data (nodes and edges) as plain serializable JSON so it can be saved and loaded without transformation.
 - Prefer controlled components: state lives in React and changes flow through `applyNodeChanges` / `applyEdgeChanges`.
 - The `version` field of a document identifies its format; documents with an unknown version are refused.

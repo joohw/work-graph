@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 
 export interface MenuItem {
   label: string;
@@ -9,7 +9,7 @@ export interface MenuItem {
   children?: MenuItem[];
 }
 
-// Small popup menu at a screen point. Closes on an outside press, Escape, or after an item is chosen.
+// Small popup menu at a screen point, built on Radix DropdownMenu. Closes on an outside press, Escape, or after an item is chosen.
 export function ContextMenu({
   x,
   y,
@@ -21,71 +21,56 @@ export function ContextMenu({
   items: MenuItem[];
   onClose: () => void;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
-  // Label of the item whose submenu is open.
-  const [open, setOpen] = useState<string | null>(null);
-
   const renderItem = (item: MenuItem) => (
-    <button
+    <DropdownMenu.Item
       key={item.label}
-      type="button"
-      role="menuitem"
+      className="context-menu-item"
       disabled={item.disabled}
-      onClick={() => {
-        item.onSelect();
-        onClose();
-      }}
+      onSelect={() => item.onSelect()}
     >
       <span>{item.label}</span>
       {item.hint && <kbd>{item.hint}</kbd>}
-    </button>
+    </DropdownMenu.Item>
   );
 
-  useEffect(() => {
-    const onPointerDown = (event: PointerEvent) => {
-      if (ref.current && !ref.current.contains(event.target as Node)) onClose();
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [onClose]);
-
   return (
-    <div ref={ref} className="context-menu" role="menu" style={{ left: x, top: y }}>
-      {items.map((item) =>
-        item.children ? (
-          <div
-            key={item.label}
-            className="context-submenu"
-            onMouseEnter={() => setOpen(item.label)}
-            onMouseLeave={() => setOpen(null)}
-          >
-            <button
-              type="button"
-              role="menuitem"
-              aria-haspopup="menu"
-              aria-expanded={open === item.label}
-              onClick={() => setOpen(open === item.label ? null : item.label)}
-            >
-              <span>{item.label}</span>
-              <span aria-hidden="true">›</span>
-            </button>
-            {open === item.label && (
-              <div className="context-menu submenu" role="menu">
-                {item.children.map(renderItem)}
-              </div>
-            )}
-          </div>
-        ) : (
-          renderItem(item)
-        ),
-      )}
-    </div>
+    <DropdownMenu.Root
+      open
+      modal={false}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <DropdownMenu.Trigger asChild>
+        <span className="context-menu-anchor" style={{ left: x, top: y }} />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content className="context-menu" side="bottom" align="start">
+          {items.map((item) =>
+            item.children ? (
+              <DropdownMenu.Sub key={item.label}>
+                <DropdownMenu.SubTrigger className="context-menu-item">
+                  <span>{item.label}</span>
+                  <span aria-hidden="true">›</span>
+                </DropdownMenu.SubTrigger>
+                <DropdownMenu.Portal>
+                  {/* Parent has a 1px border and 4px padding: sit 2px outside it, first item level with the trigger. */}
+                  <DropdownMenu.SubContent
+                    className="context-menu"
+                    align="start"
+                    sideOffset={7}
+                    alignOffset={-5}
+                  >
+                    {item.children.map(renderItem)}
+                  </DropdownMenu.SubContent>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Sub>
+            ) : (
+              renderItem(item)
+            ),
+          )}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
   );
 }
