@@ -300,7 +300,7 @@ function Editor() {
     [project],
   );
 
-  // The canvas follows the backend run as it executes: the node running now is busy, each node shows its result as soon
+  // The canvas follows the backend run as it executes: every node running now is busy, each node shows its result as soon
   // as it settles, and a paused run stays on the step it has reached. A stepping run starts paused and takes its first step.
   const run = useCallback(async (mode: RunMode, first?: StepUnit) => {
     clearTimers();
