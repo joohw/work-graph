@@ -1070,6 +1070,8 @@ function Editor() {
               panOnDrag={[1, 2]}
               deleteKeyCode={['Delete']}
               defaultViewport={initialViewport ?? undefined}
+              minZoom={0.25}
+              maxZoom={2}
               fitView={initialViewport === null}
               onMove={(_, viewport) => {
                 // Each graph file keeps its own view; a cluster is fitted each time it is opened.
