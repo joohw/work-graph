@@ -4,7 +4,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type ChangeEvent,
   type MouseEvent as ReactMouseEvent,
   type SetStateAction,
 } from 'react';
@@ -82,13 +81,7 @@ import {
   validScope,
   writeAt,
 } from './graph/cluster';
-import {
-  downloadDocument,
-  initialDocument,
-  parseDocument,
-  useSharedDocument,
-  type GraphDocument,
-} from './graph/store';
+import { EMPTY_DOCUMENT, useSharedDocument, type GraphDocument } from './graph/store';
 import { EXAMPLES } from './examples';
 import {
   allNodesSettled,
@@ -173,7 +166,7 @@ function folderName(path: string): string {
 }
 
 function Editor() {
-  const [root, setRoot] = useSharedDocument(initialDocument);
+  const [root, setRoot] = useSharedDocument(EMPTY_DOCUMENT);
   // Undo history of the whole document. The ref is the document as last committed, so edits in one event see each other.
   const [history] = useState(() => new UndoStack<GraphDocument>());
   const rootRef = useRef(root);
@@ -185,6 +178,7 @@ function Editor() {
   const [projectDialog, setProjectDialog] = useState(false);
   const [alertText, setAlertText] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [pendingExample, setPendingExample] = useState<string | null>(null);
   // Base run for the open graph slot (`runStorageKey`). Unrelated edits mask only downstream dirty nodes, so undoing
   // restores their values without re-running.
   const [scopedBase, setScopedBase] = useState<{ key: string; stored: StoredRun | null } | null>(null);
@@ -219,7 +213,6 @@ function Editor() {
   const timers = useRef<number[]>([]);
   // Identifies the latest run, so a result from a cancelled or replaced run is ignored.
   const runSeq = useRef(0);
-  const fileInput = useRef<HTMLInputElement>(null);
   // Copied nodes live in memory for this window. The pointer is the last position over the canvas, used as the paste anchor.
   const clipboard = useRef<Clipboard | null>(null);
   const pointer = useRef<{ x: number; y: number } | null>(null);
@@ -299,6 +292,8 @@ function Editor() {
 
   // Project folder owned by the backend: autosaves the top graph and reloads it when it changes on disk.
   const project = useProject({ doc: root, setDoc: commitRoot, onDocumentReplaced: stopActiveRun });
+  // Without an open project the default page is shown: header only, no canvas, and nothing to play.
+  const hasProject = project.path !== null;
   // The node kinds the open project has: the system kinds and its use case's.
   const kinds = useMemo(() => kindsOf(project.usecase), [project.usecase]);
   const isHoldCandidate = useCallback((id: string) => isOccupiedSingle(kinds, doc.nodes, doc.edges, id), [kinds, doc]);
@@ -359,6 +354,7 @@ function Editor() {
   useEffect(() => {
     setScope([]);
     setConfirmReset(false);
+    setPendingExample(null);
   }, [project.active]);
   const projectView = useMemo(
     () => ({
@@ -729,44 +725,27 @@ function Editor() {
     setScopedBase({ key, stored: null });
   }, [stopActiveRun]);
 
-  // Importing replaces the whole document after the user confirms; the file must be a valid work-graph document.
-  const onImportFile = useCallback(
-    async (event: ChangeEvent<HTMLInputElement>) => {
-      const file = event.target.files?.[0];
-      event.target.value = '';
-      if (!file) return;
-      let next: GraphDocument;
-      try {
-        next = parseDocument(await file.text());
-      } catch (err) {
-        setAlertText(`导入失败：${err instanceof Error ? err.message : String(err)}`);
-        return;
-      }
-      if (!window.confirm('导入会替换当前的图，确定继续吗？')) return;
-      stopActiveRun();
-      const key = runStorageKeyRef.current;
-      clearLastRun(key);
-      setScopedBase({ key, stored: null });
-      setScope([]);
-      commitRoot(next);
-    },
-    [commitRoot, stopActiveRun],
-  );
+  // Closing the project stops what it was running and returns to the default page, which has no canvas.
+  const closeProject = useCallback(async () => {
+    stopActiveRun();
+    await project.close();
+    commitRoot(EMPTY_DOCUMENT, { track: 'reset' });
+  }, [project, stopActiveRun, commitRoot]);
 
-  // Opening an example opens its folder as the project, so the example's main graph is the one shown.
-  const openExample = useCallback(
-    async (folder: string) => {
-      if (!window.confirm('打开示例会切换到示例项目，确定继续吗？')) return;
-      try {
-        const { path } = await examplePath(folder);
-        await project.close();
-        await openProjectFolder(path);
-      } catch (err) {
-        setAlertText(`打开示例失败：${err instanceof Error ? err.message : String(err)}`);
-      }
-    },
-    [project, openProjectFolder],
-  );
+  // Opening an example replaces the current project, so it waits for the dialog's confirmation.
+  const openExample = useCallback((folder: string) => setPendingExample(folder), []);
+  const performOpenExample = useCallback(async () => {
+    const folder = pendingExample;
+    setPendingExample(null);
+    if (!folder) return;
+    try {
+      const { path } = await examplePath(folder);
+      await project.close();
+      await openProjectFolder(path);
+    } catch (err) {
+      setAlertText(`打开示例失败：${err instanceof Error ? err.message : String(err)}`);
+    }
+  }, [pendingExample, project, openProjectFolder]);
 
   // Adds one node of the given kind at a canvas point. Kinds are added from the right-click menu.
   const addNodeAt = useCallback(
@@ -976,6 +955,11 @@ function Editor() {
         selected.length >= 2 && selected.every((n) => n.type !== CLUSTER && n.type !== BOUNDARY_IN && n.type !== BOUNDARY_OUT);
       const canUngroup = selected.some((n) => n.type === CLUSTER);
       const items: MenuItem[] = [];
+      // A node with code puts its own action first, above the shared items.
+      if (clicked && hasCode(clicked.data)) {
+        const execId = clicked.id;
+        items.push({ label: '编辑代码', onSelect: () => setCodeNodeId(execId) });
+      }
       const position = screenToFlowPosition({ x: event.clientX, y: event.clientY });
       items.push({
         label: '添加节点',
@@ -996,44 +980,9 @@ function Editor() {
         { label: '粘贴', hint: 'Ctrl+V', disabled: !clipboard.current, onSelect: paste },
         { label: '全选', hint: 'Ctrl+A', disabled: doc.nodes.length === 0, onSelect: selectAll },
       );
-      items.push({
-        label: '按层排布',
-        disabled: doc.nodes.length < 2,
-        onSelect: arrangeNodes,
-      });
-      if (clicked && hasCode(clicked.data)) {
-        const execId = clicked.id;
-        items.push({ label: '编辑代码', onSelect: () => setCodeNodeId(execId) });
-      }
-      if (clicked && (clicked.type === BOUNDARY_IN || clicked.type === BOUNDARY_OUT)) {
-        const boundaryId = clicked.id;
-        const boundaryData = clicked.data as { label?: string; type?: string };
-        const isEntry = clicked.type === BOUNDARY_IN;
-        const currentLabel = boundaryData.label || (isEntry ? '入口' : '出口');
-        const currentType = boundaryData.type ?? 'any';
-        items.push({
-          label: '编辑端口',
-          onSelect: () => {},
-          children: [
-            {
-              label: '重命名…',
-              onSelect: () => {
-                const next = window.prompt('端口名称', currentLabel);
-                if (next === null) return;
-                updateNode(boundaryId, { label: next.trim() || currentLabel });
-              },
-            },
-            ...(['any', 'number', 'text', 'matrix'] as const).map((value) => ({
-              label: `类型：${{ any: '任意', number: '数字', text: '文本', matrix: '矩阵' }[value]}`,
-              hint: value === currentType ? '当前' : undefined,
-              onSelect: () => updateNode(boundaryId, { type: value }),
-            })),
-          ],
-        });
-      }
       setMenu({ x: event.clientX, y: event.clientY, items });
     },
-    [kinds, doc, setDoc, cluster, uncluster, copyNodeList, paste, arrangeNodes, updateNode, history, undo, redo, cut, selectAll, screenToFlowPosition, addNodeAt],
+    [kinds, doc, setDoc, cluster, uncluster, copyNodeList, paste, history, undo, redo, cut, selectAll, screenToFlowPosition, addNodeAt],
   );
 
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -1080,6 +1029,16 @@ function Editor() {
     return () => window.removeEventListener('keydown', onKey);
   }, [doc.nodes, copyNodeList, paste, cut, undo, redo, selectAll]);
 
+  // The app has its own right-click menu, so the browser's is suppressed everywhere except in fields
+  // that keep copy and paste. Menus rendered in a portal are outside the app tree, hence the document.
+  useEffect(() => {
+    const onContextMenu = (event: MouseEvent) => {
+      if (!isEditableTarget(event.target)) event.preventDefault();
+    };
+    document.addEventListener('contextmenu', onContextMenu);
+    return () => document.removeEventListener('contextmenu', onContextMenu);
+  }, []);
+
   // Moves the canvas to a scope of clusters, and fits the view to what it shows.
   const goTo = useCallback(
     (next: string[]) => {
@@ -1100,12 +1059,6 @@ function Editor() {
     [project, at, goTo],
   );
 
-  // Asks for a file name for a new graph and creates it in the open project.
-  const promptNewGraph = useCallback(() => {
-    const name = window.prompt('新图文件名', 'untitled.wg.json');
-    if (name) void project.createGraph(name);
-  }, [project]);
-
   // The title opens the file menu, below the title, reusing the context menu.
   const openFileMenu = useCallback(
     (event: ReactMouseEvent<HTMLButtonElement>) => {
@@ -1114,42 +1067,16 @@ function Editor() {
         { label: '打开项目文件夹…', onSelect: () => setProjectDialog(true) },
       ];
       if (project.path) {
-        items.push({ label: '关闭项目', onSelect: () => void project.close() });
-        const graphItems: MenuItem[] = project.graphs.map((graph) => {
-          const label = graphName(graph);
-          const marks = [
-            graph === MAIN_GRAPH ? '主图' : '',
-            graph === project.active ? '当前' : '',
-          ].filter(Boolean);
-          return {
-            label: marks.length > 0 ? `${label}（${marks.join('，')}）` : label,
-            onSelect: () => void project.selectGraph(graph),
-          };
-        });
-        graphItems.push({ label: '新建图…', onSelect: promptNewGraph });
-        if (project.active) {
-          const activeGraph = project.active;
-          graphItems.push({
-            label: '删除当前图',
-            onSelect: () => {
-              if (window.confirm(`删除 ${activeGraph}？`)) void project.deleteGraph(activeGraph);
-            },
-          });
-        }
-        items.push({ label: '图', onSelect: () => {}, children: graphItems });
+        items.push({ label: '关闭项目', onSelect: () => void closeProject() });
       }
-      items.push(
-        { label: '导入', onSelect: () => fileInput.current?.click() },
-        { label: '导出', onSelect: () => downloadDocument(root) },
-        {
-          label: '示例',
-          onSelect: () => {},
-          children: EXAMPLES.map((ex) => ({ label: ex.label, onSelect: () => void openExample(ex.folder) })),
-        },
-      );
+      items.push({
+        label: '示例',
+        onSelect: () => {},
+        children: EXAMPLES.map((ex) => ({ label: ex.label, onSelect: () => openExample(ex.folder) })),
+      });
       setMenu({ x: rect.left, y: rect.bottom + 4, items });
     },
-    [root, openExample, project, promptNewGraph],
+    [openExample, closeProject, project],
   );
 
   return (
@@ -1171,7 +1098,6 @@ function Editor() {
                   {project.error}
                 </span>
               )}
-              <input ref={fileInput} type="file" accept=".json,.wg.json,application/json" hidden onChange={onImportFile} />
             </div>
             <div className="toolbar playback" role="group" aria-label="播放与重置">
               <button
@@ -1181,7 +1107,7 @@ function Editor() {
                   if (activeRun) void togglePause();
                   else playMain();
                 }}
-                disabled={controlBusy || (!activeRun && pending.size > 0)}
+                disabled={!hasProject || controlBusy || (!activeRun && pending.size > 0)}
                 aria-busy={controlBusy || activeRun?.status === 'running'}
                 aria-label={activeRun ? (activeRun.status === 'paused' ? '继续' : '暂停') : pending.size > 0 ? '运行中' : '播放'}
                 title={activeRun ? (activeRun.status === 'paused' ? '继续' : '暂停') : pending.size > 0 ? '运行中' : '播放'}
@@ -1192,7 +1118,7 @@ function Editor() {
                 type="button"
                 className="step"
                 onClick={() => advanceMain('node')}
-                disabled={controlBusy || stepEnded || (activeRun ? activeRun.status !== 'paused' : pending.size > 0)}
+                disabled={!hasProject || controlBusy || stepEnded || (activeRun ? activeRun.status !== 'paused' : pending.size > 0)}
                 aria-busy={controlBusy}
                 aria-label="步进"
                 title="步进"
@@ -1203,7 +1129,7 @@ function Editor() {
                 type="button"
                 className="layer"
                 onClick={() => advanceMain('layer')}
-                disabled={controlBusy || stepEnded || (activeRun ? activeRun.status !== 'paused' : pending.size > 0)}
+                disabled={!hasProject || controlBusy || stepEnded || (activeRun ? activeRun.status !== 'paused' : pending.size > 0)}
                 aria-busy={controlBusy}
                 aria-label="按层步进"
                 title="按层步进"
@@ -1214,7 +1140,7 @@ function Editor() {
                 type="button"
                 className="reset"
                 onClick={requestReset}
-                disabled={!hasRunState}
+                disabled={!hasProject || !hasRunState}
                 aria-label="重置"
                 title="重置计算结果"
               >
@@ -1243,79 +1169,81 @@ function Editor() {
             )}
           </nav>
         </header>
-        <main
-          className="canvas"
-          onMouseMove={(e) => {
-            pointer.current = { x: e.clientX, y: e.clientY };
-          }}
-          onMouseLeave={() => {
-            pointer.current = null;
-          }}
-        >
-          {trail.length > 0 && (
-            <nav className="scope-trail" aria-label="集群路径">
-              <button type="button" onClick={() => goTo([])}>
-                顶层
-              </button>
-              {trail.map((step, i) => (
-                <span key={step.id} className="scope-step">
-                  <span aria-hidden="true">›</span>
-                  <button type="button" onClick={() => goTo(at.slice(0, i + 1))} disabled={i === trail.length - 1}>
-                    {step.label}
-                  </button>
-                </span>
-              ))}
-            </nav>
-          )}
-          <ProjectContext.Provider value={projectView}>
-            <ReactFlow
-              key={viewKey}
-              nodes={flowNodes}
-              edges={edges}
-              nodeTypes={nodeTypesFor(project.usecase)}
-              edgeTypes={edgeTypes}
-              onNodesChange={onNodesChange}
-              onEdgesChange={onEdgesChange}
-              onConnect={onConnect}
-              isValidConnection={isValidConnection}
-              connectionRadius={48}
-              connectionLineType={ConnectionLineType.SmoothStep}
-              onNodeDoubleClick={onNodeDoubleClick}
-              onNodeContextMenu={(event, node) => openMenu(event, node.id)}
-              onSelectionContextMenu={(event) => openMenu(event)}
-              onPaneContextMenu={(event) => openMenu(event)}
-              selectionOnDrag
-              panOnDrag={[1, 2]}
-              deleteKeyCode={['Delete']}
-              defaultViewport={initialViewport ?? undefined}
-              minZoom={0.25}
-              maxZoom={2}
-              fitView={initialViewport === null}
-              onMove={(_, viewport) => {
-                // Each graph file keeps its own view; a cluster is fitted each time it is opened.
-                if (at.length === 0) saveViewport(viewKey, viewport);
-              }}
-            >
-              <Background />
-              <Controls position="top-right" orientation="horizontal">
-                <ControlButton
-                  title="按层排布：选中两个及以上节点时只排布选中的，否则排布全图"
-                  aria-label="按层排布"
-                  onClick={arrangeNodes}
-                  disabled={doc.nodes.length < 2}
-                >
-                  <svg viewBox="0 0 12 12" aria-hidden="true">
-                    <rect x="0" y="4.5" width="3" height="3" />
-                    <rect x="4.5" y="1" width="3" height="3" />
-                    <rect x="4.5" y="8" width="3" height="3" />
-                    <rect x="9" y="4.5" width="3" height="3" />
-                  </svg>
-                </ControlButton>
-              </Controls>
-              <HoldTracker isCandidate={isHoldCandidate} latest={holdLatest} />
-            </ReactFlow>
-          </ProjectContext.Provider>
-        </main>
+        {hasProject && (
+          <main
+            className="canvas"
+            onMouseMove={(e) => {
+              pointer.current = { x: e.clientX, y: e.clientY };
+            }}
+            onMouseLeave={() => {
+              pointer.current = null;
+            }}
+          >
+            {trail.length > 0 && (
+              <nav className="scope-trail" aria-label="集群路径">
+                <button type="button" onClick={() => goTo([])}>
+                  顶层
+                </button>
+                {trail.map((step, i) => (
+                  <span key={step.id} className="scope-step">
+                    <span aria-hidden="true">›</span>
+                    <button type="button" onClick={() => goTo(at.slice(0, i + 1))} disabled={i === trail.length - 1}>
+                      {step.label}
+                    </button>
+                  </span>
+                ))}
+              </nav>
+            )}
+            <ProjectContext.Provider value={projectView}>
+              <ReactFlow
+                key={viewKey}
+                nodes={flowNodes}
+                edges={edges}
+                nodeTypes={nodeTypesFor(project.usecase)}
+                edgeTypes={edgeTypes}
+                onNodesChange={onNodesChange}
+                onEdgesChange={onEdgesChange}
+                onConnect={onConnect}
+                isValidConnection={isValidConnection}
+                connectionRadius={48}
+                connectionLineType={ConnectionLineType.SmoothStep}
+                onNodeDoubleClick={onNodeDoubleClick}
+                onNodeContextMenu={(event, node) => openMenu(event, node.id)}
+                onSelectionContextMenu={(event) => openMenu(event)}
+                onPaneContextMenu={(event) => openMenu(event)}
+                selectionOnDrag
+                panOnDrag={[1, 2]}
+                deleteKeyCode={['Delete']}
+                defaultViewport={initialViewport ?? undefined}
+                minZoom={0.25}
+                maxZoom={2}
+                fitView={initialViewport === null}
+                onMove={(_, viewport) => {
+                  // Each graph file keeps its own view; a cluster is fitted each time it is opened.
+                  if (at.length === 0) saveViewport(viewKey, viewport);
+                }}
+              >
+                <Background />
+                <Controls position="top-right" orientation="horizontal">
+                  <ControlButton
+                    title="按层排布：选中两个及以上节点时只排布选中的，否则排布全图"
+                    aria-label="按层排布"
+                    onClick={arrangeNodes}
+                    disabled={doc.nodes.length < 2}
+                  >
+                    <svg viewBox="0 0 12 12" aria-hidden="true">
+                      <rect x="0" y="4.5" width="3" height="3" />
+                      <rect x="4.5" y="1" width="3" height="3" />
+                      <rect x="4.5" y="8" width="3" height="3" />
+                      <rect x="9" y="4.5" width="3" height="3" />
+                    </svg>
+                  </ControlButton>
+                </Controls>
+                <HoldTracker isCandidate={isHoldCandidate} latest={holdLatest} />
+              </ReactFlow>
+            </ProjectContext.Provider>
+          </main>
+        )}
         {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={closeMenu} />}
         {projectDialog && (
           <ProjectDialog
@@ -1334,6 +1262,15 @@ function Editor() {
           />
         )}
         {alertText !== null && <AlertDialog message={alertText} onClose={() => setAlertText(null)} />}
+        {pendingExample !== null && (
+          <ConfirmDialog
+            message="打开示例会切换到示例项目，确定继续吗？"
+            confirmLabel="打开示例"
+            cancelLabel="取消"
+            onConfirm={() => void performOpenExample()}
+            onCancel={() => setPendingExample(null)}
+          />
+        )}
         {confirmReset && (
           <ConfirmDialog
             message={

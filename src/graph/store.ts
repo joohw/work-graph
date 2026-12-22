@@ -20,6 +20,13 @@ const STORAGE_KEY = 'work-graph:document';
 const NODE_FIELDS = ['id', 'type', 'data', 'sourcePosition', 'targetPosition'];
 const EDGE_FIELDS = ['id', 'source', 'target', 'sourceHandle', 'targetHandle', 'animated', 'data'];
 
+export const EMPTY_DOCUMENT: GraphDocument = {
+  format: FORMAT_NAME,
+  version: FORMAT_VERSION,
+  nodes: [],
+  edges: [],
+};
+
 export const initialDocument: GraphDocument = {
   format: FORMAT_NAME,
   version: FORMAT_VERSION,

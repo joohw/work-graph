@@ -1,12 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { GraphRecord } from '../../engine/types';
-import {
-  FORMAT_NAME,
-  FORMAT_VERSION,
-  readDocument,
-  serializeDocument,
-  type GraphDocument,
-} from '../graph/store';
+import { EMPTY_DOCUMENT, readDocument, serializeDocument, type GraphDocument } from '../graph/store';
 import { applyLayout, readLayout, serializeLayout, type LayoutDocument } from '../graph/layoutFile';
 import type { EditOptions } from '../graph/history';
 import * as api from './api';
@@ -18,13 +12,6 @@ const SAVE_DELAY_MS = 600;
 // The fixed entry graph of a project, like a main function.
 export const MAIN_GRAPH = 'main.wg.json';
 const DEFAULT_GRAPH = MAIN_GRAPH;
-
-const EMPTY_DOCUMENT: GraphDocument = {
-  format: FORMAT_NAME,
-  version: FORMAT_VERSION,
-  nodes: [],
-  edges: [],
-};
 
 interface ProjectOptions {
   doc: GraphDocument;
