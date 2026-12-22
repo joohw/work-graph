@@ -15,16 +15,22 @@ This page tracks what is actually implemented in the repository and where the co
 
 - `engine/run.ts` (`RunManager`, `RunStore`, `MemoryRunStore`):
   - statuses `pending / running / paused / stopping / stopped / succeeded / failed`;
-  - pause/resume/step/stop/retry;
+  - pause holds before the next node (a running node finishes); a run may start `paused`;
+  - step runs one top-level node with its block; layer step runs one layer and holds before the next;
+  - a node is reported `running` from its start until it settles;
+  - pause/resume/step/layer/stop/retry;
   - ordered persisted events: `run.state`, `node.state`, `port.state`, `checkpoint.saved`, `run.finished`;
+  - if the event log cannot be written, the final record is still saved as `failed`;
   - recovery marks interrupted active runs `stopped` with `run.interrupted`;
   - `addCheckpoint` / `listCheckpoints`.
-- `server/runStore.ts`: `FileRunStore` under `data/runs` (JSON records, JSONL event logs, checkpoint files).
+- `server/runStore.ts`: `FileRunStore` under `data/runs` (JSON records, JSONL event logs, checkpoint files). Replacing a
+  record retries Windows lock errors (`EPERM`, `EBUSY`, `EACCES`) that occur while it is being read.
 - `server/index.ts` run API:
-  - `POST /api/runs`, `GET /api/runs`, `GET /api/runs/:id`;
+  - `POST /api/runs` (optional `paused`), `GET /api/runs`, `GET /api/runs/:id`;
+  - `GET /api/runs/:id/result`: `{ run, running, result, error? }`, the settled results and the nodes running now;
   - `GET /api/runs/:id/events?after=N`, SSE with `follow=1`;
   - `GET /api/runs/:id/checkpoints`;
-  - `POST /api/runs/:id/{pause,resume,step,stop,retry}`;
+  - `POST /api/runs/:id/{pause,resume,step,layer,stop,retry}`;
   - legacy `POST /api/run` and `POST /api/test` wrappers.
 - Data directory can be changed with `WORK_GRAPH_DATA_DIR`; default is `./data`.
 
@@ -123,7 +129,7 @@ This page tracks what is actually implemented in the repository and where the co
 - FlowChannel integration into engine execution; streaming credits/acks, watermarks, dead-letter, order by partition.
 - File/object artifact store (only in-memory artifact store exists).
 - Checkpoint restore/rollback, node-level retry in place, effectful replay confirmation.
-- Operator console UI for runs/events/checkpoints; existing UI still uses legacy run endpoints.
+- Run history, event trace and checkpoint views in the UI. The canvas controls runs through `/api/runs*` and follows `/result` by polling; it does not read the event stream yet.
 - Auth, multi-user, RBAC, remote deployment.
 
 ## Suggested next slices
@@ -132,4 +138,4 @@ This page tracks what is actually implemented in the repository and where the co
 2. Worker profile registry/pooling while keeping `runWorkerTask` as the single-task interface; add container/function adapters behind the same protocol.
 3. State-bound connector lifecycle: lease in task assignment, stateOps/checkpoint messages, resume support.
 4. Flow integration: batch mode node execution, channel wiring/stats in run events, artifact file store.
-5. UI: run control/history/trace/checkpoint views using `/api/runs*`.
+5. UI: run history, event trace and checkpoint views on `/api/runs*` (run control and result following are done).
