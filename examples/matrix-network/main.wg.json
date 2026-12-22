@@ -52,7 +52,7 @@
       "id": "act1",
       "type": "calcActivate",
       "data": {
-        "fn": "relu"
+        "fn": "sigmoid"
       }
     },
     {

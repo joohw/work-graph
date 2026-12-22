@@ -61,7 +61,7 @@
       "type": "preview",
       "data": {
         "label": "评测报告",
-        "format": "html"
+        "format": "markdown"
       }
     },
     {
@@ -92,6 +92,16 @@
         "label": "汇总与排行榜",
         "code": "const rows = [];\nfor (let i = 0; i + 1 < inputs.length; i += 2) {\n  rows.push({ model: String(inputs[i] ?? ''), score: Number(inputs[i + 1] ?? 0) });\n}\nrows.sort((a, b) => b.score - a.score || a.model.localeCompare(b.model));\nconst avg = rows.length ? rows.reduce((sum, row) => sum + row.score, 0) / rows.length : 0;\nconst esc = (value) => String(value).replace(/[&<>\"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[ch]));\nconst rowsHtml = rows.map((row, i) => `<tr><td>${i + 1}</td><td>${esc(row.model)}</td><td>${row.score.toFixed(1)}</td></tr>`).join('');\nreturn `<h3>大模型基准评测</h3><p><strong>平均分：</strong>${avg.toFixed(1)}</p><table><thead><tr><th>排名</th><th>模型</th><th>得分</th></tr></thead><tbody>${rowsHtml}</tbody></table>`;"
       }
+    },
+    {
+      "id": "calcDelay-4ad59a2d",
+      "type": "calcDelay",
+      "data": {
+        "label": "延迟",
+        "ms": 1000
+      },
+      "sourcePosition": "right",
+      "targetPosition": "left"
     }
   ],
   "edges": [
