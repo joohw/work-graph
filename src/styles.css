@@ -542,6 +542,7 @@ button:disabled {
 
 /* Calculator nodes: same card language as the default node. */
 .calc-node {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
