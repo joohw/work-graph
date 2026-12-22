@@ -1,9 +1,11 @@
 import { Handle, Position, type NodeProps } from '@xyflow/react';
-import { clusterHeight, type ClusterData } from './graph/cluster';
+import { clusterPorts } from './graph/boundary';
+import { clusterHeight } from './graph/cluster';
 
 // Draws a cluster as one compact node. Each port is a handle: inputs on the left, outputs on the right.
 export function ClusterNode({ data }: NodeProps) {
-  const { label = 'Cluster', ports = [] } = data as Partial<ClusterData>;
+  const { label = 'Cluster' } = data as { label?: string };
+  const ports = clusterPorts(data);
   const inputs = ports.filter((p) => p.direction === 'in');
   const outputs = ports.filter((p) => p.direction === 'out');
 

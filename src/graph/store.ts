@@ -15,7 +15,7 @@ export interface GraphDocument {
 const STORAGE_KEY = 'work-graph:document';
 
 // Only these fields are saved. Selection, measured sizes, and drag state are runtime state.
-const NODE_FIELDS = ['id', 'type', 'position', 'data', 'hidden', 'sourcePosition', 'targetPosition'];
+const NODE_FIELDS = ['id', 'type', 'position', 'data', 'sourcePosition', 'targetPosition'];
 const EDGE_FIELDS = ['id', 'source', 'target', 'sourceHandle', 'targetHandle', 'animated', 'data'];
 
 export const initialDocument: GraphDocument = {
@@ -45,14 +45,22 @@ function pick(item: object, fields: readonly string[]): Record<string, unknown> 
   return out;
 }
 
+// A graph level in a file. A cluster's inside is a level too, so it is saved the same way.
+function serializeLevel(nodes: Node[], edges: Edge[]): { nodes: Node[]; edges: Edge[] } {
+  return {
+    nodes: nodes.map((n) => {
+      const picked = pick(n, NODE_FIELDS) as unknown as Node;
+      const inside = (n.data as { graph?: { nodes?: Node[]; edges?: Edge[] } } | undefined)?.graph;
+      if (!Array.isArray(inside?.nodes) || !Array.isArray(inside?.edges)) return picked;
+      return { ...picked, data: { ...picked.data, graph: serializeLevel(inside.nodes, inside.edges) } };
+    }),
+    edges: edges.map((e) => pick(e, EDGE_FIELDS) as unknown as Edge),
+  };
+}
+
 // The document as it is saved to a file and to localStorage.
 export function serializeDocument(doc: GraphDocument): GraphDocument {
-  return {
-    format: FORMAT_NAME,
-    version: FORMAT_VERSION,
-    nodes: doc.nodes.map((n) => pick(n, NODE_FIELDS) as unknown as Node),
-    edges: doc.edges.map((e) => pick(e, EDGE_FIELDS) as unknown as Edge),
-  };
+  return { format: FORMAT_NAME, version: FORMAT_VERSION, ...serializeLevel(doc.nodes, doc.edges) };
 }
 
 // Checks a parsed file or autosave. Only the current version is accepted; other versions are refused.

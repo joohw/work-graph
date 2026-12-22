@@ -1,0 +1,95 @@
+export type PortType = 'number' | 'matrix' | 'text' | 'any';
+
+export type Matrix = number[][];
+
+export type Value = number | string | Matrix;
+
+export interface NodeRecord {
+  id: string;
+  type?: string;
+  position?: { x: number; y: number };
+  data?: Record<string, unknown>;
+}
+
+export interface EdgeRecord {
+  id: string;
+  source: string;
+  target: string;
+  sourceHandle?: string | null;
+  targetHandle?: string | null;
+}
+
+export interface GraphRecord {
+  nodes: NodeRecord[];
+  edges: EdgeRecord[];
+}
+
+// A node, addressed by the block path it sits in and its id.
+export interface Ref {
+  path: string[];
+  nodeId: string;
+}
+
+// The key of a node in run results: its ids from the top graph down, joined with '/'.
+export function keyOf(path: readonly string[], nodeId: string): string {
+  return [...path, nodeId].join('/');
+}
+
+export interface FaultInfo {
+  code: string;
+  message: string;
+  line?: number;
+}
+
+// An error with a code from the protocol. Anything else thrown while computing is reported as compute.failed.
+export class Fault extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly line?: number,
+  ) {
+    super(message);
+  }
+}
+
+// waiting: an input has no value yet. blocked: an upstream node failed or is blocked.
+export type NodeState = 'waiting' | 'done' | 'failed' | 'blocked';
+
+export interface Result {
+  state: NodeState;
+  ref: Ref;
+  value?: Value;
+  error?: FaultInfo;
+  // On failed and blocked results: the failed node where the chain began.
+  rootCause?: Ref;
+  // On blocked results: the immediate upstream node that is failed or blocked.
+  blockedBy?: Ref;
+  // On failed results: the values the node received.
+  inputs?: Value[];
+  start: number;
+  end: number;
+}
+
+export interface RunReport {
+  // Node results by key, e.g. "c1/f" for node f inside block c1.
+  nodes: Record<string, Result>;
+  // Output port results by "nodeKey:portKey", e.g. "c1:out1".
+  ports: Record<string, Result>;
+}
+
+// What the engine may read outside the graph. The server provides it from the project folder.
+export interface Host {
+  readModule(path: string): unknown;
+  readWeights(file: string): Record<string, unknown>;
+}
+
+export type RunMode = 'play' | 'test';
+
+export interface Context {
+  host: Host;
+  runExec(code: string, inputs: Value[], timeoutMs: number): Promise<Value>;
+}
+
+export function messageOf(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}

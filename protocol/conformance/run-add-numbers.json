@@ -1,0 +1,22 @@
+{
+  "name": "run-add-numbers",
+  "description": "A variadic add node sums the values on its two number wires.",
+  "document": {
+    "format": "work-graph",
+    "version": 1,
+    "nodes": [
+      { "id": "a", "type": "calcNumber", "position": { "x": 0, "y": 0 }, "data": { "value": 2, "initial": 2 } },
+      { "id": "b", "type": "calcNumber", "position": { "x": 0, "y": 100 }, "data": { "value": 3, "initial": 3 } },
+      { "id": "sum", "type": "calcAdd", "position": { "x": 200, "y": 50 }, "data": {} }
+    ],
+    "edges": [
+      { "id": "e1", "source": "a", "target": "sum", "targetHandle": "in-0" },
+      { "id": "e2", "source": "b", "target": "sum", "targetHandle": "in-1" }
+    ]
+  },
+  "run": { "mode": "play" },
+  "expect": {
+    "values": { "a": 2, "b": 3, "sum": 5 },
+    "states": { "sum": { "state": "done" } }
+  }
+}

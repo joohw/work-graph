@@ -1,0 +1,21 @@
+{
+  "name": "connect-type-mismatch",
+  "description": "A matrix output cannot be wired into a number input. The engine refuses the edge.",
+  "document": {
+    "format": "work-graph",
+    "version": 1,
+    "nodes": [
+      { "id": "m", "type": "calcMatrix", "position": { "x": 0, "y": 0 }, "data": { "text": "1 2" } },
+      { "id": "sum", "type": "calcAdd", "position": { "x": 200, "y": 0 }, "data": {} }
+    ],
+    "edges": []
+  },
+  "command": {
+    "name": "edge.connect",
+    "payload": { "source": "m", "target": "sum", "targetHandle": "in-0" }
+  },
+  "expect": {
+    "ok": false,
+    "error": { "code": "port.type_mismatch" }
+  }
+}

@@ -11,7 +11,9 @@ work-graph is an open-source, minimalist web app for visualizing and editing dat
 | `src/` | Application source (React + TypeScript) |
 | `index.html` | Vite entry HTML |
 | `docs/` | Design notes and decisions |
-| `server/` | Local calculation backend (`POST /api/run`); evaluates graphs for the browser |
+| `server/` | HTTP adapter over the engine (`POST /api/run`, `POST /api/test`, project routes); reads the project folder |
+| `engine/` | Graph model and run engine: ports, blocks, runs, exec child process. No HTTP, no React. Tests in `engine/test/` |
+| `protocol/` | Contract between the engine and its clients (behaviour, no code). Conformance cases in `protocol/conformance/` |
 
 ## Tech Stack
 
@@ -29,7 +31,7 @@ work-graph is an open-source, minimalist web app for visualizing and editing dat
 - Type check: `npm run check`
 - Build: `npm run build`
 
-Run `npm run check` and `npm run build` before committing.
+Run `npm test`, `npm run check` and `npm run build` before committing.
 
 ### Code
 

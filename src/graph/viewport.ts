@@ -1,11 +1,18 @@
 import type { Viewport } from '@xyflow/react';
 
 const VIEWPORT_KEY = 'work-graph:viewport';
+const GRAPH_VIEWPORT_PREFIX = 'work-graph:viewport:';
 
 // The view (pan and zoom) is kept in localStorage, apart from the document, so exported files do not depend on it.
-export function loadViewport(): Viewport | null {
+// Each graph file has its own key; a standalone document uses the base key.
+export function viewportKey(projectPath: string | null, graphPath: string | null): string {
+  if (!projectPath || !graphPath) return VIEWPORT_KEY;
+  return `${GRAPH_VIEWPORT_PREFIX}${encodeURIComponent(projectPath)}::${encodeURIComponent(graphPath)}`;
+}
+
+export function loadViewport(key = VIEWPORT_KEY): Viewport | null {
   try {
-    const raw = localStorage.getItem(VIEWPORT_KEY);
+    const raw = localStorage.getItem(key);
     if (!raw) return null;
     const v = JSON.parse(raw) as Partial<Viewport>;
     if (
@@ -25,6 +32,6 @@ export function loadViewport(): Viewport | null {
   }
 }
 
-export function saveViewport(viewport: Viewport) {
-  localStorage.setItem(VIEWPORT_KEY, JSON.stringify({ x: viewport.x, y: viewport.y, zoom: viewport.zoom }));
+export function saveViewport(key: string, viewport: Viewport) {
+  localStorage.setItem(key, JSON.stringify({ x: viewport.x, y: viewport.y, zoom: viewport.zoom }));
 }

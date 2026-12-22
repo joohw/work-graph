@@ -1,0 +1,38 @@
+{
+  "name": "run-cluster-passthrough",
+  "description": "A value wired into a cluster reaches the node inside it, and the cluster's output carries the result. Today's engine loses this value.",
+  "document": {
+    "format": "work-graph",
+    "version": 1,
+    "nodes": [
+      { "id": "n", "type": "calcNumber", "position": { "x": 0, "y": 0 }, "data": { "value": 2, "initial": 2 } },
+      {
+        "id": "c1",
+        "type": "cluster",
+        "position": { "x": 200, "y": 0 },
+        "data": {
+          "label": "Cluster",
+          "graph": {
+            "nodes": [
+              { "id": "in1", "type": "boundaryIn", "position": { "x": 0, "y": 0 }, "data": { "label": "in", "type": "number" } },
+              { "id": "f", "type": "calcFormat", "position": { "x": 200, "y": 0 }, "data": { "precision": 2, "grouping": true } },
+              { "id": "out1", "type": "boundaryOut", "position": { "x": 400, "y": 0 }, "data": { "label": "out", "type": "text" } }
+            ],
+            "edges": [
+              { "id": "ie1", "source": "in1", "target": "f", "targetHandle": "in" },
+              { "id": "ie2", "source": "f", "target": "out1" }
+            ]
+          }
+        }
+      }
+    ],
+    "edges": [
+      { "id": "e1", "source": "n", "target": "c1", "targetHandle": "in-in1" }
+    ]
+  },
+  "run": { "mode": "play" },
+  "expect": {
+    "values": { "n": 2, "c1/f": "2.00", "c1:out1": "2.00" },
+    "states": { "c1": { "state": "done" }, "c1/f": { "state": "done" } }
+  }
+}

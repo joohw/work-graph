@@ -1,6 +1,8 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import type { Edge, Node } from '@xyflow/react';
-import { evaluateGraph, evaluateTest, listWeightFiles } from './evaluate';
+import type { EdgeRecord, GraphRecord, NodeRecord } from '../engine';
+import { examplePath } from './examples';
+import { evaluateGraph, evaluateTest } from './evaluate';
+import { listWeightFiles } from './host';
 import {
   closeProject,
   deleteGraph,
@@ -101,6 +103,12 @@ const server = createServer(async (req, res) => {
       return;
     }
 
+    // The folder of a shipped example. The view opens it as a project, so its main graph is the one shown.
+    if (req.method === 'GET' && route === '/api/example') {
+      send(res, 200, { path: examplePath(url.searchParams.get('name') ?? '') });
+      return;
+    }
+
     if (req.method === 'POST' && route === '/api/project/close') {
       closeProject();
       send(res, 200, projectState());
@@ -146,13 +154,14 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && (route === '/api/run' || route === '/api/test')) {
-      const graph = (await readJson(req)) as { nodes?: unknown; edges?: unknown } | null;
-      if (typeof graph !== 'object' || graph === null || !Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) {
+      const body = (await readJson(req)) as { nodes?: unknown; edges?: unknown } | null;
+      if (typeof body !== 'object' || body === null || !Array.isArray(body.nodes) || !Array.isArray(body.edges)) {
         send(res, 400, { error: '请求体不是有效的 work-graph 文档' });
         return;
       }
+      const graph: GraphRecord = { nodes: body.nodes as NodeRecord[], edges: body.edges as EdgeRecord[] };
       const evaluate = route === '/api/test' ? evaluateTest : evaluateGraph;
-      send(res, 200, evaluate(graph.nodes as Node[], graph.edges as Edge[]));
+      send(res, 200, await evaluate(graph));
       return;
     }
 

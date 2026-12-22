@@ -1,0 +1,29 @@
+{
+  "name": "run-error-blocked",
+  "description": "A product with mismatched shapes fails. Nodes downstream are blocked and name the failed node as their root cause.",
+  "document": {
+    "format": "work-graph",
+    "version": 1,
+    "nodes": [
+      { "id": "a", "type": "calcMatrix", "position": { "x": 0, "y": 0 }, "data": { "text": "1 2; 3 4" } },
+      { "id": "b", "type": "calcMatrix", "position": { "x": 0, "y": 100 }, "data": { "text": "1 2 3" } },
+      { "id": "p", "type": "calcMatMul", "position": { "x": 200, "y": 50 }, "data": {} },
+      { "id": "t1", "type": "calcTranspose", "position": { "x": 400, "y": 50 }, "data": {} },
+      { "id": "t2", "type": "calcTranspose", "position": { "x": 600, "y": 50 }, "data": {} }
+    ],
+    "edges": [
+      { "id": "e1", "source": "a", "target": "p", "targetHandle": "a" },
+      { "id": "e2", "source": "b", "target": "p", "targetHandle": "b" },
+      { "id": "e3", "source": "p", "target": "t1", "targetHandle": "in" },
+      { "id": "e4", "source": "t1", "target": "t2", "targetHandle": "in" }
+    ]
+  },
+  "run": { "mode": "play" },
+  "expect": {
+    "states": {
+      "p": { "state": "failed" },
+      "t1": { "state": "blocked", "rootCause": { "path": [], "nodeId": "p" } },
+      "t2": { "state": "blocked", "rootCause": { "path": [], "nodeId": "p" } }
+    }
+  }
+}

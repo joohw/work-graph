@@ -2,7 +2,7 @@ import type { NodeTypes } from '@xyflow/react';
 import { BoundaryNode } from './BoundaryNode';
 import { ClusterNode } from './ClusterNode';
 import { GraphRefNode } from './GraphRefNode';
-import { BOUNDARY_IN, BOUNDARY_OUT } from './graph/cluster';
+import { BOUNDARY_IN, BOUNDARY_OUT, CLUSTER } from './graph/boundary';
 import { GRAPH_REF } from './graphRef';
 import { NOTE, NoteNode } from './NoteNode';
 import { CALC_ACTIVATE, CALC_ARGMAX, CALC_DRAW, CALC_LOAD, CALC_TEST_INPUT, CALC_ADD, CALC_DELAY, CALC_EXEC, CALC_FORMAT, CALC_MATADD, CALC_MATMUL, CALC_MATRIX, CALC_NUMBER, CALC_TRANSPOSE } from './calc/calc';
@@ -23,9 +23,9 @@ import {
   CalcTransposeNode,
 } from './calc/CalcNodes';
 
-// One registry shared by the canvas and the cluster dialog.
+// One registry for every graph the canvas shows: the top graph and the inside of an open cluster.
 export const nodeTypes: NodeTypes = {
-  cluster: ClusterNode,
+  [CLUSTER]: ClusterNode,
   [BOUNDARY_IN]: BoundaryNode,
   [BOUNDARY_OUT]: BoundaryNode,
   [CALC_NUMBER]: CalcNumberNode,

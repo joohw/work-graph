@@ -1,0 +1,26 @@
+{
+  "name": "connect-occupied-port",
+  "description": "A fixed input port takes one wire. A second wire is refused unless the command replaces the first.",
+  "document": {
+    "format": "work-graph",
+    "version": 1,
+    "nodes": [
+      { "id": "a1", "type": "calcMatrix", "position": { "x": 0, "y": 0 }, "data": { "text": "1 0; 0 1" } },
+      { "id": "a2", "type": "calcMatrix", "position": { "x": 0, "y": 100 }, "data": { "text": "2 0; 0 2" } },
+      { "id": "b", "type": "calcMatrix", "position": { "x": 0, "y": 200 }, "data": { "text": "1 2; 3 4" } },
+      { "id": "p", "type": "calcMatMul", "position": { "x": 200, "y": 100 }, "data": {} }
+    ],
+    "edges": [
+      { "id": "e1", "source": "a1", "target": "p", "targetHandle": "a" },
+      { "id": "e2", "source": "b", "target": "p", "targetHandle": "b" }
+    ]
+  },
+  "command": {
+    "name": "edge.connect",
+    "payload": { "source": "a2", "target": "p", "targetHandle": "a" }
+  },
+  "expect": {
+    "ok": false,
+    "error": { "code": "port.occupied" }
+  }
+}

@@ -18,13 +18,12 @@ function cloneNode(node: Node): Node {
   return rest;
 }
 
-// Copies the given nodes and the edges between them. Clusters and hidden members are not copied.
+// Copies the given nodes and the edges between them. A cluster is copied with the graph inside it.
 export function copyNodes(nodes: Node[], edges: Edge[]): Clipboard | null {
-  const picked = nodes.filter((n) => n.type !== 'cluster' && !n.hidden);
-  if (picked.length === 0) return null;
-  const ids = new Set(picked.map((n) => n.id));
+  if (nodes.length === 0) return null;
+  const ids = new Set(nodes.map((n) => n.id));
   return {
-    nodes: picked.map(cloneNode),
+    nodes: nodes.map(cloneNode),
     edges: edges.filter((e) => ids.has(e.source) && ids.has(e.target)).map((e) => structuredClone(e)),
   };
 }

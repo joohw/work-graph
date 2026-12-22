@@ -46,6 +46,9 @@ function postJson(url: string, payload: unknown): RequestInit {
 
 export const getProject = () => request<ProjectState>('/api/project');
 
+export const examplePath = (name: string) =>
+  request<{ path: string }>(`/api/example?name=${encodeURIComponent(name)}`);
+
 export const openProject = (path: string) =>
   request<ProjectState>('/api/project/open', postJson('/api/project/open', { path }));
 

@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  Fault,
+  contextFor,
+  runGraph,
+  type EdgeRecord,
+  type GraphRecord,
+  type Host,
+  type NodeRecord,
+} from '../index';
+
+const host: Host = {
+  readModule: (file) => {
+    throw new Error(`no module ${file}`);
+  },
+  readWeights: (file) => {
+    throw new Error(`no weights ${file}`);
+  },
+};
+const ctx = contextFor(host);
+
+function node(id: string, type: string, data: Record<string, unknown> = {}): NodeRecord {
+  return { id, type, position: { x: 0, y: 0 }, data };
+}
+
+function wire(id: string, source: string, target: string, targetHandle?: string, sourceHandle?: string): EdgeRecord {
+  return { id, source, target, sourceHandle: sourceHandle ?? null, targetHandle: targetHandle ?? null };
+}
+
+test('a failing exec node fails alone and blocks what depends on it', async () => {
+  const graph: GraphRecord = {
+    nodes: [
+      node('n', 'calcNumber', { value: 1 }),
+      node('ex', 'calcExec', { code: 'const x = 1;\nthrow new Error("boom");' }),
+      node('f', 'calcFormat'),
+    ],
+    edges: [wire('e1', 'n', 'ex', 'in-0'), wire('e2', 'ex', 'f', 'in')],
+  };
+  const report = await runGraph(graph, ctx, { mode: 'play' });
+  assert.equal(report.nodes.ex?.state, 'failed');
+  assert.equal(report.nodes.ex?.error?.code, 'exec.error');
+  assert.equal(report.nodes.ex?.error?.line, 2);
+  assert.equal(report.nodes.f?.state, 'blocked');
+  assert.deepEqual(report.nodes.f?.rootCause, { path: [], nodeId: 'ex' });
+});
+
+test('a test run binds test inputs to boundary inputs; a play run leaves them waiting', async () => {
+  const graph: GraphRecord = {
+    nodes: [
+      node('t', 'calcTestInput', { value: 3, port: 'in1' }),
+      node('in1', 'boundaryIn', { label: 'in', type: 'number' }),
+      node('f', 'calcFormat', { precision: 1, grouping: false }),
+      node('out', 'boundaryOut', { label: 'out', type: 'text' }),
+    ],
+    edges: [wire('e1', 'in1', 'f', 'in'), wire('e2', 'f', 'out')],
+  };
+  const tested = await runGraph(graph, ctx, { mode: 'test' });
+  assert.equal(tested.nodes.out?.value, '3.0');
+  assert.equal(tested.nodes.t?.value, 3);
+
+  const played = await runGraph(graph, ctx, { mode: 'play' });
+  assert.equal(played.nodes.in1?.state, 'waiting');
+  assert.equal(played.nodes.out?.state, 'waiting');
+  assert.equal(played.nodes.t, undefined);
+});
+
+test('a test input without a port fails, and the boundary input it should feed is reported missing', async () => {
+  const graph: GraphRecord = {
+    nodes: [node('t', 'calcTestInput', { value: 3, port: '' }), node('in1', 'boundaryIn', { type: 'number' })],
+    edges: [],
+  };
+  const report = await runGraph(graph, ctx, { mode: 'test' });
+  assert.equal(report.nodes.t?.error?.code, 'test.unbound');
+  assert.equal(report.nodes.in1?.error?.code, 'test.missing_input');
+});
+
+test('a cycle that reaches a run is refused before anything runs', async () => {
+  const graph: GraphRecord = {
+    nodes: [node('x', 'calcTranspose'), node('y', 'calcTranspose')],
+    edges: [wire('e1', 'x', 'y', 'in'), wire('e2', 'y', 'x', 'in')],
+  };
+  await assert.rejects(runGraph(graph, ctx, { mode: 'play' }), (err) => err instanceof Fault && err.code === 'edge.cycle');
+});
+
+test('a fixed input with no wire leaves its node waiting', async () => {
+  const graph: GraphRecord = {
+    nodes: [node('a', 'calcMatrix', { text: '1 0; 0 1' }), node('p', 'calcMatMul')],
+    edges: [wire('e1', 'a', 'p', 'a')],
+  };
+  const report = await runGraph(graph, ctx, { mode: 'play' });
+  assert.equal(report.nodes.p?.state, 'waiting');
+  assert.equal(report.nodes.p?.value, undefined);
+});
+
+test('a failure inside a cluster names the inner node, and what is blocked outside carries the same cause', async () => {
+  const inner = {
+    nodes: [node('in1', 'boundaryIn', { type: 'matrix' }), node('f', 'calcFormat'), node('out1', 'boundaryOut', { type: 'any' })],
+    edges: [wire('ie1', 'in1', 'f', 'in'), wire('ie2', 'f', 'out1')],
+  };
+  const graph: GraphRecord = {
+    nodes: [node('m', 'calcMatrix', { text: '1 2' }), node('c1', 'cluster', { label: 'Cluster', graph: inner }), node('t', 'calcTranspose')],
+    edges: [wire('e1', 'm', 'c1', 'in-in1'), wire('e2', 'c1', 't', 'in', 'out-out1')],
+  };
+  const report = await runGraph(graph, ctx, { mode: 'play' });
+  const cause = { path: ['c1'], nodeId: 'f' };
+  assert.equal(report.nodes['c1/f']?.error?.code, 'port.type_mismatch');
+  assert.equal(report.nodes.c1?.state, 'failed');
+  assert.deepEqual(report.nodes.c1?.rootCause, cause);
+  assert.equal(report.nodes['c1/out1']?.state, 'blocked');
+  assert.deepEqual(report.ports['c1:out1']?.rootCause, cause);
+  assert.equal(report.nodes.t?.state, 'blocked');
+  assert.deepEqual(report.nodes.t?.rootCause, cause);
+  assert.deepEqual(report.nodes.t?.blockedBy, { path: ['c1'], nodeId: 'out1' });
+});
+
+test('a delay is placed on the run timeline without waiting for it', async () => {
+  const graph: GraphRecord = {
+    nodes: [node('n', 'calcNumber', { value: 4 }), node('d', 'calcDelay', { ms: 250 })],
+    edges: [wire('e1', 'n', 'd', 'in')],
+  };
+  const report = await runGraph(graph, ctx, { mode: 'play' });
+  assert.equal(report.nodes.d?.value, 4);
+  assert.equal(report.nodes.d?.start, 0);
+  assert.equal(report.nodes.d?.end, 250);
+});

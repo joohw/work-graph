@@ -1,10 +1,7 @@
-import matrixNetwork from './matrix-network.wg.json';
-import mnistNetwork from './mnist-network.wg.json';
-import neuralNetwork from './neural-network.wg.json';
-
-// Example documents shipped with the app. Each is a saved work-graph file, loaded through the same check as an import.
-export const EXAMPLES: { label: string; document: unknown }[] = [
-  { label: '神经网络', document: neuralNetwork },
-  { label: '多层矩阵网络', document: matrixNetwork },
-  { label: '手写数字（MNIST）', document: mnistNetwork },
+// Example projects shipped with the app: folders under examples/ at the repository root. Each folder's main.wg.json is
+// the entry, and the backend resolves the folder name to its path, so opening an example is opening a project folder.
+export const EXAMPLES: { folder: string; label: string }[] = [
+  { folder: 'neural-network', label: '神经网络' },
+  { folder: 'matrix-network', label: '多层矩阵网络' },
+  { folder: 'mnist', label: '手写数字（MNIST）' },
 ];

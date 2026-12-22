@@ -1,0 +1,269 @@
+{
+  "format": "work-graph",
+  "version": 1,
+  "nodes": [
+    {
+      "id": "X",
+      "type": "calcMatrix",
+      "position": {
+        "x": 147.67485027035525,
+        "y": 48.93599540547049
+      },
+      "data": {
+        "label": "输入 X",
+        "text": "0.5 -1"
+      }
+    },
+    {
+      "id": "W1",
+      "type": "calcMatrix",
+      "position": {
+        "x": 132.07240371344255,
+        "y": 214.30037226212846
+      },
+      "data": {
+        "label": "W1",
+        "text": "0.2 -0.4 0.6; 0.7 0.1 -0.3"
+      }
+    },
+    {
+      "id": "add3",
+      "type": "calcMatAdd",
+      "position": {
+        "x": 2236.5316725546777,
+        "y": 142.51732388167937
+      },
+      "data": {}
+    },
+    {
+      "id": "act3",
+      "type": "calcActivate",
+      "position": {
+        "x": 2493.426527095745,
+        "y": 121.66520553850988
+      },
+      "data": {
+        "fn": "sigmoid"
+      }
+    },
+    {
+      "id": "mm1",
+      "type": "calcMatMul",
+      "position": {
+        "x": 428.26271473345105,
+        "y": 103.52636502961656
+      },
+      "data": {}
+    },
+    {
+      "id": "b1",
+      "type": "calcMatrix",
+      "position": {
+        "x": 247.04633823399422,
+        "y": 344.87050064420504
+      },
+      "data": {
+        "label": "b1",
+        "text": "0.1 0 -0.2"
+      }
+    },
+    {
+      "id": "add1",
+      "type": "calcMatAdd",
+      "position": {
+        "x": 680.7665349768677,
+        "y": 116.17039157626454
+      },
+      "data": {}
+    },
+    {
+      "id": "act1",
+      "type": "calcActivate",
+      "position": {
+        "x": 938.6528754831538,
+        "y": 90.6735622584231
+      },
+      "data": {
+        "fn": "relu"
+      }
+    },
+    {
+      "id": "W2",
+      "type": "calcMatrix",
+      "position": {
+        "x": 380.568886319906,
+        "y": 501.8655359607494
+      },
+      "data": {
+        "label": "W2",
+        "text": "0.5 -0.2 0.1; -0.6 0.4 0.3; 0.2 0.1 -0.5"
+      }
+    },
+    {
+      "id": "mm2",
+      "type": "calcMatMul",
+      "position": {
+        "x": 1201.243276619776,
+        "y": 123.31609435394222
+      },
+      "data": {}
+    },
+    {
+      "id": "b2",
+      "type": "calcMatrix",
+      "position": {
+        "x": 1199.6888703295133,
+        "y": 222.0724037134426
+      },
+      "data": {
+        "label": "b2",
+        "text": "0 0.1 -0.1"
+      }
+    },
+    {
+      "id": "add2",
+      "type": "calcMatAdd",
+      "position": {
+        "x": 1453.0049646834552,
+        "y": 117.09846919289097
+      },
+      "data": {}
+    },
+    {
+      "id": "act2",
+      "type": "calcActivate",
+      "position": {
+        "x": 1694.2723201149586,
+        "y": 98.39736022933138
+      },
+      "data": {
+        "fn": "tanh"
+      }
+    },
+    {
+      "id": "W3",
+      "type": "calcMatrix",
+      "position": {
+        "x": 1656.0285488246054,
+        "y": 351.43444263791486
+      },
+      "data": {
+        "label": "W3",
+        "text": "0.4 -0.7; 0.9 0.2; -0.3 0.5"
+      }
+    },
+    {
+      "id": "mm3",
+      "type": "calcMatMul",
+      "position": {
+        "x": 1963.4266632452905,
+        "y": 131.55534811713778
+      },
+      "data": {}
+    },
+    {
+      "id": "b3",
+      "type": "calcMatrix",
+      "position": {
+        "x": 1657.5227852425708,
+        "y": 478.33239094498106
+      },
+      "data": {
+        "label": "b3",
+        "text": "-0.1 0.2"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "X-mm1",
+      "source": "X",
+      "target": "mm1",
+      "targetHandle": "a"
+    },
+    {
+      "id": "W1-mm1",
+      "source": "W1",
+      "target": "mm1",
+      "targetHandle": "b"
+    },
+    {
+      "id": "mm3-add3",
+      "source": "mm3",
+      "target": "add3",
+      "targetHandle": "in-0"
+    },
+    {
+      "id": "b3-add3",
+      "source": "b3",
+      "target": "add3",
+      "targetHandle": "in-1"
+    },
+    {
+      "id": "add3-act3",
+      "source": "add3",
+      "target": "act3",
+      "targetHandle": "in"
+    },
+    {
+      "id": "mm1-add1",
+      "source": "mm1",
+      "target": "add1",
+      "targetHandle": "in-0"
+    },
+    {
+      "id": "b1-add1",
+      "source": "b1",
+      "target": "add1",
+      "targetHandle": "in-1"
+    },
+    {
+      "id": "add1-act1",
+      "source": "add1",
+      "target": "act1",
+      "targetHandle": "in"
+    },
+    {
+      "id": "act1-mm2",
+      "source": "act1",
+      "target": "mm2",
+      "targetHandle": "a"
+    },
+    {
+      "id": "W2-mm2",
+      "source": "W2",
+      "target": "mm2",
+      "targetHandle": "b"
+    },
+    {
+      "id": "mm2-add2",
+      "source": "mm2",
+      "target": "add2",
+      "targetHandle": "in-0"
+    },
+    {
+      "id": "b2-add2",
+      "source": "b2",
+      "target": "add2",
+      "targetHandle": "in-1"
+    },
+    {
+      "id": "add2-act2",
+      "source": "add2",
+      "target": "act2",
+      "targetHandle": "in"
+    },
+    {
+      "id": "act2-mm3",
+      "source": "act2",
+      "target": "mm3",
+      "targetHandle": "a"
+    },
+    {
+      "id": "W3-mm3",
+      "source": "W3",
+      "target": "mm3",
+      "targetHandle": "b"
+    }
+  ]
+}

@@ -41,6 +41,7 @@
   --accent: #eaeaed;
   --accent-foreground: #18181b;
   --destructive: #dc2626;
+  --success: #16a34a;
   --border: #e4e4e7;
   --input: #d4d4d8;
   --ring: #52525b;
@@ -69,6 +70,7 @@
     --accent: #27272a;
     --accent-foreground: #fafafa;
     --destructive: #f87171;
+    --success: #4ade80;
     --border: #27272a;
     --input: #3f3f46;
     --ring: #a1a1aa;

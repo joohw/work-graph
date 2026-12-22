@@ -1,0 +1,147 @@
+# Model
+
+## Document
+
+A graph is one JSON document, saved as a `.wg.json` file:
+
+```json
+{
+  "format": "work-graph",
+  "version": 1,
+  "nodes": [],
+  "edges": []
+}
+```
+
+### Node
+
+```json
+{ "id": "num-k3j9a2", "type": "calcNumber", "position": { "x": 120, "y": 80 }, "data": { "value": 2, "initial": 2 } }
+```
+
+- `id`: unique across the whole document, including nodes inside blocks. Stable. The engine generates it as a kind prefix and a random string. Never a timestamp.
+- `type`: the node kind (see [Kinds](#kinds)). A node whose kind is unknown is kept on load and written back unchanged. It fails on run with `node.unknown_kind`.
+- `position`: integer canvas coordinates.
+- `data`: a JSON object with the kind's settings. Each field has a default in the kind's definition, so a missing field is not an error.
+
+These fields are view state and are not stored: `hidden`, `sourcePosition`, `targetPosition`, `selected`, measured sizes, drag state.
+
+### Edge
+
+```json
+{ "id": "e-k3j9a2-q7w2e1", "source": "num-k3j9a2", "target": "add-q7w2e1", "targetHandle": "in-0" }
+```
+
+- `source`, `target`: node ids.
+- `sourceHandle`, `targetHandle`: port ids. Omit them, or set them to `null`, when the kind has only one port on that side.
+- An edge carries no data. Block boundaries are described by nodes, not by edges.
+
+### Canonical form
+
+The engine writes every document in one canonical form, so that files diff cleanly in git:
+
+- nodes sorted by `id`, edges sorted by `id`;
+- keys in the order shown above;
+- positions rounded to integers;
+- two-space indentation, LF line endings, a final newline.
+
+The same graph always produces the same bytes.
+
+## Types
+
+Port types:
+
+| Type | Value |
+| --- | --- |
+| `number` | a finite number |
+| `matrix` | a rectangular array of arrays of numbers |
+| `text` | a string |
+| `any` | any value. Checked when the node runs, not when wires are connected. |
+
+An edge from an output of type `A` to an input of type `B` is allowed when `A` equals `B`, or when either side is `any`.
+
+There is no implicit iteration, broadcasting or merging. A node receives the whole value on each of its wires. This is intentional: graphs are scripts, not lists of lists.
+
+## Ports and kinds
+
+A kind declares:
+
+- `label`: its name in the palette.
+- `inputs`: fixed input ports, in order. Each port has an `id`, a `name` and a `type`.
+- `variadic` (optional): one input port group with a `type`. Each wire into it is one positional argument.
+- `outputs`: output ports. The only output port of a kind is named `out`.
+- `data`: default settings.
+
+Connection rules:
+
+1. A fixed input port accepts at most one wire. A second wire into an occupied fixed port is rejected, unless the command sets `replace: true`.
+2. A variadic port accepts any number of wires. Arguments are ordered by port number (`in-0`, `in-1`, ...). Gaps in the numbering are allowed.
+3. An edge must join an existing output port to an existing input port.
+4. The types must be compatible (see [Types](#types)).
+5. A node cannot be connected to itself, and an edge may not close a cycle. Cycles are rejected when the edge is created. They are not cut silently at run time.
+
+### Kinds
+
+Computing kinds (v0):
+
+| Kind (`type`) | Inputs | Output | Data |
+| --- | --- | --- | --- |
+| `calcNumber` | none | `out`: number | `value`, `initial` |
+| `calcMatrix` | none | `out`: matrix | `text`: rows separated by `;` |
+| `calcDraw` | none | `out`: matrix, 1 × 784 | `pixels` |
+| `calcLoad` | none | one output per key, type matrix; the output port id is the key id | `file`, `keys` |
+| `calcAdd` | variadic `number` | `out`: number | none |
+| `calcMatAdd` | variadic `matrix` | `out`: matrix | none |
+| `calcMatMul` | `a`: matrix, `b`: matrix | `out`: matrix | none |
+| `calcTranspose` | `in`: matrix | `out`: matrix | none |
+| `calcActivate` | `in`: any | `out`: any | `fn` |
+| `calcArgmax` | `in`: any | `out`: number | none |
+| `calcFormat` | `in`: number | `out`: text | `precision`, `grouping` |
+| `calcDelay` | `in`: any | `out`: any | `ms` |
+| `calcExec` | variadic `any` | `out`: any | `code`, `timeoutMs` |
+
+Non-computing kinds, such as notes, are not listed here.
+
+`calcMatMul` has the named ports `a` and `b`. Each is a fixed input, so a second wire into either one is refused.
+
+## Blocks
+
+A block is a node that contains or references a graph. Its ports come from that graph's boundary nodes.
+
+### Boundary nodes
+
+- `boundaryIn`: one handle on the output side. Data: `label` (text), `type` (a port type, default `any`). The node's id is the id of the port it exposes.
+- `boundaryOut`: one handle on the input side. Data: `label`, `type`.
+
+A graph's inputs are its `boundaryIn` nodes, and its outputs are its `boundaryOut` nodes.
+
+A block input port `p` is the handle `in-p` on the block. A block output port `p` is the handle `out-p`.
+
+### Cluster (`cluster`)
+
+- `data`: `label`, and `graph`: `{ "nodes": [...], "edges": [...] }`. The inner graph uses the same model. Its nodes are not document nodes; ids are still unique across the whole document.
+- Ports come from the inner boundary nodes.
+- Inner node positions are coordinates on the inner graph's own canvas, kept as the user placed them. Moving the cluster does not move them.
+- A cluster cannot contain another cluster or a boundary node. Boundary nodes stay outside.
+- The inner graph is opened by the user (double click) and edited in place. Nothing inside is shown on the outer canvas: no hidden members, no member counts.
+
+Grouping: every edge that crosses the boundary of the selection becomes one boundary node inside the cluster, `boundaryIn` for an incoming edge and `boundaryOut` for an outgoing one. The outer edge is rewired to the cluster's port. Dissolving reverses this. Each outer edge is reconnected to the inner node that the boundary node was wired to.
+
+### Module reference (`graphRef`)
+
+- `data`: `path`, a `.wg.json` file inside the project folder.
+- Ports come from that file's boundary nodes. The reference does not copy the module, so editing the file changes every reference to it.
+- A module may not reference itself, directly or through other modules. This is checked when the module is loaded and when it runs (`module.cycle`).
+
+### Test inputs (`calcTestInput`)
+
+Only meaningful in a module being tested.
+
+- `data`: `value`, and `port`, the id of one of this module's `boundaryIn` nodes.
+- A test run binds each test input to its port. In play runs it does nothing.
+
+## Document rules
+
+- Ids are unique across the whole document, including inside blocks.
+- Unknown kinds and unknown data fields are kept and written back unchanged.
+- A document with an unknown `format` or `version` is refused with `document.version`.

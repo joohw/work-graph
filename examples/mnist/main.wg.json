@@ -1,0 +1,200 @@
+{
+  "format": "work-graph",
+  "version": 1,
+  "nodes": [
+    {
+      "id": "lW1",
+      "type": "calcLoad",
+      "position": {
+        "x": 13.157734237993552,
+        "y": 295.60022574192334
+      },
+      "data": {
+        "file": "",
+        "keys": [
+          {
+            "id": "W1",
+            "key": "W1"
+          },
+          {
+            "id": "b1",
+            "key": "b1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "mm1",
+      "type": "calcMatMul",
+      "position": {
+        "x": 330,
+        "y": 200
+      },
+      "data": {}
+    },
+    {
+      "id": "add1",
+      "type": "calcMatAdd",
+      "position": {
+        "x": 600,
+        "y": 200
+      },
+      "data": {}
+    },
+    {
+      "id": "relu",
+      "type": "calcActivate",
+      "position": {
+        "x": 870,
+        "y": 200
+      },
+      "data": {
+        "fn": "relu"
+      }
+    },
+    {
+      "id": "lW2",
+      "type": "calcLoad",
+      "position": {
+        "x": 870,
+        "y": 560
+      },
+      "data": {
+        "file": "mnist-mlp.json",
+        "keys": [
+          {
+            "id": "W2",
+            "key": "W2"
+          },
+          {
+            "id": "b2",
+            "key": "b2"
+          }
+        ]
+      }
+    },
+    {
+      "id": "mm2",
+      "type": "calcMatMul",
+      "position": {
+        "x": 1122.1003308414915,
+        "y": 227.37596459536587
+      },
+      "data": {}
+    },
+    {
+      "id": "add2",
+      "type": "calcMatAdd",
+      "position": {
+        "x": 1410,
+        "y": 200
+      },
+      "data": {}
+    },
+    {
+      "id": "sm",
+      "type": "calcActivate",
+      "position": {
+        "x": 1680,
+        "y": 200
+      },
+      "data": {
+        "fn": "softmax"
+      }
+    },
+    {
+      "id": "amax",
+      "type": "calcArgmax",
+      "position": {
+        "x": 1940.9933457631384,
+        "y": 220.58663825568377
+      },
+      "data": {}
+    },
+    {
+      "id": "boundaryIn-0c38076b",
+      "type": "boundaryIn",
+      "position": {
+        "x": 46.77126482076042,
+        "y": 207.44075324592276
+      },
+      "data": {
+        "label": "入口"
+      },
+      "sourcePosition": "right",
+      "targetPosition": "left"
+    }
+  ],
+  "edges": [
+    {
+      "id": "lW1-mm1",
+      "source": "lW1",
+      "target": "mm1",
+      "sourceHandle": "W1",
+      "targetHandle": "b"
+    },
+    {
+      "id": "mm1-add1",
+      "source": "mm1",
+      "target": "add1",
+      "targetHandle": "in-0"
+    },
+    {
+      "id": "lb1-add1",
+      "source": "lW1",
+      "target": "add1",
+      "sourceHandle": "b1",
+      "targetHandle": "in-1"
+    },
+    {
+      "id": "add1-relu",
+      "source": "add1",
+      "target": "relu",
+      "targetHandle": "in"
+    },
+    {
+      "id": "relu-mm2",
+      "source": "relu",
+      "target": "mm2",
+      "targetHandle": "a"
+    },
+    {
+      "id": "lW2-mm2",
+      "source": "lW2",
+      "target": "mm2",
+      "sourceHandle": "W2",
+      "targetHandle": "b"
+    },
+    {
+      "id": "mm2-add2",
+      "source": "mm2",
+      "target": "add2",
+      "targetHandle": "in-0"
+    },
+    {
+      "id": "lb2-add2",
+      "source": "lW2",
+      "target": "add2",
+      "sourceHandle": "b2",
+      "targetHandle": "in-1"
+    },
+    {
+      "id": "add2-sm",
+      "source": "add2",
+      "target": "sm",
+      "targetHandle": "in"
+    },
+    {
+      "id": "sm-amax",
+      "source": "sm",
+      "target": "amax",
+      "targetHandle": "in"
+    },
+    {
+      "id": "xy-edge__boundaryIn-0c38076b-mm1a",
+      "source": "boundaryIn-0c38076b",
+      "target": "mm1",
+      "targetHandle": "a"
+    }
+  ]
+}

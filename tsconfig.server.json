@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "isolatedModules": true
   },
-  "include": ["server", "src/calc/calc.ts"]
+  "include": ["server", "engine", "src/calc/calc.ts"]
 }

@@ -1,9 +1,10 @@
 import type { Edge, Node } from '@xyflow/react';
-import { BOUNDARY_IN } from '../graph/boundary';
+import { newId } from '../../engine/document';
+import { BOUNDARY_IN, CLUSTER, clusterPorts } from '../graph/boundary';
 import { GRAPH_REF } from '../graphRef';
 
 // Node kinds for the small calculator. They are ordinary React Flow nodes, so they save and load with the graph.
-// Values are computed by the local backend (server/evaluate.ts); this file holds the shared constants and types.
+// Values are computed by the engine (engine/) behind the local backend; this file holds the shared constants and types.
 export const CALC_NUMBER = 'calcNumber';
 export const CALC_ADD = 'calcAdd';
 export const CALC_FORMAT = 'calcFormat';
@@ -109,6 +110,8 @@ export interface RunResult {
   values: Record<string, CalcValue>;
   timing: Record<string, CalcTiming>;
   errors: Record<string, string>;
+  // Keys of nodes that failed on their own computation (blocked nodes are not included).
+  failed?: string[];
 }
 
 export const MAX_DELAY_MS = 60000;
@@ -150,7 +153,8 @@ export function resetNumbers(nodes: Node[]): Node[] {
 
 // How many incoming edges a node accepts.
 // none: no inputs (a source). single: at most one input. multi: any number of inputs.
-export type InputMode = 'none' | 'single' | 'multi';
+// named: a fixed set of inputs, each on its own handle listed in inputHandles.
+export type InputMode = 'none' | 'single' | 'multi' | 'named';
 
 // One entry per calculator node kind: the single place that says what a kind is called in the palette,
 // what it accepts, and what a new node starts with. The browser draws kinds from this table; the backend
@@ -161,6 +165,8 @@ export interface NodeKind {
   // Name shown in the palette.
   label: string;
   inputs: InputMode;
+  // The handles of a named kind, in order.
+  inputHandles?: string[];
   // Whether the palette offers this kind. Kinds that are not offered still load and compute.
   palette: boolean;
   defaultData: Record<string, unknown>;
@@ -181,8 +187,8 @@ export const NODE_KINDS: NodeKind[] = [
   },
   { type: CALC_MATRIX, label: '矩阵', inputs: 'none', palette: true, defaultData: { label: '矩阵', text: '1 0; 0 1' } },
   { type: CALC_TRANSPOSE, label: '转置', inputs: 'single', palette: true, defaultData: {} },
-  // A×B: the first input is A and the second is B, in handle order.
-  { type: CALC_MATMUL, label: '矩阵乘', inputs: 'multi', palette: true, defaultData: {} },
+  // A×B: a is the left operand and b the right one. Both are fixed inputs, one wire each.
+  { type: CALC_MATMUL, label: '矩阵乘', inputs: 'named', inputHandles: ['a', 'b'], palette: true, defaultData: {} },
   { type: CALC_MATADD, label: '矩阵加', inputs: 'multi', palette: true, defaultData: {} },
   { type: CALC_ACTIVATE, label: '激活', inputs: 'single', palette: true, defaultData: { fn: 'sigmoid' } },
   {
@@ -210,9 +216,14 @@ export function kindOf(type: string | undefined): NodeKind | undefined {
   return KIND_BY_TYPE.get(type ?? '');
 }
 
-// Non-calc nodes (default, cluster, placeholders) keep their existing behaviour: any number of inputs.
+// Non-calc nodes (default, placeholders) keep their existing behaviour: any number of inputs.
 export function inputModeOf(type: string | undefined): InputMode {
   return kindOf(type)?.inputs ?? 'multi';
+}
+
+// Whether the node's inputs are named by handle: each edge lands on the port it names, and a port takes one edge.
+export function hasNamedInputs(type: string | undefined): boolean {
+  return type === GRAPH_REF || type === CLUSTER || inputModeOf(type) === 'named';
 }
 
 // Whether a new edge from source to target is allowed under the target's input rule.
@@ -232,7 +243,18 @@ export function canConnect(
     const port = connection.targetHandle;
     return !!port && !edges.some((e) => e.target === target && e.targetHandle === port);
   }
+  // A cluster input is one of its 入口 nodes, named by the handle, and takes one line.
+  if (targetNode.type === CLUSTER) {
+    const port = connection.targetHandle;
+    const inputs = clusterPorts(targetNode.data).filter((p) => p.direction === 'in');
+    return !!port && inputs.some((p) => p.id === port) && !edges.some((e) => e.target === target && e.targetHandle === port);
+  }
   const mode = inputModeOf(targetNode.type);
+  if (mode === 'named') {
+    const port = connection.targetHandle;
+    const handles = kindOf(targetNode.type)?.inputHandles ?? [];
+    return !!port && handles.includes(port) && !edges.some((e) => e.target === target && e.targetHandle === port);
+  }
   if (mode === 'none') return false;
   if (mode === 'single' && edges.some((e) => e.target === target)) return false;
   return true;
@@ -248,7 +270,7 @@ export function testBindingEdges(nodes: Node[]): Edge[] {
   return nodes.flatMap((n): Edge[] => {
     const port = (n.data as Partial<TestInputData>).port ?? '';
     const entry = byId.get(port);
-    if (n.type !== CALC_TEST_INPUT || n.hidden || !entry || entry.type !== BOUNDARY_IN || entry.hidden) return [];
+    if (n.type !== CALC_TEST_INPUT || !entry || entry.type !== BOUNDARY_IN) return [];
     return [
       {
         id: `test-${n.id}`,
@@ -268,7 +290,7 @@ export function testBindingEdges(nodes: Node[]): Edge[] {
 
 // The 入口 nodes a test input can feed, in document order. A label that several 入口 share gets a number.
 export function testEntries(nodes: Node[]): { id: string; label: string }[] {
-  const entries = nodes.filter((n) => n.type === BOUNDARY_IN && !n.hidden);
+  const entries = nodes.filter((n) => n.type === BOUNDARY_IN);
   const labelOf = (n: Node) => (n.data as { label?: string }).label ?? '入口';
   const total = new Map<string, number>();
   for (const n of entries) total.set(labelOf(n), (total.get(labelOf(n)) ?? 0) + 1);
@@ -292,7 +314,7 @@ export function isOccupiedSingle(nodes: Node[], edges: Edge[], targetId: string)
 // Replace the single input of target with a new edge from source. Other edges are untouched.
 export function replaceInput(edges: Edge[], source: string, target: string, targetHandle?: string): Edge[] {
   const kept = edges.filter((e) => e.target !== target);
-  return [...kept, { id: `${source}-${target}-${Date.now()}`, source, target, targetHandle }];
+  return [...kept, { id: newId('e'), source, target, targetHandle }];
 }
 
 // Input handles for a node. A single-input node has one handle. A multi-input node shows one handle
@@ -302,6 +324,7 @@ export function inputHandleIds(nodeType: string | undefined, nodeId: string, edg
   const mode = inputModeOf(nodeType);
   if (mode === 'none') return [];
   if (mode === 'single') return ['in'];
+  if (mode === 'named') return kindOf(nodeType)?.inputHandles ?? [];
   const ids = new Set<string>();
   for (const e of edges) {
     if (e.target === nodeId) ids.add(e.targetHandle ?? 'in-0');

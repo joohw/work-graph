@@ -1,233 +1,163 @@
 import type { Edge, Node } from '@xyflow/react';
+import { newId } from '../../engine/document';
+import { groupNodes, ungroupNode } from '../../engine/structure';
+import { Fault } from '../../engine/types';
+import { resetNumbers } from '../calc/calc';
+import { CLUSTER, clusterPorts, type ClusterPort } from './boundary';
 import type { GraphDocument } from './store';
-import { BOUNDARY_IN, BOUNDARY_OUT } from './boundary';
 
-export { BOUNDARY_IN, BOUNDARY_OUT };
-
-// One handle on the cluster node per boundary edge. The inner endpoint is where the edge lands inside.
-export interface ClusterPort {
-  id: string;
-  direction: 'in' | 'out';
-  innerNodeId: string;
-  innerHandle: string | null;
+// The graph inside a cluster has the same shape as a document: nodes and edges. Its ports are its boundary nodes.
+interface Level {
+  nodes: Node[];
+  edges: Edge[];
 }
 
-export interface ClusterData {
-  label: string;
-  members: string[];
-  ports: ClusterPort[];
-}
-
-// Original endpoint of a boundary edge, kept on the edge so dissolving the cluster can restore it.
-export interface BoundaryEdgeData {
-  side: 'source' | 'target';
-  originalNodeId: string;
-  originalHandle: string | null;
-}
-
-// Generated entry/exit inside a cluster, listing the ports that land on it.
-export interface BoundaryData {
-  ports: ClusterPort[];
-}
+export type Edit = { ok: true; doc: GraphDocument } | { ok: false; message: string };
 
 const MIN_HEIGHT = 40;
 const PORT_ROW = 20;
-const NODE_WIDTH = 150;
-const BOUNDARY_GAP = 260;
 
-export function isPlaceholder(node: Node): boolean {
-  return node.type === BOUNDARY_IN || node.type === BOUNDARY_OUT;
+function levelOf(doc: Pick<GraphDocument, 'nodes' | 'edges'>): Level {
+  return { nodes: doc.nodes, edges: doc.edges };
 }
 
-// The cluster is drawn as one compact node; its height grows with the number of ports on the busier side.
+// The inside of a cluster, or undefined when the data has none (a cluster from before it held its inside).
+function graphOf(data: Record<string, unknown> | undefined): Level | undefined {
+  const graph = data?.graph as Partial<Level> | undefined;
+  return Array.isArray(graph?.nodes) && Array.isArray(graph?.edges) ? (graph as Level) : undefined;
+}
+
+function insideOf(data: Record<string, unknown> | undefined): Level {
+  return graphOf(data) ?? { nodes: [], edges: [] };
+}
+
+// Drawn as one compact node; its height grows with the number of ports on the busier side.
 export function clusterHeight(ports: ClusterPort[]): number {
   const inputs = ports.filter((p) => p.direction === 'in').length;
   const outputs = ports.filter((p) => p.direction === 'out').length;
   return Math.max(MIN_HEIGHT, Math.max(inputs, outputs) * PORT_ROW + 12);
 }
 
-export function boundaryHeight(count: number): number {
-  return Math.max(MIN_HEIGHT, count * PORT_ROW + 12);
+// Groups the selected nodes into one cluster, which becomes the only selected node.
+export function groupDocument(doc: GraphDocument, ids: string[], label: string): Edit {
+  const clusterId = newId('cluster');
+  const result = groupNodes<Node, Edge>(levelOf(doc), ids, { clusterId, label });
+  if (result instanceof Fault) return { ok: false, message: result.message };
+  const nodes = result.nodes.map((n): Node => {
+    if (n.id !== clusterId) return { ...n, selected: false };
+    const inside = insideOf(n.data);
+    const graph = { nodes: inside.nodes.map((m) => ({ ...m, selected: false })), edges: inside.edges };
+    return { ...n, selected: true, data: { ...n.data, graph } };
+  });
+  return { ok: true, doc: { ...doc, nodes, edges: result.edges } };
 }
 
-// Bind the selected nodes into one cluster.
-// - Every edge crossing the selection boundary becomes one port (one handle per edge).
-// - Placeholder nodes (入口/出口) in the selection are hidden with the rest; they only exist inside the cluster.
-// - Edges inside the selection keep their endpoints and are hidden with their members.
-export function createCluster(doc: GraphDocument, ids: string[], clusterId: string, label: string): GraphDocument {
-  const selected = doc.nodes.filter((n) => ids.includes(n.id) && !n.hidden && n.type !== 'cluster');
-  if (selected.length < 2) return doc;
-  const memberIds = new Set(selected.map((n) => n.id));
+export function ungroupDocument(doc: GraphDocument, clusterId: string): Edit {
+  const result = ungroupNode<Node, Edge>(levelOf(doc), clusterId);
+  if (result instanceof Fault) return { ok: false, message: result.message };
+  return { ok: true, doc: { ...doc, nodes: result.nodes.map((n) => ({ ...n, selected: false })), edges: result.edges } };
+}
 
-  const ports: ClusterPort[] = [];
-  const edges = doc.edges.map((e): Edge => {
-    const srcIn = memberIds.has(e.source);
-    const tgtIn = memberIds.has(e.target);
-    if (srcIn === tgtIn) return e;
+// A scope is the list of clusters the canvas has opened, outermost first. Empty means the top graph.
+// The longest prefix that still names clusters is kept: a cluster removed elsewhere closes the scopes inside it.
+export function validScope(doc: GraphDocument, scope: readonly string[]): string[] {
+  const valid: string[] = [];
+  let level = levelOf(doc);
+  for (const id of scope) {
+    const node = level.nodes.find((n) => n.id === id && n.type === CLUSTER);
+    if (!node) break;
+    valid.push(id);
+    level = insideOf(node.data);
+  }
+  return valid;
+}
 
-    if (!srcIn) {
-      const id = `in:${e.id}`;
-      ports.push({ id, direction: 'in', innerNodeId: e.target, innerHandle: e.targetHandle ?? null });
-      const boundary: BoundaryEdgeData = { side: 'target', originalNodeId: e.target, originalHandle: e.targetHandle ?? null };
-      return { ...e, target: clusterId, targetHandle: id, data: { ...(e.data ?? {}), boundary } };
-    }
+function levelAt(level: Level, scope: readonly string[]): Level {
+  return scope.reduce<Level>((current, id) => insideOf(current.nodes.find((n) => n.id === id)?.data), level);
+}
 
-    const id = `out:${e.id}`;
-    ports.push({ id, direction: 'out', innerNodeId: e.source, innerHandle: e.sourceHandle ?? null });
-    const boundary: BoundaryEdgeData = { side: 'source', originalNodeId: e.source, originalHandle: e.sourceHandle ?? null };
-    return { ...e, source: clusterId, sourceHandle: id, data: { ...(e.data ?? {}), boundary } };
-  });
-
-  // Position the cluster at the centre of its real (non-placeholder) members when there are any.
-  const anchors = selected.filter((n) => !isPlaceholder(n));
-  const basis = anchors.length > 0 ? anchors : selected;
-  const x = basis.reduce((sum, n) => sum + n.position.x, 0) / basis.length;
-  const y = basis.reduce((sum, n) => sum + n.position.y, 0) / basis.length;
-
-  const clusterNode: Node = {
-    id: clusterId,
-    type: 'cluster',
-    position: { x, y },
-    data: { label, members: selected.map((n) => n.id), ports } satisfies ClusterData,
-    selected: true,
-  };
-
-  const nodes: Node[] = doc.nodes.map((n): Node =>
-    memberIds.has(n.id) ? { ...n, hidden: true, selected: false } : { ...n, selected: false },
+function writeLevel(level: Level, scope: readonly string[], edited: Level): Level {
+  if (scope.length === 0) return edited;
+  const [id, ...rest] = scope;
+  const child = insideOf(level.nodes.find((n) => n.id === id)?.data);
+  const nodes = level.nodes.map((n) =>
+    n.id === id ? { ...n, data: { ...n.data, graph: writeLevel(child, rest, edited) } } : n,
   );
-
-  return { ...doc, nodes: [...nodes, clusterNode], edges };
+  return { ...level, nodes };
 }
 
-// Dissolve a cluster: restore every boundary edge to its original endpoint and show the members again.
-// Placeholders come back onto the canvas as ordinary nodes.
-export function dissolveCluster(doc: GraphDocument, clusterId: string): GraphDocument {
-  const cluster = doc.nodes.find((n) => n.id === clusterId);
-  if (!cluster) return doc;
+// The document as the canvas shows it at a scope: the open graph's nodes and edges.
+export function docAt(doc: GraphDocument, scope: readonly string[]): GraphDocument {
+  return { ...doc, ...levelAt(levelOf(doc), scope) };
+}
 
-  const { members = [] } = cluster.data as Partial<ClusterData>;
-  const memberIds = new Set(members);
+// Writes an edited open graph back into the document, inside the cluster that the scope names.
+export function writeAt(doc: GraphDocument, scope: readonly string[], edited: GraphDocument): GraphDocument {
+  return { ...doc, ...writeLevel(levelOf(doc), scope, levelOf(edited)) };
+}
 
-  const edges = doc.edges.map((e): Edge => {
-    const data = e.data as Record<string, unknown> | undefined;
-    const boundary = data?.boundary as BoundaryEdgeData | undefined;
-    if (!data || !boundary) return e;
+// The clusters along a scope, for the path shown on the canvas.
+export function scopeTrail(doc: GraphDocument, scope: readonly string[]): { id: string; label: string }[] {
+  const trail: { id: string; label: string }[] = [];
+  let level = levelOf(doc);
+  for (const id of scope) {
+    const node = level.nodes.find((n) => n.id === id);
+    trail.push({ id, label: String(node?.data?.label ?? 'Cluster') });
+    level = insideOf(node?.data);
+  }
+  return trail;
+}
 
-    const { boundary: _boundary, ...restData } = data;
-    const next: Edge = { ...e, data: restData };
-    if (boundary.side === 'target') {
-      next.target = boundary.originalNodeId;
-      next.targetHandle = boundary.originalHandle ?? undefined;
-    } else {
-      next.source = boundary.originalNodeId;
-      next.sourceHandle = boundary.originalHandle ?? undefined;
-    }
-    return next;
+// Results are keyed by path: "c1/f" is node f inside cluster c1, and "c1/f:out" is a port of it. A key belongs to
+// the open scope when it names a node directly inside it; the returned key is the part after the scope's prefix.
+// Keys of nodes deeper down belong to deeper scopes.
+function localKey(key: string, scope: readonly string[]): string | undefined {
+  const prefix = scope.map((id) => `${id}/`).join('');
+  if (!key.startsWith(prefix)) return undefined;
+  const rest = key.slice(prefix.length);
+  return rest.includes('/') ? undefined : rest;
+}
+
+export function localKeys(keys: Iterable<string>, scope: readonly string[]): string[] {
+  return [...keys].flatMap((key) => {
+    const local = localKey(key, scope);
+    return local === undefined ? [] : [local];
   });
-
-  const nodes = doc.nodes
-    .filter((n) => n.id !== clusterId)
-    .map((n): Node => {
-      if (!memberIds.has(n.id)) return n;
-      const { hidden: _hidden, ...visible } = n;
-      return visible;
-    });
-
-  return { ...doc, nodes, edges };
 }
 
-// Inside view of a cluster.
-// Members are shown as they are, including any placeholders. Where a boundary edge lands on a real member,
-// a generated 入口 (left) or 出口 (right) node is added, with one handle per such edge.
-export function boundaryView(doc: GraphDocument, clusterId: string): { nodes: Node[]; edges: Edge[] } {
-  const cluster = doc.nodes.find((n) => n.id === clusterId);
-  if (!cluster) return { nodes: [], edges: [] };
-
-  const { members = [], ports = [] } = cluster.data as Partial<ClusterData>;
-  const memberSet = new Set(members);
-
-  const inner: Node[] = doc.nodes
-    .filter((n) => memberSet.has(n.id))
-    .map(({ hidden: _hidden, selected: _selected, ...rest }) => ({ ...rest, type: rest.type ?? 'default' }) as Node);
-  if (inner.length === 0) return { nodes: [], edges: [] };
-
-  const innerEdges: Edge[] = doc.edges
-    .filter((e) => memberSet.has(e.source) && memberSet.has(e.target))
-    .map((e) => ({ ...e, hidden: undefined }));
-
-  // A placeholder is itself the entry or exit, so ports landing on it need no generated node.
-  const isPlaceholderId = (id: string) => {
-    const node = inner.find((n) => n.id === id);
-    return node ? isPlaceholder(node) : false;
-  };
-  const inPorts = ports.filter((p) => p.direction === 'in' && !isPlaceholderId(p.innerNodeId));
-  const outPorts = ports.filter((p) => p.direction === 'out' && !isPlaceholderId(p.innerNodeId));
-
-  const minX = Math.min(...inner.map((n) => n.position.x));
-  const maxX = Math.max(...inner.map((n) => n.position.x)) + NODE_WIDTH;
-  const minY = Math.min(...inner.map((n) => n.position.y));
-  const maxY = Math.max(...inner.map((n) => n.position.y)) + MIN_HEIGHT;
-  const centerY = (minY + maxY) / 2;
-
-  const nodes: Node[] = [...inner];
-  const edges: Edge[] = [...innerEdges];
-  const entryId = `${clusterId}:entry`;
-  const exitId = `${clusterId}:exit`;
-
-  if (inPorts.length > 0) {
-    nodes.unshift({
-      id: entryId,
-      type: BOUNDARY_IN,
-      position: { x: minX - BOUNDARY_GAP, y: centerY - boundaryHeight(inPorts.length) / 2 },
-      data: { ports: inPorts } satisfies BoundaryData,
-      selectable: false,
-      draggable: false,
-    });
-    for (const p of inPorts) {
-      edges.push({
-        id: `entry-${p.id}`,
-        source: entryId,
-        sourceHandle: p.id,
-        target: p.innerNodeId,
-        targetHandle: p.innerHandle ?? undefined,
-        animated: true,
-      });
-    }
+export function localRecord<T>(record: Record<string, T>, scope: readonly string[]): Record<string, T> {
+  const out: Record<string, T> = {};
+  for (const [key, value] of Object.entries(record)) {
+    const local = localKey(key, scope);
+    if (local !== undefined) out[local] = value;
   }
-
-  if (outPorts.length > 0) {
-    nodes.push({
-      id: exitId,
-      type: BOUNDARY_OUT,
-      position: { x: maxX + BOUNDARY_GAP - NODE_WIDTH, y: centerY - boundaryHeight(outPorts.length) / 2 },
-      data: { ports: outPorts } satisfies BoundaryData,
-      selectable: false,
-      draggable: false,
-    });
-    for (const p of outPorts) {
-      edges.push({
-        id: `exit-${p.id}`,
-        source: p.innerNodeId,
-        sourceHandle: p.innerHandle ?? undefined,
-        target: exitId,
-        targetHandle: p.id,
-        animated: true,
-      });
-    }
-  }
-
-  return { nodes, edges };
+  return out;
 }
 
-// Delete a cluster as a whole: its members and every edge touching the cluster or a member are removed.
-export function deleteCluster(doc: GraphDocument, clusterId: string): GraphDocument {
-  const cluster = doc.nodes.find((n) => n.id === clusterId);
-  if (!cluster) return doc;
-  const { members = [] } = cluster.data as Partial<ClusterData>;
-  const gone = new Set<string>([clusterId, ...members]);
-  return {
-    ...doc,
-    nodes: doc.nodes.filter((n) => !gone.has(n.id)),
-    edges: doc.edges.filter((e) => !gone.has(e.source) && !gone.has(e.target)),
-  };
+// Every node of the document, clusters' inner nodes included, with the path key that results use.
+export function nodePaths(doc: GraphDocument): { key: string; node: Node }[] {
+  return pathsIn(doc.nodes, '');
+}
+
+function pathsIn(nodes: Node[], prefix: string): { key: string; node: Node }[] {
+  return nodes.flatMap((node) => {
+    const key = `${prefix}${node.id}`;
+    const inside = node.type === CLUSTER ? graphOf(node.data) : undefined;
+    return [{ key, node }, ...(inside ? pathsIn(inside.nodes, `${key}/`) : [])];
+  });
+}
+
+// Resets every number node, including those inside clusters.
+export function resetDocument(doc: GraphDocument): GraphDocument {
+  return { ...doc, nodes: resetLevelNumbers(doc.nodes) };
+}
+
+function resetLevelNumbers(nodes: Node[]): Node[] {
+  return resetNumbers(
+    nodes.map((n): Node => {
+      const inside = graphOf(n.data);
+      if (n.type !== CLUSTER || !inside) return n;
+      return { ...n, data: { ...n.data, graph: { ...inside, nodes: resetLevelNumbers(inside.nodes) } } };
+    }),
+  );
 }

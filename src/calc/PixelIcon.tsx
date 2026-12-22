@@ -1,4 +1,4 @@
-import { BOUNDARY_IN, BOUNDARY_OUT } from '../graph/cluster';
+import { BOUNDARY_IN, BOUNDARY_OUT } from '../graph/boundary';
 import { GRAPH_REF } from '../graphRef';
 import {
   CALC_ACTIVATE,

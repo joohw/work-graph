@@ -10,7 +10,8 @@
     "server": "tsx server/index.ts",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "check": "tsc --noEmit && tsc --noEmit -p tsconfig.server.json"
+    "check": "tsc --noEmit && tsc --noEmit -p tsconfig.server.json",
+    "test": "node --import tsx --test engine/test/*.test.ts src/graph/*.test.ts"
   },
   "dependencies": {
     "@fontsource-variable/outfit": "^5.3.1",

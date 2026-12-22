@@ -1,0 +1,69 @@
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { Fault, type Value } from './types';
+import { isMatrix, trimFloat } from './values';
+
+// User code runs in its own process, so a loop that never ends can be stopped and a crash fails only its node.
+const CHILD = fileURLToPath(new URL('./exec-child.mjs', import.meta.url));
+
+interface Reply {
+  ok: boolean;
+  hasValue?: boolean;
+  value?: unknown;
+  message?: string;
+  line?: number;
+}
+
+export function runExec(code: string, inputs: Value[], timeoutMs: number): Promise<Value> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [CHILD], { stdio: ['pipe', 'pipe', 'ignore'] });
+    let stdout = '';
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill();
+    }, timeoutMs);
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk: string) => {
+      stdout += chunk;
+    });
+    // The child may exit before it reads its input; the close handler reports that.
+    child.stdin.on('error', () => {});
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      reject(new Fault('exec.error', err.message));
+    });
+    child.on('close', () => {
+      clearTimeout(timer);
+      if (timedOut) {
+        reject(new Fault('exec.timeout', `执行超过 ${timeoutMs} 毫秒，已停止`));
+        return;
+      }
+      try {
+        resolve(valueOf(stdout));
+      } catch (err) {
+        reject(err);
+      }
+    });
+    child.stdin.end(JSON.stringify({ code, inputs }));
+  });
+}
+
+function valueOf(stdout: string): Value {
+  let reply: Reply;
+  try {
+    reply = JSON.parse(stdout) as Reply;
+  } catch {
+    throw new Fault('exec.error', '执行进程异常退出');
+  }
+  if (!reply.ok) throw new Fault('exec.error', reply.message ?? '执行失败', reply.line);
+  if (!reply.hasValue) throw new Fault('exec.no_return', '执行代码没有 return 结果');
+  return valueFrom(reply.value);
+}
+
+function valueFrom(v: unknown): Value {
+  if (typeof v === 'number' && Number.isFinite(v)) return trimFloat(v);
+  if (typeof v === 'string') return v;
+  if (isMatrix(v)) return v;
+  throw new Fault('exec.bad_value', '返回值必须是数字、文字或矩阵');
+}

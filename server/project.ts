@@ -136,15 +136,15 @@ export function readGraph(relative: string): unknown {
   return JSON.parse(text) as unknown;
 }
 
-// The interface of a graph: its visible 入口/出口 placeholder nodes become input/output ports.
+// The interface of a graph: its 入口/出口 placeholder nodes become input/output ports.
 function graphInterfaceOf(document: unknown, graphPath: string): GraphInterface {
   const ports = (type: string, fallback: string): GraphPort[] => {
     const nodes = (document as { nodes?: unknown })?.nodes;
     if (!Array.isArray(nodes)) return [];
     return nodes.flatMap((raw) => {
       if (typeof raw !== 'object' || raw === null) return [];
-      const node = raw as { id?: unknown; type?: unknown; hidden?: unknown; data?: { label?: unknown } };
-      if (node.type !== type || node.hidden === true || typeof node.id !== 'string') return [];
+      const node = raw as { id?: unknown; type?: unknown; data?: { label?: unknown } };
+      if (node.type !== type || typeof node.id !== 'string') return [];
       const label = typeof node.data?.label === 'string' ? node.data.label : fallback;
       return [{ id: node.id, label }];
     });

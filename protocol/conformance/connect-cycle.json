@@ -1,0 +1,23 @@
+{
+  "name": "connect-cycle",
+  "description": "An edge that would close a loop is refused when it is created.",
+  "document": {
+    "format": "work-graph",
+    "version": 1,
+    "nodes": [
+      { "id": "x", "type": "calcTranspose", "position": { "x": 0, "y": 0 }, "data": {} },
+      { "id": "y", "type": "calcTranspose", "position": { "x": 200, "y": 0 }, "data": {} }
+    ],
+    "edges": [
+      { "id": "e1", "source": "x", "target": "y", "targetHandle": "in" }
+    ]
+  },
+  "command": {
+    "name": "edge.connect",
+    "payload": { "source": "y", "target": "x", "targetHandle": "in" }
+  },
+  "expect": {
+    "ok": false,
+    "error": { "code": "edge.cycle" }
+  }
+}

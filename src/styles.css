@@ -36,16 +36,30 @@ button:disabled {
   height: 100%;
 }
 
-/* Top bar: sits on the background, separated by a single border. */
-/* Top bar: compact, so the canvas gets the space. */
+/* Header: two stacked bars, title above shortcuts, then the canvas. */
 .app-header {
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+}
+
+.title-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-height: 38px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.shortcut-bar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px 8px;
   padding: 6px 10px;
-  background: var(--card);
-  border-bottom: 1px solid var(--border);
 }
 
 /* The title is a button that opens the file menu. */
@@ -68,8 +82,8 @@ button:disabled {
 
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
-  margin-left: auto;
 }
 
 /* Buttons follow clovapi's .button: card fill, 1px border, 7px radius, hover to secondary. */
@@ -99,6 +113,7 @@ button:disabled {
 }
 
 .canvas {
+  position: relative;
   flex: 1;
   min-height: 0;
   /* Canvas sits one step below the cards in light mode; in dark mode the page background is already the deepest step. */
@@ -253,7 +268,7 @@ button:disabled {
   font-weight: 600;
   letter-spacing: -0.1px;
 }
-/* Boundary (入口/出口): dashed outline, muted fill, distinct from members. */
+/* Boundary (入口/出口): dashed outline, muted fill, distinct from ordinary nodes. */
 .boundary-node {
   position: relative;
   display: flex;
@@ -284,7 +299,7 @@ button:disabled {
   text-align: center;
 }
 
-/* Dialog for opening a cluster: same card language as the rest. */
+/* Dialogs: same card language as the rest. */
 .dialog-backdrop {
   position: fixed;
   inset: 0;
@@ -363,21 +378,76 @@ button:disabled {
   font-size: var(--type-caption);
 }
 
-/* Header: edit tools on the left group, playback on the right edge. */
+/* Header shortcut row: edit tools on the left, playback on the right edge. */
 .toolbar.edit {
-  margin-left: 0;
-  flex-wrap: wrap;
-  flex-basis: 100%;
+  flex: 1;
+  min-width: 0;
 }
 
 .toolbar.playback {
   margin-left: auto;
+  flex-wrap: nowrap;
 }
 
 .toolbar button[aria-pressed='true'] {
   background: var(--primary);
   border-color: var(--primary);
   color: var(--primary-foreground);
+}
+
+/* Bottom file panel: a tab strip; the active graph reads as the selected tab. */
+.file-panel {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  min-height: 36px;
+  padding: 0 10px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  background: var(--card);
+  border-top: 1px solid var(--border);
+}
+
+.file-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-family: var(--font-code);
+  font-size: 12px;
+  white-space: nowrap;
+  transition: color 0.15s;
+}
+
+.file-tab:hover:not(:disabled) {
+  color: var(--foreground);
+}
+
+.file-tab[aria-pressed='true'] {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.file-tab[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  right: 10px;
+  bottom: 0;
+  left: 10px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--primary);
+}
+
+.file-tab:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -3px;
 }
 
 /* Calculator nodes: same card language as the default node. */
@@ -882,19 +952,49 @@ button:disabled {
   line-height: 1.5;
 }
 
-/* Active graph chip next to the project chip. */
-.graph-badge {
-  max-width: 260px;
-  padding: 2px 10px;
+/* Path of the open clusters, over the top-left corner of the canvas. */
+.scope-trail {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100% - 24px);
+  padding: 3px 6px;
   border: var(--border-width) solid var(--border);
   border-radius: 999px;
   background: var(--card);
   color: var(--muted-foreground);
-  font-family: var(--font-code);
-  font-size: 12px;
+  font-size: var(--type-caption);
+}
+
+.scope-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.scope-trail button {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.scope-trail button:hover:not(:disabled) {
+  color: var(--foreground);
+}
+
+.scope-trail button:disabled {
+  color: var(--foreground);
+  cursor: default;
 }
 
 /* 子图: a node that references another graph file in the project. */
@@ -947,4 +1047,24 @@ button:disabled {
 
 .graph-ref-node.running {
   box-shadow: 0 0 0 3px rgb(from var(--ring) r g b / 0.18), var(--shadow-panel);
+}
+
+/* A node that has a result in the current run gets a green border. */
+.react-flow__node.ran .calc-node,
+.react-flow__node.ran .cluster-node,
+.react-flow__node.ran .boundary-node,
+.react-flow__node.ran .graph-ref-node,
+.react-flow__node.ran .note-node,
+.react-flow__node.ran.react-flow__node-default {
+  border-color: var(--success);
+}
+
+/* A node whose own computation failed gets a red border. */
+.react-flow__node.failed .calc-node,
+.react-flow__node.failed .cluster-node,
+.react-flow__node.failed .boundary-node,
+.react-flow__node.failed .graph-ref-node,
+.react-flow__node.failed .note-node,
+.react-flow__node.failed.react-flow__node-default {
+  border-color: var(--destructive);
 }

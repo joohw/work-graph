@@ -1,0 +1,22 @@
+{
+  "name": "run-matmul",
+  "description": "Matrix product uses the named ports a and b; a is the left operand.",
+  "document": {
+    "format": "work-graph",
+    "version": 1,
+    "nodes": [
+      { "id": "a", "type": "calcMatrix", "position": { "x": 0, "y": 0 }, "data": { "text": "1 0; 0 1" } },
+      { "id": "b", "type": "calcMatrix", "position": { "x": 0, "y": 100 }, "data": { "text": "1 2; 3 4" } },
+      { "id": "p", "type": "calcMatMul", "position": { "x": 200, "y": 50 }, "data": {} }
+    ],
+    "edges": [
+      { "id": "e1", "source": "a", "target": "p", "targetHandle": "a" },
+      { "id": "e2", "source": "b", "target": "p", "targetHandle": "b" }
+    ]
+  },
+  "run": { "mode": "play" },
+  "expect": {
+    "values": { "p": [[1, 2], [3, 4]] },
+    "states": { "p": { "state": "done" } }
+  }
+}
