@@ -1,10 +1,10 @@
-import { RUN_STORE_FAILED, type RunManager, type RunRecord } from '../engine';
+import { RUN_STORE_FAILED, summaryOfRun, type RunManager, type RunSummary } from '../engine';
 import { toRunResult } from './evaluate';
 
 // What the canvas needs to follow a run: the results settled so far, the nodes executing now, and the reason there is no
 // usable result when there is none. A node that failed is reported by its result, not as the run's error.
 export interface RunProgressView {
-  run: RunRecord;
+  run: RunSummary;
   running: string[];
   result: ReturnType<typeof toRunResult>;
   error?: string;
@@ -26,5 +26,5 @@ export async function runProgress(runs: RunManager, id: string): Promise<RunProg
   else if (run.status === 'failed' && (!settled || run.error?.code === RUN_STORE_FAILED)) {
     error = run.error?.message ?? '运行失败';
   }
-  return { run, running, result, ...(error ? { error } : {}) };
+  return { run: summaryOfRun(run), running, result, ...(error ? { error } : {}) };
 }
