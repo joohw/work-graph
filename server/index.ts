@@ -24,6 +24,7 @@ import {
   pickFolder,
   projectDir,
   projectState,
+  readAllGraphs,
   readGraph,
   readLayout,
   saveGraph,
@@ -188,9 +189,18 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && route === '/api/runs') {
-      const body = (await readJson(req)) as { mode?: unknown; graph?: unknown; paused?: unknown } | null;
+      const body = (await readJson(req)) as {
+        mode?: unknown;
+        graph?: unknown;
+        paused?: unknown;
+        baseRunId?: unknown;
+      } | null;
       if (body?.mode !== undefined && body.mode !== 'play' && body.mode !== 'test') {
         send(res, 400, { error: 'mode 只能是 play 或 test' });
+        return;
+      }
+      if (body?.baseRunId !== undefined && typeof body.baseRunId !== 'string') {
+        send(res, 400, { error: 'baseRunId 必须是字符串' });
         return;
       }
       const graph = graphOfBody(body?.graph);
@@ -198,8 +208,12 @@ const server = createServer(async (req, res) => {
         send(res, 400, { error: '缺少有效的 graph' });
         return;
       }
+      const baseRunId = typeof body?.baseRunId === 'string' && body.baseRunId ? body.baseRunId : undefined;
       send(res, 200, {
-        run: await runs.start(body?.mode === 'test' ? 'test' : 'play', graph, { paused: body?.paused === true }),
+        run: await runs.start(body?.mode === 'test' ? 'test' : 'play', graph, {
+          paused: body?.paused === true,
+          ...(baseRunId ? { baseRunId } : {}),
+        }),
       });
       return;
     }
@@ -333,6 +347,11 @@ const server = createServer(async (req, res) => {
 
     if (req.method === 'GET' && route === '/api/project/interfaces') {
       send(res, 200, { graphs: listInterfaces() });
+      return;
+    }
+
+    if (req.method === 'GET' && route === '/api/project/graphs') {
+      send(res, 200, { graphs: readAllGraphs() });
       return;
     }
 

@@ -3,7 +3,17 @@ export * from './run';
 export * from './state';
 export * from './flow';
 export * from './worker';
-export { runGraph, type RunOptions } from './graph';
+export {
+  collectModules,
+  dirtyBetween,
+  hostWithModules,
+  sameNodeConfig,
+  seedReport,
+  type DirtyPlan,
+  type GraphTree,
+  type ModuleSnapshot,
+} from './dirty';
+export { runGraph, type BaseReuse, type RunOptions } from './graph';
 export { applyCommand, type Applied, type Command, type CommandContext, type Point } from './commands';
 export { FORMAT_NAME, FORMAT_VERSION, newId, readGraph } from './document';
 export { checkConnection, shapeOf, type Candidate, type Shape } from './ports';

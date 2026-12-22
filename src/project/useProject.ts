@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { GraphRecord } from '../../engine/types';
 import {
   FORMAT_NAME,
   FORMAT_VERSION,
@@ -39,6 +40,7 @@ export interface Project {
   graphs: string[];
   active: string | null;
   interfaces: GraphInterface[];
+  modules: Record<string, GraphRecord>;
   error: string | null;
   open: (path: string, options?: { keepActive?: boolean }) => Promise<void>;
   close: () => Promise<void>;
@@ -75,6 +77,7 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
   const [graphs, setGraphs] = useState<string[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [interfaces, setInterfaces] = useState<GraphInterface[]>([]);
+  const [modules, setModules] = useState<Record<string, GraphRecord>>({});
   const [error, setError] = useState<string | null>(null);
   const docRef = useRef(doc);
   docRef.current = doc;
@@ -98,13 +101,14 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
     }
   };
 
-  // Inputs and outputs of every graph, for 子图 nodes. Refreshed when files change or are saved.
+  // Inputs/outputs and full module ASTs of every graph in the project. Refreshed when files change or are saved.
   const refreshInterfaces = useCallback(async () => {
     try {
-      const result = await api.getInterfaces();
-      setInterfaces(result.graphs);
+      const [ifaces, all] = await Promise.all([api.getInterfaces(), api.getProjectGraphs()]);
+      setInterfaces(ifaces.graphs);
+      setModules(all.graphs);
     } catch {
-      // Keep the last known interfaces when the project is not readable right now.
+      // Keep the last known interfaces and modules when the project is not readable right now.
     }
   }, []);
 
@@ -118,6 +122,10 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
     cancelSave();
     await api.saveGraph(pathRef.current ?? '', target, snapshot.document, snapshot.layout);
     if (savedPath.current === target) savedText.current = text;
+    setModules((prev) => ({
+      ...prev,
+      [target]: { nodes: snapshot.document.nodes, edges: snapshot.document.edges },
+    }));
   }, []);
 
   // Loads one graph file. Without force, it never clobbers unsaved local edits.
@@ -192,6 +200,8 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
     setUsecase(null);
     setGraphs([]);
     setActive(null);
+    setInterfaces([]);
+    setModules({});
     savedPath.current = null;
     savedText.current = null;
     localStorage.removeItem(LAST_PROJECT_KEY);
@@ -205,6 +215,7 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
         await saveNow();
         await loadGraph(graphPath, true);
         setActive(graphPath);
+        void refreshInterfaces();
         setError(null);
       } catch (err) {
         setError(message(err));
@@ -225,6 +236,7 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
         setGraphs(state.graphs);
         await loadGraph(graphPath, true);
         setActive(graphPath);
+        await refreshInterfaces();
         setError(null);
       } catch (err) {
         setError(message(err));
@@ -239,6 +251,7 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
         await api.deleteGraph(graphPath);
         const state = await api.getProject();
         setGraphs(state.graphs);
+        await refreshInterfaces();
         if (activeRef.current === graphPath) {
           const next = state.graphs[0] ?? null;
           setActive(next);
@@ -327,6 +340,7 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
     graphs,
     active,
     interfaces,
+    modules,
     error,
     open,
     close,

@@ -2,27 +2,29 @@ import { useContext } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { CalcContext } from './calc/context';
 import { displayValue, PREVIEW, type PreviewData, type PreviewFormat } from './calc/calc';
-import { NodeError } from './calc/CalcNodes';
+import { NodeError, RunningBadge } from './calc/CalcNodes';
 import { PixelIcon } from './calc/PixelIcon';
 import { isPreviewFormat, previewDocumentHtml } from './preview';
 
 // 预览: renders a text input as Markdown, plain text, or HTML. It is a sink node (no output handle) and uses a
 // sandboxed iframe for Markdown/HTML so scripts and page styles stay isolated.
 export function PreviewNode({ id, data }: NodeProps) {
-  const { values, updateNode } = useContext(CalcContext);
+  const { values, running, updateNode } = useContext(CalcContext);
   const d = data as Partial<PreviewData>;
   const format: PreviewFormat = isPreviewFormat(d.format) ? d.format : 'markdown';
   const raw = values[id];
   const text = raw === undefined ? undefined : typeof raw === 'string' ? raw : displayValue(raw);
+  const isRunning = running.has(id);
 
   return (
-    <div className="calc-node preview-node">
+    <div className={`calc-node preview-node${isRunning ? ' running' : ''}`} aria-busy={isRunning}>
       <Handle id="in" className="calc-slot" type="target" position={Position.Left} />
       <div className="preview-head">
         <span className="calc-title">
           <PixelIcon kind={PREVIEW} />
           {d.label ?? '预览'}
         </span>
+        <RunningBadge running={isRunning} />
         <select
           className="nodrag calc-input preview-format"
           aria-label="预览格式"

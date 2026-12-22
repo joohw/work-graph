@@ -2,9 +2,10 @@ import { useContext, useEffect } from 'react';
 import { Handle, Position, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
 import { PixelIcon } from './calc/PixelIcon';
 import { CalcContext } from './calc/context';
-import { NodeError } from './calc/CalcNodes';
+import { NodeError, RunningBadge } from './calc/CalcNodes';
 import { ProjectContext } from './project/context';
 import { GRAPH_REF } from './graphRef';
+import { graphName } from './graph/name';
 
 // 子图: a reference to another graph file in the same project. Its handles mirror the referenced
 // graph's interface: one target per 入口 on the left, one source per 出口 on the right.
@@ -13,6 +14,7 @@ export function GraphRefNode({ id, data }: NodeProps) {
   const { running, updateNode } = useContext(CalcContext);
   const { graphs, active, interfaces, openGraph } = useContext(ProjectContext);
   const target = (data as { path?: string }).path ?? '';
+  const name = graphName(target);
   const options = target === '' || graphs.includes(target) ? graphs : [target, ...graphs];
   const iface = interfaces.find((entry) => entry.path === target);
   const inputs = iface?.inputs ?? [];
@@ -36,8 +38,9 @@ export function GraphRefNode({ id, data }: NodeProps) {
     >
       <span className="graph-ref-title">
         <PixelIcon kind={GRAPH_REF} />
-        子图
+        {name || '子图'}
         {target === active && <span className="graph-ref-current">当前</span>}
+        <RunningBadge running={isRunning} />
       </span>
       <select
         className="nodrag graph-ref-select"

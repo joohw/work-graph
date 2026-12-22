@@ -42,12 +42,22 @@ async function jsonRequest<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 // Start a persistent run (returns immediately with a run id) so it can be paused, stepped and resumed. A paused start
-// holds before its first node.
-export async function startRun(doc: GraphDocument, mode: 'play' | 'test' = 'play', paused = false): Promise<PersistentRun> {
+// holds before its first un-reused node. When `baseRunId` is given, clean settled nodes from that run are reused.
+export async function startRun(
+  doc: GraphDocument,
+  mode: 'play' | 'test' = 'play',
+  paused = false,
+  baseRunId?: string,
+): Promise<PersistentRun> {
   const body = await jsonRequest<{ run: PersistentRun }>('/api/runs', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ mode, graph: serializeDocument(doc), paused }),
+    body: JSON.stringify({
+      mode,
+      graph: serializeDocument(doc),
+      paused,
+      ...(baseRunId ? { baseRunId } : {}),
+    }),
   });
   return body.run;
 }

@@ -1,6 +1,6 @@
 import { isGraphRecord } from './blocks';
 import { idsOf, newId, readGraph, FORMAT_NAME, FORMAT_VERSION } from './document';
-import { checkConnection, inputOf, shapeOf, type NodePorts } from './ports';
+import { checkConnection, inputOf, NOTE_HANDLE, shapeOf, type NodePorts } from './ports';
 import { kindOf, type KindSpec } from './registry';
 import { groupNodes, ungroupNode } from './structure';
 import { Fault, type EdgeRecord, type GraphRecord, type Host, type NodeRecord } from './types';
@@ -260,8 +260,10 @@ function connect(
 ): Step | Fault {
   const modules = ctx.modules ?? [];
   let edges = level.edges;
+  const source = level.nodes.find((n) => n.id === p.source);
   const target = level.nodes.find((n) => n.id === p.target);
-  if (p.replace && target) {
+  const isNote = kindOf(ctx.host.kinds, source?.type)?.role === 'note';
+  if (!isNote && p.replace && target) {
     const ports = shapeOf(target, ctx.host, modules).ports;
     const wanted = inputOf(ports, p.targetHandle);
     if (!(wanted instanceof Fault) && wanted.kind === 'fixed') {
@@ -279,9 +281,9 @@ function connect(
   const edge: EdgeRecord = {
     id: fresh('e'),
     source: p.source,
-    sourceHandle: p.sourceHandle ?? null,
+    sourceHandle: isNote ? (p.sourceHandle ?? NOTE_HANDLE) : (p.sourceHandle ?? null),
     target: p.target,
-    targetHandle: p.targetHandle ?? null,
+    targetHandle: isNote ? (p.targetHandle ?? NOTE_HANDLE) : (p.targetHandle ?? null),
   };
   return { level: { ...level, edges: [...edges, edge] }, result: { id: edge.id } };
 }

@@ -6,7 +6,7 @@
       "id": "note",
       "type": "note",
       "data": {
-        "text": "模型基准模块：构造 OpenAI 兼容 chat/completions 请求，调用模型服务，提取回复并按期望答案判分。默认调用 http://127.0.0.1:8788 的本地服务：离线演示用 npm run llm-benchmark-server，使用真实 OpenCode key 用 npm run opencode-gateway（密钥保存在本地 .env.local，由网关注入）。"
+        "text": "模型基准模块：构造 OpenAI 兼容 chat/completions 请求，调用模型服务，提取回复并按期望答案判分。入口是题目、模型 ID、期望答案三个文本端口，出口是模型回答和得分。默认调用 http://127.0.0.1:8788 的本地服务：离线演示用 npm run llm-benchmark-server，使用真实 OpenCode key 用 npm run opencode-gateway（密钥保存在本地 .env.local，由网关注入）。"
       }
     },
     {
@@ -52,7 +52,7 @@
           "content-type": "application/json"
         },
         "body": "",
-        "timeoutMs": 10000
+        "timeoutMs": 9501
       }
     },
     {
@@ -136,6 +136,13 @@
       "source": "score",
       "target": "scoreOut",
       "targetHandle": "in"
+    },
+    {
+      "id": "xy-edge__notenote-bodynote",
+      "source": "note",
+      "target": "body",
+      "sourceHandle": "note",
+      "targetHandle": "note"
     }
   ]
 }

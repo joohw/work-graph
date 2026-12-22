@@ -737,7 +737,7 @@ Workers never send directly to the canvas.
 Current interactions to preserve:
 
 - drag to move nodes, drag between handles to connect; a dragged node pushes the nodes it lands on out of the way, so nodes do not overlap;
-- right-click 排布 lays out the selection (or the whole open graph) as layers, left to right by data flow, or as a grid;
+- right-click 按层排布 lays out the selection (or the whole open graph) as layers, left to right by data flow, placing standalone and orphan nodes in their own leftmost column and ignoring dashed note/test links;
 - select and delete;
 - mouse wheel/pinch zoom, drag empty canvas to pan;
 - controls, fit view, minimap;

@@ -1,5 +1,6 @@
 import type { Edge, Node } from '@xyflow/react';
-import { gridLayout, type Point } from '../../engine/layout';
+import { layeredLayout, type Point } from '../../engine/layout';
+import { isNoteWire } from '../calc/calc';
 import type { GraphDocument } from './store';
 
 // Where each node sits on the canvas. It is a view of the graph, kept in its own file next to the graph file, so that
@@ -68,12 +69,12 @@ export function readLayout(raw: unknown): Map<string, Point> {
 }
 
 // Gives every node its position. A node the layout does not name keeps a position its file still carries (an older
-// file), or else goes into a grid to the right of the placed nodes of its level.
+// file), or else is laid out in layers to the right of the placed nodes of its level.
 export function applyLayout(doc: GraphDocument, layout: Map<string, Point>): GraphDocument {
-  return { ...doc, nodes: placeLevel(doc.nodes, layout) };
+  return { ...doc, nodes: placeLevel(doc.nodes, doc.edges, layout) };
 }
 
-function placeLevel(nodes: Node[], layout: Map<string, Point>): Node[] {
+function placeLevel(nodes: Node[], edges: Edge[], layout: Map<string, Point>): Node[] {
   const known = new Map<string, Point>();
   const unplaced: Node[] = [];
   for (const node of nodes) {
@@ -86,7 +87,11 @@ function placeLevel(nodes: Node[], layout: Map<string, Point>): Node[] {
   const right = xs.length > 0 ? Math.max(...xs) + UNPLACED_CELL.width : 0;
   const top = ys.length > 0 ? Math.min(...ys) : 0;
   const positions = new Map(known);
-  const cells = gridLayout(unplaced.map((node) => ({ id: node.id, x: 0, y: 0, ...UNPLACED_CELL })));
+  const links = edges.filter((e) => !isNoteWire(nodes, e)).map((e) => ({ source: e.source, target: e.target }));
+  const cells = layeredLayout(
+    unplaced.map((node) => ({ id: node.id, x: 0, y: 0, ...UNPLACED_CELL })),
+    links,
+  );
   for (const [id, cell] of cells) positions.set(id, { x: right + cell.x, y: top + cell.y });
 
   return nodes.map((node) => {
@@ -94,6 +99,6 @@ function placeLevel(nodes: Node[], layout: Map<string, Point>): Node[] {
     const placed = { ...node, position: { x: at.x, y: at.y } };
     const inner = innerLevel(node);
     if (!inner) return placed;
-    return { ...placed, data: { ...node.data, graph: { ...inner, nodes: placeLevel(inner.nodes, layout) } } };
+    return { ...placed, data: { ...node.data, graph: { ...inner, nodes: placeLevel(inner.nodes, inner.edges, layout) } } };
   });
 }

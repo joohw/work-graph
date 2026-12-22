@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
+import { isGraphRecord } from '../engine/blocks';
+import type { GraphRecord } from '../engine';
 import { usecaseOf } from './examples';
 
 // A project folder holds many graph documents. Any *.wg.json file is a graph; the
@@ -179,6 +181,20 @@ export function listInterfaces(): GraphInterface[] {
   for (const graph of listGraphFiles()) {
     try {
       out.push(graphInterfaceOf(readGraph(graph), graph));
+    } catch {
+      // Skip files that are not readable graphs right now.
+    }
+  }
+  return out;
+}
+
+// Every readable graph file in the open project, so the view can hold the full module AST for dirty analysis.
+export function readAllGraphs(): Record<string, GraphRecord> {
+  const out: Record<string, GraphRecord> = {};
+  for (const graph of listGraphFiles()) {
+    try {
+      const raw = readGraph(graph);
+      if (isGraphRecord(raw)) out[graph] = { nodes: raw.nodes, edges: raw.edges };
     } catch {
       // Skip files that are not readable graphs right now.
     }

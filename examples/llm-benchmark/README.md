@@ -15,11 +15,13 @@ A comprehensive LLM evaluation workflow: one benchmark prompt → three model ca
 评测题目 + 期望答案 + 模型 ID (deepseek-v4.1-flash / glm-5.3 / kimi-k3)
                  │
                  ├─> 模型基准子图 benchFast      ─> 回答 + 得分 ─┐
-                 ├─> 模型基准子图 benchBalanced  ─> 回答 + 得分 ─┼─> 汇总与排行榜（Exec 输出 HTML）-> 预览（HTML）
+                 ├─> 模型基准子图 benchBalanced  ─> 回答 + 得分 ─┼─> 汇总与排行榜（执行，输出 HTML）-> 预览（HTML）
                  └─> 模型基准子图 benchReasoning ─> 回答 + 得分 ─┘
 ```
 
-`leaderboard` 现在一个节点同时计算平均分和排名，并直接返回 HTML：
+The prompt, expected answer and model IDs are 文本 input nodes (`calcText`): edit them directly on the canvas, and 重置 restores each to its initial value. Each `bench*` node is a `graphRef` instance of `model-benchmark.wg.json`, so all three models share one module definition.
+
+`leaderboard` is a single 执行 node (`calcExec`) that receives (model, score) pairs, computes the average and ranking, and returns HTML:
 
 ```html
 <h3>大模型基准评测</h3>
@@ -27,13 +29,13 @@ A comprehensive LLM evaluation workflow: one benchmark prompt → three model ca
 <table>...</table>
 ```
 
-`previewReport` 是 `preview` 节点（格式选择 HTML），不需要出口/边界节点，作为当前图的展示终点。
+`previewReport` is a `preview` node (format HTML). It is the display end of the graph; no boundary/out node is needed.
 
 Inside `model-benchmark.wg.json`:
 
 ```text
 题目 + 模型 ID -> 构造 OpenAI chat/completions 请求 -> httpRequest 模型调用 -> 提取回答
-期望答案 + 提取回答 -> 判分 -> 模型回答 / 得分
+期望答案 + 提取回答 -> 判分 -> 模型回答 / 得分（两个出口）
 ```
 
 Scoring heuristic (in the `score` node):
@@ -98,11 +100,11 @@ It never logs the key or writes it into graph documents. Optional env vars:
 - `OPENCODE_GATEWAY_PORT` — local port (default `8788`)
 - `OPENCODE_SESSION_ID` — stable session header value; defaults to a generated `work-graph-...` per gateway run
 
-The example models are `deepseek-v4.1-flash`, `glm-5.3`, and `kimi-k3`; all three are available on the OpenCode Go chat-completions endpoint. Change the model nodes in `main.wg.json` to evaluate any other OpenCode chat model. Edit the prompt/expected nodes to benchmark other tasks.
+The example models are `deepseek-v4.1-flash`, `glm-5.3`, and `kimi-k3`; all three are available on the OpenCode Go chat-completions endpoint. Change the model 文本 nodes in `main.wg.json` to evaluate any other OpenCode chat model. Edit the prompt/expected nodes to benchmark other tasks.
 
 Note: on a simple arithmetic task the real models may all score 100; the example demonstrates the wiring/scoring flow. Change the prompt/expected pair or add more tasks to get a more discriminating benchmark.
 
-To benchmark more models, duplicate one branch (`model*` source + `bench*` graphRef edges) and add the model name + score wires to the `leaderboard` node; the HTML summary calculates the average from the number of input pairs automatically. To benchmark multiple prompts, create one module instance per prompt/model pair and feed their scores into a summary node; nested/looping evaluation is not part of the current engine.
+To benchmark more models, duplicate one branch (model 文本 node + `bench*` graphRef + two wires into `leaderboard`) and keep feeding (model, score) pairs in order: the HTML summary computes the average from the number of pairs automatically. To benchmark multiple prompts, create one module instance per prompt/model pair and feed their scores into a summary node; nested/looping evaluation is not part of the current engine.
 
 ## Limits
 

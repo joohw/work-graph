@@ -26,6 +26,15 @@ function portOf(handle: string | null | undefined, prefix: string): string | und
   return handle && handle.startsWith(prefix) ? handle.slice(prefix.length) : undefined;
 }
 
+function isNoteLink(edge: EdgeRecord, byId: ReadonlyMap<string, NodeRecord>): boolean {
+  return (
+    byId.get(edge.source)?.type === 'note' ||
+    byId.get(edge.target)?.type === 'note' ||
+    edge.sourceHandle === 'note' ||
+    edge.targetHandle === 'note'
+  );
+}
+
 // Every edge that crosses the group gets a boundary node inside it, and the outer edge is rewired to the cluster's port.
 // Edges inside the group move inside unchanged. Inner positions are kept, so they stay where the user put them.
 export function groupNodes<N extends NodeRecord, E extends EdgeRecord>(
@@ -42,6 +51,7 @@ export function groupNodes<N extends NodeRecord, E extends EdgeRecord>(
     return new Fault('document.invalid', `节点 id 已存在：${options.clusterId}`);
   }
 
+  const byId = new Map(level.nodes.map((n) => [n.id, n] as const));
   const inside = new Map(picked.map((n) => [n.id, n] as const));
   const xs = picked.map((n) => positionOf(n).x);
   const left = Math.min(...xs) - BOUNDARY_GAP;
@@ -57,6 +67,9 @@ export function groupNodes<N extends NodeRecord, E extends EdgeRecord>(
       innerEdges.push(edge);
     } else if (!fromInside && !toInside) {
       outerEdges.push(edge);
+    } else if (isNoteLink(edge, byId)) {
+      // A note link is an annotation, not a data port, so crossing a cluster boundary never creates a boundary node.
+      continue;
     } else if (toInside) {
       const port = `${options.clusterId}-in-${edge.id}`;
       const target = inside.get(edge.target) as N;
@@ -102,8 +115,12 @@ export function ungroupNode<N extends NodeRecord, E extends EdgeRecord>(
   const ins = new Set(inner.filter((n) => n.type === 'boundaryIn').map((n) => n.id));
   const outs = new Set(inner.filter((n) => n.type === 'boundaryOut').map((n) => n.id));
 
+  const byId = new Map(level.nodes.map((n) => [n.id, n] as const));
   const outerEdges: E[] = [];
   for (const edge of level.edges) {
+    if ((edge.target === clusterId || edge.source === clusterId) && isNoteLink(edge, byId)) {
+      continue;
+    }
     if (edge.target === clusterId) {
       const port = portOf(edge.targetHandle, 'in-');
       if (port === undefined || !ins.has(port)) return new Fault('port.not_found', `集群没有输入端口：${edge.targetHandle ?? ''}`);

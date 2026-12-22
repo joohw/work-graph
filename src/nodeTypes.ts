@@ -1,15 +1,18 @@
-import type { NodeTypes } from '@xyflow/react';
+import type { ComponentType } from 'react';
+import type { NodeProps, NodeTypes } from '@xyflow/react';
 import { BoundaryNode } from './BoundaryNode';
 import { ClusterNode } from './ClusterNode';
 import { GraphRefNode } from './GraphRefNode';
 import { BOUNDARY_IN, BOUNDARY_OUT, CLUSTER } from './graph/boundary';
 import { GRAPH_REF } from './graphRef';
-import { NOTE, NoteNode } from './NoteNode';
+import { NOTE, NoteNode, withNoteSlot } from './NoteNode';
 import { PreviewNode } from './PreviewNode';
 import { UnknownNode } from './UnknownNode';
 import { CALC_DELAY, CALC_EXEC, CALC_NUMBER, CALC_TEST_INPUT, CALC_TEXT, PREVIEW } from './calc/calc';
 import { CalcDelayNode, CalcExecNode, CalcNumberNode, CalcTestInputNode, CalcTextNode } from './calc/CalcNodes';
 import { USECASE_COMPONENTS } from '../examples/components';
+
+const AnnotatedUnknownNode = withNoteSlot(UnknownNode);
 
 // The components of the system kinds, which every project has.
 const SYSTEM_NODES: NodeTypes = {
@@ -34,9 +37,13 @@ export function nodeTypesFor(usecase: string | null): NodeTypes {
   const key = usecase ?? '';
   const cached = byUsecase.get(key);
   if (cached) return cached;
-  const components: NodeTypes = { ...SYSTEM_NODES, ...(usecase !== null ? USECASE_COMPONENTS[usecase] : {}) };
+  const raw: NodeTypes = { ...SYSTEM_NODES, ...(usecase !== null ? USECASE_COMPONENTS[usecase] : {}) };
+  const components: NodeTypes = {};
+  for (const [type, Component] of Object.entries(raw)) {
+    components[type] = type === NOTE ? Component : withNoteSlot(Component as ComponentType<NodeProps>);
+  }
   const types = new Proxy(components, {
-    get: (target, type) => (typeof type === 'string' && Object.hasOwn(target, type) ? target[type] : UnknownNode),
+    get: (target, type) => (typeof type === 'string' && Object.hasOwn(target, type) ? target[type] : AnnotatedUnknownNode),
   });
   byUsecase.set(key, types);
   return types;

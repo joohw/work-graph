@@ -1,4 +1,4 @@
-// Positions of nodes on one graph level: separation while a node is dragged, and the layered and grid layouts.
+// Positions of nodes on one graph level: separation while a node is dragged, and the layered layout.
 // Pure geometry. Positions are top-left corners in canvas units; the view turns its nodes into items and back.
 
 export interface Point {
@@ -21,7 +21,6 @@ export interface LayoutLink {
 export const SEPARATION_GAP = 24;
 const MAX_PASSES = 50;
 const LAYER_GAP: Point = { x: 96, y: 40 };
-const GRID_GAP: Point = { x: 40, y: 40 };
 const BARYCENTER_PASSES = 4;
 
 type Box = LayoutItem;
@@ -97,15 +96,21 @@ function backEdges(reading: LayoutItem[], edges: LayoutLink[]): Set<LayoutLink> 
   return back;
 }
 
-// Left to right by rank: a node's rank is the longest path from a node with no inputs, so every wire points to a
-// later column. Within a column, nodes are ordered by their neighbours (barycentre sweeps) to cut crossings. Wires that
-// close a cycle do not count for the ranks.
+// Left to right by rank: standalone and orphan nodes (those with neither incoming nor outgoing wires) occupy the
+// leftmost layer (column 0), while wired nodes follow by longest path from a wired node with no inputs, so every wire
+// points to a later column. Within a column, nodes are ordered by their neighbours (barycentre sweeps) to cut crossings.
+// Wires that close a cycle do not count for the ranks.
 export function layeredLayout(items: LayoutItem[], links: LayoutLink[], gap: Point = LAYER_GAP): Map<string, Point> {
   if (items.length === 0) return new Map();
   const origin = originOf(items);
   const byId = new Map(items.map((i) => [i.id, i] as const));
   const reading = [...items].sort((a, b) => a.y - b.y || a.x - b.x);
   const edges = links.filter((l) => byId.has(l.source) && byId.has(l.target) && l.source !== l.target);
+  const connected = new Set<string>();
+  for (const link of edges) {
+    connected.add(link.source);
+    connected.add(link.target);
+  }
   const back = backEdges(reading, edges);
   const forward = edges.filter((l) => !back.has(l));
 
@@ -120,18 +125,26 @@ export function layeredLayout(items: LayoutItem[], links: LayoutLink[], gap: Poi
     preds.get(link.target)!.push(link.source);
   }
 
-  const rank = new Map<string, number>();
+  const flowRank = new Map<string, number>();
   const waiting = new Map(reading.map((i) => [i.id, preds.get(i.id)!.length] as const));
-  const ready = reading.filter((i) => waiting.get(i.id) === 0).map((i) => i.id);
+  const ready = reading.filter((i) => connected.has(i.id) && waiting.get(i.id) === 0).map((i) => i.id);
   for (let k = 0; k < ready.length; k++) {
     const id = ready[k];
-    rank.set(id, Math.max(0, ...preds.get(id)!.map((p) => rank.get(p)! + 1)));
+    flowRank.set(id, Math.max(0, ...preds.get(id)!.map((p) => flowRank.get(p)! + 1)));
     for (const next of succs.get(id)!) {
       waiting.set(next, waiting.get(next)! - 1);
       if (waiting.get(next) === 0) ready.push(next);
     }
   }
-  for (const item of reading) if (!rank.has(item.id)) rank.set(item.id, 0);
+  for (const item of reading) {
+    if (connected.has(item.id) && !flowRank.has(item.id)) flowRank.set(item.id, 0);
+  }
+
+  const shift = connected.size < items.length ? 1 : 0;
+  const rank = new Map<string, number>();
+  for (const item of reading) {
+    rank.set(item.id, connected.has(item.id) ? flowRank.get(item.id)! + shift : 0);
+  }
 
   const columns: string[][] = [];
   for (const item of reading) {
@@ -174,25 +187,5 @@ export function layeredLayout(items: LayoutItem[], links: LayoutLink[], gap: Poi
     }
     x += width + gap.x;
   }
-  return positions;
-}
-
-// Equal cells in rows, read in the order the nodes are on the canvas now. Each node is centred in its cell.
-export function gridLayout(items: LayoutItem[], gap: Point = GRID_GAP): Map<string, Point> {
-  if (items.length === 0) return new Map();
-  const origin = originOf(items);
-  const reading = [...items].sort((a, b) => a.y - b.y || a.x - b.x);
-  const columns = Math.ceil(Math.sqrt(reading.length));
-  const cellWidth = Math.max(...items.map((i) => i.width));
-  const cellHeight = Math.max(...items.map((i) => i.height));
-  const positions = new Map<string, Point>();
-  reading.forEach((item, k) => {
-    const row = Math.floor(k / columns);
-    const column = k % columns;
-    positions.set(item.id, {
-      x: Math.round(origin.x + column * (cellWidth + gap.x) + (cellWidth - item.width) / 2),
-      y: Math.round(origin.y + row * (cellHeight + gap.y) + (cellHeight - item.height) / 2),
-    });
-  });
   return positions;
 }

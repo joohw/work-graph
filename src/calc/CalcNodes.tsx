@@ -20,11 +20,7 @@ import { PixelIcon } from './PixelIcon';
 
 export function RunningBadge({ running }: { running: boolean }) {
   if (!running) return null;
-  return (
-    <span className="calc-running" role="status">
-      运行中
-    </span>
-  );
+  return <span className="calc-running" role="status" aria-label="运行中" />;
 }
 
 // Error from the last run, shown at the bottom of the node, as wide as the node. Long messages are clamped to three lines.
@@ -121,16 +117,18 @@ export function CalcTextNode({ id, data }: NodeProps) {
 
 // 测试输入: a value given to one 入口 when this graph is tested. It has no wires; the dashed line to its 入口 is the binding.
 export function CalcTestInputNode({ id, data }: NodeProps) {
-  const { entries, updateNode, runTest, canRun } = useContext(CalcContext);
+  const { entries, running, updateNode, runTest, canRun } = useContext(CalcContext);
   const d = data as Partial<TestInputData>;
   const port = d.port ?? '';
+  const isRunning = running.has(id);
   // The 入口 this input was bound to has been deleted from the graph.
   const stale = port !== '' && !entries.some((entry) => entry.id === port);
   return (
-    <div className="calc-node calc-test">
+    <div className={`calc-node calc-test${isRunning ? ' running' : ''}`} aria-busy={isRunning}>
       <span className="calc-title">
         <PixelIcon kind={CALC_TEST_INPUT} />
         {d.label ?? '测试输入'}
+        <RunningBadge running={isRunning} />
       </span>
       <input
         className="nodrag calc-input"

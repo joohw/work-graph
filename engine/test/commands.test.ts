@@ -1,4 +1,5 @@
 import { allKinds } from '../../examples/kinds';
+import { layersOf } from '../graph';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applyCommand, contextFor, runGraph, type Applied, type Command, type CommandContext, type GraphRecord, type Host } from '../index';
@@ -227,4 +228,27 @@ test('a document needs no node positions, but a position that is not a number is
   assert.equal(apply(empty(), { name: 'doc.replace', payload: { document: bare } }).graph.nodes.length, 1);
   const bad = { ...bare, nodes: [{ id: 'a', type: 'calcNumber', position: { x: 'left', y: 0 }, data: {} }] };
   assert.equal(refusal(empty(), { name: 'doc.replace', payload: { document: bad } }), 'document.invalid');
+});
+
+
+test('a note connects to any non-note node without occupying data ports or changing execution layers', async () => {
+  const note = add(empty(), 'note', { text: '说明' });
+  const num = add(note.graph, 'calcNumber', { value: 9 });
+  const fmt = add(num.graph, 'calcFormat', { precision: 0, grouping: false });
+  let graph = connect(fmt.graph, note.id, num.id, null);
+  graph = connect(graph, note.id, fmt.id, null);
+  assert.equal(
+    refusal(graph, { name: 'edge.connect', payload: { source: note.id, target: fmt.id } }),
+    'port.occupied',
+  );
+  assert.equal(
+    refusal(graph, { name: 'edge.connect', payload: { source: num.id, target: note.id } }),
+    'port.not_found',
+  );
+  graph = connect(graph, num.id, fmt.id, 'in');
+  const layers = layersOf(graph);
+  assert.equal(layers.get(num.id), 0);
+  assert.equal(layers.get(fmt.id), 1);
+  const report = await runGraph(graph, contextFor(host), { mode: 'play' });
+  assert.equal(report.nodes[fmt.id]?.value, '9');
 });

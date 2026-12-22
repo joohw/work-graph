@@ -3,20 +3,21 @@ import { Handle, Position, useEdges, type NodeProps } from '@xyflow/react';
 import { BOUNDARY_IN } from './graph/boundary';
 import { PixelIcon } from './calc/PixelIcon';
 import { CalcContext } from './calc/context';
-import { NodeError } from './calc/CalcNodes';
-import { TEST_HANDLE, displayValue } from './calc/calc';
+import { NodeError, RunningBadge } from './calc/CalcNodes';
+import { NOTE_HANDLE, TEST_HANDLE, displayValue } from './calc/calc';
 
 // 入口 (entry) or 出口 (exit), as a placeholder where it sits in its graph. An entry has only an output handle, plus a
 // hidden handle where a test input's dashed binding lands. An exit has only an input handle and shows the value it got
 // in the last run. Inside a cluster, the boundary nodes are the cluster's ports.
 // Double-click the label to rename it; right-click offers rename and port type in the canvas menu.
 export function BoundaryNode({ id, type, data }: NodeProps) {
-  const { values, updateNode } = useContext(CalcContext);
+  const { values, running, updateNode } = useContext(CalcContext);
   const isEntry = type === BOUNDARY_IN;
+  const isRunning = running.has(id);
   const fallback = isEntry ? '入口' : '出口';
   const label = (data as { label?: string }).label || fallback;
   // A result belongs to this exit only while a wire feeds it; a disconnected exit must not keep stale data.
-  const wired = useEdges().some((edge) => edge.target === id);
+  const wired = useEdges().some((edge) => edge.target === id && edge.targetHandle !== NOTE_HANDLE);
   const out = !isEntry && wired ? values[id] : undefined;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(label);
@@ -37,7 +38,8 @@ export function BoundaryNode({ id, type, data }: NodeProps) {
 
   return (
     <div
-      className={`boundary-node boundary-placeholder${editing ? ' editing' : ''}`}
+      className={`boundary-node boundary-placeholder${editing ? ' editing' : ''}${isRunning ? ' running' : ''}`}
+      aria-busy={isRunning}
       onDoubleClick={(event) => {
         event.stopPropagation();
         if (editing) return;
@@ -70,6 +72,7 @@ export function BoundaryNode({ id, type, data }: NodeProps) {
           label
         )}
       </span>
+      <RunningBadge running={isRunning} />
       {isEntry ? (
         <>
           <Handle type="source" position={Position.Right} />

@@ -1,3 +1,4 @@
+import type { GraphRecord } from '../../engine/types';
 import type { GraphDocument } from '../graph/store';
 import type { LayoutDocument } from '../graph/layoutFile';
 
@@ -74,3 +75,5 @@ export const deleteGraph = (path: string) =>
   });
 
 export const getInterfaces = () => request<{ graphs: GraphInterface[] }>('/api/project/interfaces');
+
+export const getProjectGraphs = () => request<{ graphs: Record<string, GraphRecord> }>('/api/project/graphs');

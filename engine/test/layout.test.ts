@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SEPARATION_GAP, gridLayout, layeredLayout, separate, type LayoutItem, type Point } from '../layout';
+import { SEPARATION_GAP, layeredLayout, separate, type LayoutItem, type Point } from '../layout';
 
 function item(id: string, x: number, y: number, width = 100, height = 50): LayoutItem {
   return { id, x, y, width, height };
@@ -89,9 +89,35 @@ test('a layered layout still places every node of a graph with a cycle', () => {
   assert.ok(apart(placed(items, pos), 0));
 });
 
-test('a grid puts five nodes in rows of three, each centred in an equal cell', () => {
-  const items = [0, 1, 2, 3, 4].map((k) => item(`i${k}`, 0, k * 10));
-  const pos = gridLayout(items);
-  assert.deepEqual(pos.get('i3'), { x: 0, y: 90 });
+test('a layered layout moves standalone and orphan nodes into a leftmost column 0 before the wired flow', () => {
+  const items = [
+    item('a', 100, 0),
+    item('b', 400, 0),
+    item('note', 500, 50),
+    item('orphan', 300, 200),
+  ];
+  const links = [{ source: 'a', target: 'b' }];
+  const pos = layeredLayout(items, links);
+  // Leftmost column starts at the group's left edge (x = 100) and holds both unconnected nodes in top-to-bottom order.
+  assert.equal(pos.get('note')!.x, 100);
+  assert.equal(pos.get('orphan')!.x, 100);
+  assert.ok(pos.get('note')!.y < pos.get('orphan')!.y);
+  // Connected entry node `a` shifts to column 1, and `b` to column 2.
+  assert.ok(pos.get('note')!.x < pos.get('a')!.x);
+  assert.ok(pos.get('a')!.x < pos.get('b')!.x);
+  assert.ok(apart(placed(items, pos), 0));
+
+  // Running the layout again on the placed items keeps every node in the exact same spot.
+  const again = layeredLayout(placed(items, pos), links);
+  assert.deepEqual(again, pos);
+});
+
+test('a layered layout stacks all nodes in one column when there are no wires', () => {
+  const items = [item('n1', 20, 120), item('n2', 80, 10), item('n3', 40, 60)];
+  const pos = layeredLayout(items, []);
+  assert.equal(pos.get('n1')!.x, 20);
+  assert.equal(pos.get('n2')!.x, 20);
+  assert.equal(pos.get('n3')!.x, 20);
+  assert.ok(pos.get('n2')!.y < pos.get('n3')!.y && pos.get('n3')!.y < pos.get('n1')!.y);
   assert.ok(apart(placed(items, pos), 0));
 });

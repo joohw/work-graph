@@ -143,26 +143,34 @@ button:disabled {
   --xy-selection-background-color-default: rgb(from var(--ring) r g b / 0.12);
   --xy-selection-border-default: 1px dashed var(--ring);
   --xy-minimap-background-color-default: var(--card);
-  --xy-controls-button-background-color-default: var(--card);
+  --xy-controls-button-background-color-default: rgb(from var(--card) r g b / 0.45);
   --xy-controls-button-background-color-hover-default: var(--secondary);
   --xy-controls-button-color-default: var(--foreground);
-  --xy-controls-button-border-color-default: var(--border);
+  --xy-controls-button-border-color-default: transparent;
   font-family: var(--font-ui);
 }
 
 .react-flow__controls {
-  border: 1px solid var(--border);
   border-radius: var(--radius-control);
   overflow: hidden;
-  box-shadow: var(--shadow-panel);
+  backdrop-filter: blur(8px);
+}
+
+/* The controls float at the top-right as one horizontal bar, with the lock at the far right, after the arrange
+   button. The bar has no border or separators: it reads as one surface. */
+.react-flow__controls.horizontal .react-flow__controls-interactive {
+  order: 1;
 }
 
 .react-flow__controls-button {
-  border-bottom: 1px solid var(--border);
+  width: 32px;
+  height: 32px;
+  padding: 6px;
 }
 
-.react-flow__controls-button:last-child {
-  border-bottom: none;
+.react-flow__controls-button svg {
+  max-width: 14px;
+  max-height: 14px;
 }
 
 .react-flow__node-default {
@@ -192,6 +200,7 @@ button:disabled {
 }
 
 .react-flow__handle {
+  z-index: 1;
   width: 9px;
   height: 9px;
   border: 1.5px solid var(--muted-foreground);
@@ -244,6 +253,25 @@ button:disabled {
 
 /* Handles that only anchor a test binding: they let the line be drawn, and are never shown or used. */
 .react-flow__handle.test-handle {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Note link: a dashed annotation wire from a note to another node. Selectable and deletable like ordinary wires. */
+.react-flow__edge.note-link .react-flow__edge-path {
+  stroke: var(--muted-foreground);
+  stroke-width: 2px;
+  stroke-dasharray: 6 5;
+}
+
+.react-flow__edge.note-link.selected .react-flow__edge-path {
+  stroke: var(--ring);
+  stroke-width: 3px;
+}
+
+/* Hidden target anchor on non-note nodes where dashed note wires land, at title-row height away from data ports. */
+.react-flow__handle.note-target-handle {
+  top: 14px;
   opacity: 0;
   pointer-events: none;
 }
@@ -634,30 +662,27 @@ button:disabled {
   font-weight: 600;
 }
 
-/* Running state: one-shot execution shows a highlight and a small spinner badge. */
-.calc-node.running {
-  box-shadow: 0 0 0 3px rgb(from var(--ring) r g b / 0.18), var(--shadow-panel);
-}
-
+/* Running state: a highlight flows around the node border (see .react-flow__node.running) and the title ends in a
+   small spinner loader. */
 .calc-running {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
   margin-left: auto;
   color: var(--ring);
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
 }
 
 .calc-running::before {
   content: '';
-  width: 9px;
-  height: 9px;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
+  width: 12px;
+  height: 12px;
+  border: 1.75px solid rgb(from currentColor r g b / 0.25);
+  border-top-color: currentColor;
   border-radius: 50%;
-  animation: calc-spin 0.7s linear infinite;
+  animation: calc-spin 0.75s linear infinite;
 }
 
 @keyframes calc-spin {
@@ -963,8 +988,9 @@ button:disabled {
   height: 14px;
 }
 
-/* Note: free text on the canvas. It has no handles, and its text wraps. */
+/* Note: free text on the canvas. Its right handle connects dashed annotation wires to other nodes, and its text wraps. */
 .note-node {
+  position: relative;
   width: var(--node-width);
   padding: 6px 8px;
   border: var(--border-width) solid var(--input);
@@ -975,6 +1001,58 @@ button:disabled {
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* Circular hint in the top-right corner of a node that has a note connected to it. */
+.note-badge {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  border: 1.5px solid var(--input);
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--muted-foreground);
+  cursor: help;
+  box-shadow: var(--shadow-panel);
+  transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
+}
+
+.note-badge:hover,
+.note-badge:focus-visible,
+.note-badge[data-state='delayed-open'],
+.note-badge[data-state='instant-open'] {
+  border-color: var(--ring);
+  background: var(--accent);
+  color: var(--foreground);
+  outline: none;
+}
+
+.note-tooltip {
+  z-index: 50;
+  max-width: 280px;
+  padding: 8px 10px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: var(--shadow-panel);
+  font-size: var(--type-caption);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.note-tooltip-item + .note-tooltip-item {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: var(--border-width) solid var(--border);
 }
 
 .note-empty {
@@ -1097,6 +1175,7 @@ button:disabled {
 .alert-actions {
   display: flex;
   justify-content: flex-end;
+  gap: 8px;
 }
 
 .alert-actions button {
@@ -1109,6 +1188,16 @@ button:disabled {
   font: inherit;
   font-size: var(--type-caption);
   cursor: pointer;
+}
+
+.alert-actions button.alert-secondary {
+  border-color: var(--input);
+  background: var(--card);
+  color: var(--foreground);
+}
+
+.alert-actions button.alert-secondary:hover {
+  border-color: var(--ring);
 }
 
 /* Project folder: header badge and the open-folder dialog. */
@@ -1306,8 +1395,71 @@ button:disabled {
   font-size: 11px;
 }
 
-.graph-ref-node.running {
-  box-shadow: 0 0 0 3px rgb(from var(--ring) r g b / 0.18), var(--shadow-panel);
+/* The 当前 tag or preview header title already claims the auto margin; keep the loader flush on the right. */
+.graph-ref-current + .calc-running,
+.preview-head > .calc-running {
+  margin-left: 0;
+}
+
+/* Boundary labels sit centred in their card, so the loader pins to the top-right corner without shifting the label. */
+.boundary-node > .calc-running {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+}
+
+/* A node that is running now has a highlight flowing around its border, on the same line and width as the result
+   border. The ring is a conic gradient masked to the border box minus the content box. */
+@property --run-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.react-flow__node.running .calc-node::after,
+.react-flow__node.running .cluster-node::after,
+.react-flow__node.running .boundary-node::after,
+.react-flow__node.running .graph-ref-node::after,
+.react-flow__node.running.react-flow__node-default::after {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--border-width));
+  padding: var(--border-width);
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--run-angle),
+    transparent 0deg 210deg,
+    rgb(from var(--ring) r g b / 0.4) 285deg,
+    var(--foreground) 345deg,
+    transparent 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  animation: run-flow 1.4s linear infinite;
+}
+
+@keyframes run-flow {
+  to {
+    --run-angle: 360deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .react-flow__node.running .calc-node::after,
+  .react-flow__node.running .cluster-node::after,
+  .react-flow__node.running .boundary-node::after,
+  .react-flow__node.running .graph-ref-node::after,
+  .react-flow__node.running.react-flow__node-default::after {
+    animation: none;
+    background: var(--ring);
+  }
+
+  .calc-running::before {
+    animation: none;
+  }
 }
 
 /* A node that has a result in the current run gets a green border. */

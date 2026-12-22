@@ -8,6 +8,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type SetStateAction,
 } from 'react';
+import * as Tooltip from '@radix-ui/react-tooltip';
 import {
   Background,
   ConnectionLineType,
@@ -27,15 +28,34 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { CodeDialog } from './calc/CodeDialog';
-import { AlertDialog } from './AlertDialog';
+import { AlertDialog, ConfirmDialog } from './AlertDialog';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { HoldTracker } from './HoldTracker';
 import type { HoldLatest } from './useHoldToReplace';
 import { NOTE } from './NoteNode';
-import { CALC_DELAY, CALC_TEST_INPUT, canConnect, hasNamedInputs, isOccupiedSingle, nextInputHandle, replaceInput, testBindingEdges, testEntries, type CalcValue, type ExecData } from './calc/calc';
+import {
+  CALC_DELAY,
+  CALC_TEST_INPUT,
+  NOTE_HANDLE,
+  canConnect,
+  hasNamedInputs,
+  isNoteWire,
+  isOccupiedSingle,
+  nextInputHandle,
+  replaceInput,
+  testBindingEdges,
+  testEntries,
+  type CalcValue,
+  type ExecData,
+  type RunResult,
+} from './calc/calc';
+import { dirtyBetween, type GraphTree } from '../engine/dirty';
 import { kindOf, type KindSpec } from '../engine/registry';
+import { keyOf, type GraphRecord } from '../engine/types';
 import { kindsOf } from '../examples/kinds';
 import {
+  getRun,
+  isRunEnded,
   pauseRun,
   resumeRun,
   startRun,
@@ -48,7 +68,8 @@ import { followRun, type RunFollow } from './calc/follow';
 import { CalcContext } from './calc/context';
 import { newId } from '../engine/document';
 import { BOUNDARY_IN, BOUNDARY_OUT, CLUSTER } from './graph/boundary';
-import { arrange, keepApart, type ArrangeKind } from './graph/arrange';
+import { graphName } from './graph/name';
+import { arrange, keepApart } from './graph/arrange';
 import { UndoStack, type EditOptions } from './graph/history';
 import {
   docAt,
@@ -56,7 +77,6 @@ import {
   localKeys,
   localRecord,
   nodePaths,
-  resetDocument,
   scopeTrail,
   ungroupDocument,
   validScope,
@@ -66,12 +86,20 @@ import {
   downloadDocument,
   initialDocument,
   parseDocument,
-  serializeDocument,
   useSharedDocument,
   type GraphDocument,
 } from './graph/store';
 import { EXAMPLES } from './examples';
-import { lastRunKey, loadLastRun, saveLastRun, clearLastRun } from './graph/lastRun';
+import {
+  allNodesSettled,
+  clearLastRun,
+  filterDirtyResult,
+  lastRunKey,
+  loadLastRun,
+  saveLastRun,
+  toGraphRecord,
+  type StoredRun,
+} from './graph/lastRun';
 import { loadViewport, saveViewport, viewportKey } from './graph/viewport';
 import { LayerIcon, PauseIcon, PlayIcon, ResetIcon, StepIcon } from './PlaybackIcons';
 import { copyNodes, pasteClipboard, type Clipboard } from './graph/clipboard';
@@ -144,11 +172,6 @@ function folderName(path: string): string {
   return path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 }
 
-// Graph files are shown without the .wg.json suffix.
-function graphName(path: string): string {
-  return path.replace(/\.wg\.json$/i, '');
-}
-
 function Editor() {
   const [root, setRoot] = useSharedDocument(initialDocument);
   // Undo history of the whole document. The ref is the document as last committed, so edits in one event see each other.
@@ -161,12 +184,24 @@ function Editor() {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [projectDialog, setProjectDialog] = useState(false);
   const [alertText, setAlertText] = useState<string | null>(null);
-  // Calculated outputs stay empty until the user explicitly runs the graph once.
-  const [values, setValues] = useState<Record<string, CalcValue>>({});
-  // Errors from the last run, shown on the failing nodes.
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  // Nodes that failed on their own computation in the last run.
-  const [failed, setFailed] = useState<ReadonlySet<string>>(NO_IDS);
+  const [confirmReset, setConfirmReset] = useState(false);
+  // Base run for the open graph slot (`runStorageKey`). Unrelated edits mask only downstream dirty nodes, so undoing
+  // restores their values without re-running.
+  const [scopedBase, setScopedBase] = useState<{ key: string; stored: StoredRun | null } | null>(null);
+  // Live results while a backend run is actively executing or paused; null once idle so `scopedBase` drives the view.
+  const [liveRun, setLiveRun] = useState<{
+    values: Record<string, CalcValue>;
+    errors: Record<string, string>;
+    failed: ReadonlySet<string>;
+  } | null>(null);
+  const liveRunMetaRef = useRef<{
+    id?: string;
+    key: string;
+    mode: RunMode;
+    graph: GraphRecord;
+    modules: Record<string, GraphRecord>;
+    result?: RunResult;
+  } | null>(null);
   // Nodes whose result has not been revealed yet in the current run.
   const [pending, setPending] = useState<ReadonlySet<string>>(NO_IDS);
   // The persistent backend run currently executing, so the play button can pause/resume it.
@@ -194,8 +229,7 @@ function Editor() {
   // The open graph: the top graph, or the inside of the clusters in the scope.
   const at = useMemo(() => validScope(root, scope), [root, scope]);
   const doc = useMemo(() => docAt(root, at), [root, at]);
-  // Content of the document, ignoring canvas-only updates such as measured node sizes and selection.
-  const rootSignature = useMemo(() => JSON.stringify(serializeDocument(root)), [root]);
+  const currentRecord = useMemo(() => toGraphRecord(root), [root]);
   // Every change to the document comes through here, so the undo history sees each edit. Without options, the change is
   // an edit; see EditOptions for selection, measurement, and loaded files.
   const commitRoot = useCallback(
@@ -222,14 +256,18 @@ function Editor() {
     },
     [at, commitRoot],
   );
-  // Edges leaving a node that is counting down are drawn as transmitting.
+  // Edges leaving a node that is counting down are drawn as transmitting; edges leaving a note are dashed annotations.
   // Test bindings follow the real edges as dashed lines; they are not part of the document, and they only apply at the top graph.
   const { nodes, edges } = useMemo(() => {
     const running = new Set(localKeys(counting, at));
     return {
       nodes: doc.nodes,
       edges: [
-        ...doc.edges.map((e) => ({ ...e, ...WIRE_SHAPE, className: running.has(e.source) ? 'transmitting' : undefined })),
+        ...doc.edges.map((e) =>
+          isNoteWire(doc.nodes, e)
+            ? { ...e, ...WIRE_SHAPE, sourceHandle: NOTE_HANDLE, targetHandle: NOTE_HANDLE, className: 'note-link' }
+            : { ...e, ...WIRE_SHAPE, className: running.has(e.source) ? 'transmitting' : undefined },
+        ),
         ...(at.length === 0 ? testBindingEdges(root.nodes) : []).map((e) => ({ ...e, ...WIRE_SHAPE })),
       ],
     };
@@ -240,8 +278,8 @@ function Editor() {
     timers.current = [];
   }, []);
 
-  // Stops the current run and clears its results. A run still waiting for the backend is cancelled.
-  const clearRun = useCallback(() => {
+  // Stops any active backend run without discarding the saved incremental baseline of the graph.
+  const stopActiveRun = useCallback(() => {
     runSeq.current += 1;
     clearTimers();
     followRef.current?.close();
@@ -249,39 +287,79 @@ function Editor() {
     const active = activeRunRef.current;
     if (active) void stopRun(active.id).catch(() => {});
     activeRunRef.current = null;
+    liveRunMetaRef.current = null;
     setActiveRun(null);
+    setLiveRun(null);
     setControlBusy(false);
     setStepEnded(false);
     setPending(NO_IDS);
     setCounting(NO_IDS);
     setExecuting(NO_IDS);
-    setValues({});
-    setErrors({});
-    setFailed(NO_IDS);
   }, [clearTimers]);
 
   // Project folder owned by the backend: autosaves the top graph and reloads it when it changes on disk.
-  const project = useProject({ doc: root, setDoc: commitRoot, onDocumentReplaced: clearRun });
+  const project = useProject({ doc: root, setDoc: commitRoot, onDocumentReplaced: stopActiveRun });
   // The node kinds the open project has: the system kinds and its use case's.
   const kinds = useMemo(() => kindsOf(project.usecase), [project.usecase]);
   const isHoldCandidate = useCallback((id: string) => isOccupiedSingle(kinds, doc.nodes, doc.edges, id), [kinds, doc]);
-  // The latest result is cached per project graph, so refreshing/reopening the graph restores the display state
-  // while an edit that changes the document still invalidates it.
   const runStorageKey = useMemo(() => lastRunKey(project.path, project.active), [project.path, project.active]);
-  const resultSignature = useRef<string | null>(null);
+  const runStorageKeyRef = useRef(runStorageKey);
+  runStorageKeyRef.current = runStorageKey;
+
+  // Complete AST of the open graph and its project subgraphs, overlaying unsaved in-memory edits of the active file.
+  const currentModules = useMemo<Record<string, GraphRecord>>(
+    () => (project.path && project.active ? { ...project.modules, [project.active]: currentRecord } : project.modules),
+    [project.path, project.active, project.modules, currentRecord],
+  );
+  const currentTree = useMemo<GraphTree>(
+    () => ({ graph: currentRecord, modules: currentModules }),
+    [currentRecord, currentModules],
+  );
+
+  const activeBase = useMemo<StoredRun | null>(
+    () => (scopedBase?.key === runStorageKey ? scopedBase.stored : loadLastRun(runStorageKey)),
+    [scopedBase, runStorageKey],
+  );
+  const activeBaseRef = useRef(activeBase);
+  activeBaseRef.current = activeBase;
+
+  const idleView = useMemo(
+    () => (activeBase ? filterDirtyResult(activeBase, currentTree, kinds) : null),
+    [activeBase, currentTree, kinds],
+  );
+
+  // If a compute-affecting edit happens while a run is executing or paused, stop that outdated snapshot and keep
+  // whatever it had already settled as the new incremental baseline. Non-compute edits (drag, label, note, preview format)
+  // leave the active run untouched.
   useEffect(() => {
-    const token = `${runStorageKey}::${rootSignature}`;
-    if (resultSignature.current === token) return;
-    resultSignature.current = token;
-    clearRun();
-    const saved = loadLastRun(runStorageKey, rootSignature);
-    if (!saved) return;
-    setValues(saved.result.values ?? {});
-    setErrors(saved.result.errors ?? {});
-    setFailed(new Set(saved.result.failed ?? []));
-  }, [rootSignature, runStorageKey, clearRun]);
-  // Switching the graph file closes its clusters.
-  useEffect(() => setScope([]), [project.active]);
+    const live = liveRunMetaRef.current;
+    if (!live) return;
+    const editDirty = dirtyBetween({ graph: live.graph, modules: live.modules }, currentTree, kinds, live.mode);
+    if (editDirty.nodes.size === 0 && editDirty.ports.size === 0) return;
+    const partial: StoredRun | null =
+      live.id && live.result
+        ? {
+            runId: live.id,
+            mode: live.mode,
+            graph: live.graph,
+            modules: live.modules,
+            at: Date.now(),
+            result: live.result,
+          }
+        : null;
+    const targetKey = live.key;
+    stopActiveRun();
+    if (partial) {
+      saveLastRun(targetKey, partial);
+      setScopedBase({ key: targetKey, stored: partial });
+    }
+  }, [currentTree, kinds, stopActiveRun]);
+
+  // Switching the graph file closes its clusters and any open reset prompt.
+  useEffect(() => {
+    setScope([]);
+    setConfirmReset(false);
+  }, [project.active]);
   const projectView = useMemo(
     () => ({
       graphs: project.graphs,
@@ -301,95 +379,164 @@ function Editor() {
   );
 
   // The canvas follows the backend run as it executes: every node running now is busy, each node shows its result as soon
-  // as it settles, and a paused run stays on the step it has reached. A stepping run starts paused and takes its first step.
-  const run = useCallback(async (mode: RunMode, first?: StepUnit) => {
-    clearTimers();
-    const seq = ++runSeq.current;
-    followRef.current?.close();
-    followRef.current = null;
-    const previous = activeRunRef.current;
-    if (previous) void stopRun(previous.id).catch(() => {});
-    activeRunRef.current = null;
-    setActiveRun(null);
-    setControlBusy(false);
-    setStepEnded(false);
-    setValues({});
-    setCounting(NO_IDS);
-    setExecuting(NO_IDS);
-    setErrors({});
-    setFailed(NO_IDS);
-    const all = nodePaths(root);
-    setPending(new Set(all.map((p) => p.key)));
-    let shown = '';
-    const show = (progress: RunProgress) => {
-      const text = JSON.stringify(progress);
-      if (text === shown) return;
-      shown = text;
-      const settled = new Set(Object.keys(progress.result.timing));
-      const running = new Set(progress.running);
-      setValues(progress.result.values);
-      setErrors(progress.result.errors);
-      setFailed(new Set(progress.result.failed));
-      setExecuting(running);
-      setCounting(
-        new Set(all.filter((p) => running.has(p.key) && (p.node.type === CALC_DELAY || p.node.type === GRAPH_REF)).map((p) => p.key)),
-      );
-      setPending(new Set(all.filter((p) => !settled.has(p.key)).map((p) => p.key)));
-    };
-    let progress: RunProgress;
-    try {
-      const started = await startRun(root, mode, first !== undefined);
-      if (seq !== runSeq.current) {
-        void stopRun(started.id).catch(() => {});
-        return;
-      }
-      const track = (status: ActiveRunState['status']) => {
-        const current = activeRunRef.current;
-        if (current?.id !== started.id || current.status === status) return;
-        activeRunRef.current = { id: started.id, status };
-        setActiveRun(activeRunRef.current);
+  // as it settles, and a paused run stays on the step it has reached. Clean settled upstream nodes from `baseRunId` stay
+  // visible without flashing while only dirty or unsettled downstream nodes run.
+  const run = useCallback(
+    async (mode: RunMode, first?: StepUnit) => {
+      clearTimers();
+      const seq = ++runSeq.current;
+      followRef.current?.close();
+      followRef.current = null;
+      const previous = activeRunRef.current;
+      activeRunRef.current = null;
+      setActiveRun(null);
+      setControlBusy(false);
+      setStepEnded(false);
+      setCounting(NO_IDS);
+      setExecuting(NO_IDS);
+
+      const startGraph = structuredClone(currentRecord);
+      const startModules = structuredClone(currentModules);
+      const startTree: GraphTree = { graph: startGraph, modules: startModules };
+      const storageKey = runStorageKeyRef.current;
+      const candidateBase = activeBaseRef.current;
+      const useIncremental =
+        candidateBase !== null &&
+        candidateBase.mode === mode &&
+        Boolean(candidateBase.runId) &&
+        (first === undefined || !allNodesSettled(candidateBase, startTree, kinds));
+      const baseForRun = useIncremental ? candidateBase : null;
+      const prefiltered = baseForRun ? filterDirtyResult(baseForRun, startTree, kinds) : null;
+
+      const all = nodePaths(root);
+      const executable = all.filter((p) => {
+        const kind = kindOf(kinds, p.node.type);
+        if (kind?.role === 'note') return false;
+        if (kind?.role === 'testInput') return mode === 'test' && !p.key.includes('/');
+        return true;
+      });
+      setLiveRun({
+        values: prefiltered ? prefiltered.values : {},
+        errors: prefiltered ? prefiltered.errors : {},
+        failed: prefiltered ? prefiltered.failed : NO_IDS,
+      });
+      liveRunMetaRef.current = {
+        key: storageKey,
+        mode,
+        graph: startGraph,
+        modules: startModules,
       };
-      activeRunRef.current = { id: started.id, status: started.status === 'paused' ? 'paused' : 'running' };
-      setActiveRun(activeRunRef.current);
-      if (first) {
-        const stepped = await (first === 'layer' ? stepLayer(started.id) : stepNode(started.id));
+      setPending(
+        new Set(
+          executable
+            .filter((p) => !(prefiltered && prefiltered.settled.has(p.key)))
+            .map((p) => p.key),
+        ),
+      );
+
+      if (previous) await stopRun(previous.id).catch(() => {});
+      if (seq !== runSeq.current) return;
+
+      let shown = '';
+      const show = (progress: RunProgress) => {
+        const text = JSON.stringify(progress);
+        if (text === shown) return;
+        shown = text;
+        const settled = new Set(Object.keys(progress.result.timing));
+        const running = new Set(progress.running);
+        if (liveRunMetaRef.current && seq === runSeq.current) {
+          liveRunMetaRef.current.result = progress.result;
+        }
+        setLiveRun({
+          values: progress.result.values,
+          errors: progress.result.errors,
+          failed: new Set(progress.result.failed),
+        });
+        setExecuting(running);
+        setCounting(
+          new Set(
+            all
+              .filter((p) => running.has(p.key) && (p.node.type === CALC_DELAY || p.node.type === GRAPH_REF))
+              .map((p) => p.key),
+          ),
+        );
+        setPending(new Set(executable.filter((p) => !settled.has(p.key)).map((p) => p.key)));
+      };
+      let progress: RunProgress;
+      try {
+        const started = await startRun(root, mode, first !== undefined, baseForRun?.runId);
         if (seq !== runSeq.current) {
           void stopRun(started.id).catch(() => {});
           return;
         }
-        track(stepped.status === 'paused' ? 'paused' : 'running');
-      }
-      const follow = followRun(started.id, (next) => {
-        if (seq !== runSeq.current) return;
-        show(next);
-        track(next.run.status === 'paused' ? 'paused' : 'running');
-      });
-      followRef.current = follow;
-      const settled = await follow.done;
-      if (followRef.current === follow) followRef.current = null;
-      if (!settled || seq !== runSeq.current) {
-        if (seq !== runSeq.current) void stopRun(started.id).catch(() => {});
+        if (liveRunMetaRef.current) liveRunMetaRef.current.id = started.id;
+        const track = (status: ActiveRunState['status']) => {
+          const current = activeRunRef.current;
+          if (current?.id !== started.id || current.status === status) return;
+          activeRunRef.current = { id: started.id, status };
+          setActiveRun(activeRunRef.current);
+        };
+        if (!isRunEnded(started.status)) {
+          activeRunRef.current = { id: started.id, status: started.status === 'paused' ? 'paused' : 'running' };
+          setActiveRun(activeRunRef.current);
+        }
+        if (first && !isRunEnded(started.status)) {
+          try {
+            const stepped = await (first === 'layer' ? stepLayer(started.id) : stepNode(started.id));
+            if (seq !== runSeq.current) {
+              void stopRun(started.id).catch(() => {});
+              return;
+            }
+            track(stepped.status === 'paused' ? 'paused' : 'running');
+          } catch (err) {
+            const latest = await getRun(started.id).catch(() => null);
+            if (!latest || !isRunEnded(latest.status)) throw err;
+          }
+        }
+        const follow = followRun(started.id, (next) => {
+          if (seq !== runSeq.current) return;
+          show(next);
+          track(next.run.status === 'paused' ? 'paused' : 'running');
+        });
+        followRef.current = follow;
+        const settled = await follow.done;
+        if (followRef.current === follow) followRef.current = null;
+        if (!settled || seq !== runSeq.current) {
+          if (seq !== runSeq.current) void stopRun(started.id).catch(() => {});
+          return;
+        }
+        progress = settled;
+        activeRunRef.current = null;
+        setActiveRun(null);
+        setControlBusy(false);
+        if (progress.error) throw new Error(progress.error);
+      } catch (err) {
+        if (seq === runSeq.current) {
+          stopActiveRun();
+          setAlertText(`计算失败：${err instanceof Error ? err.message : String(err)}`);
+        }
         return;
       }
-      progress = settled;
-      activeRunRef.current = null;
-      setActiveRun(null);
-      setControlBusy(false);
-      if (progress.error) throw new Error(progress.error);
-    } catch (err) {
-      if (seq === runSeq.current) {
-        clearRun();
-        setAlertText(`计算失败：${err instanceof Error ? err.message : String(err)}`);
-      }
-      return;
-    }
-    if (seq !== runSeq.current) return;
-    setPending(NO_IDS);
-    setExecuting(NO_IDS);
-    setCounting(NO_IDS);
-    if (first) setStepEnded(true);
-    saveLastRun(runStorageKey, { signature: rootSignature, mode, at: Date.now(), result: progress.result });
-  }, [root, clearTimers, clearRun, rootSignature, runStorageKey]);
+      if (seq !== runSeq.current) return;
+      const stored: StoredRun = {
+        runId: progress.run.id,
+        mode,
+        graph: startGraph,
+        modules: startModules,
+        at: Date.now(),
+        result: progress.result,
+      };
+      saveLastRun(storageKey, stored);
+      setScopedBase({ key: storageKey, stored });
+      liveRunMetaRef.current = null;
+      setLiveRun(null);
+      setPending(NO_IDS);
+      setExecuting(NO_IDS);
+      setCounting(NO_IDS);
+      if (first) setStepEnded(true);
+    },
+    [root, kinds, currentRecord, currentModules, clearTimers, stopActiveRun],
+  );
 
   // Pause/resume the persistent backend run through the play button while a run is active.
   const togglePause = useCallback(async () => {
@@ -492,39 +639,95 @@ function Editor() {
     [setDoc],
   );
 
+  const effectiveValues = liveRun ? liveRun.values : (idleView?.values ?? {});
+  const effectiveErrors = liveRun ? liveRun.errors : (idleView?.errors ?? {});
+  const effectiveFailed = liveRun ? liveRun.failed : (idleView?.failed ?? NO_IDS);
+
   // Results and running state of the open graph, keyed by its own node ids.
-  const shown = useMemo(() => ({ values: localRecord(values, at), errors: localRecord(errors, at) }), [values, errors, at]);
+  const shown = useMemo(
+    () => ({ values: localRecord(effectiveValues, at), errors: localRecord(effectiveErrors, at) }),
+    [effectiveValues, effectiveErrors, at],
+  );
   const trail = useMemo(() => scopeTrail(root, at), [root, at]);
   const busy = useMemo(() => new Set(localKeys([...counting, ...executing], at)), [counting, executing, at]);
-  // Nodes that have a result in the current run get a green border. A node with ports counts through its port keys.
+  // Nodes that hold a valid settled result get a green border. Partially dirty multi-port blocks lose their green border.
   const ran = useMemo(() => {
+    if (!liveRun) return new Set(localKeys(idleView?.settled ?? NO_IDS, at));
     const ids = new Set<string>();
-    for (const key of Object.keys(shown.values)) ids.add(key.split(':')[0]);
+    for (const key of Object.keys(shown.values)) {
+      const localId = key.split(':')[0];
+      const fullKey = keyOf(at, localId);
+      if (!pending.has(fullKey) && !effectiveFailed.has(fullKey)) ids.add(localId);
+    }
     return ids;
-  }, [shown.values]);
-  const failedShown = useMemo(() => new Set(localKeys(failed, at)), [failed, at]);
+  }, [liveRun, idleView, shown.values, at, pending, effectiveFailed]);
+  const failedShown = useMemo(() => new Set(localKeys(effectiveFailed, at)), [effectiveFailed, at]);
   const flowNodes = useMemo(
     () =>
       nodes.map((n) => {
-        const classes = [n.className, ran.has(n.id) ? 'ran' : '', failedShown.has(n.id) ? 'failed' : '']
+        const classes = [
+          n.className,
+          ran.has(n.id) ? 'ran' : '',
+          failedShown.has(n.id) ? 'failed' : '',
+          busy.has(n.id) ? 'running' : '',
+        ]
           .filter(Boolean)
           .join(' ');
         return classes ? { ...n, className: classes } : n;
       }),
-    [nodes, ran, failedShown],
+    [nodes, ran, failedShown, busy],
   );
+  const notesByNode = useMemo(() => {
+    const texts = new Map<string, string>();
+    for (const n of doc.nodes) {
+      if (n.type === NOTE) texts.set(n.id, String((n.data as { text?: unknown })?.text ?? ''));
+    }
+    const attached: Record<string, string[]> = {};
+    if (texts.size === 0) return attached;
+    for (const e of doc.edges) {
+      const text = texts.get(e.source);
+      if (text !== undefined && e.target !== e.source) (attached[e.target] ??= []).push(text);
+    }
+    return attached;
+  }, [doc.nodes, doc.edges]);
   const runTest = useCallback(() => void run('test'), [run]);
   const canRun = pending.size === 0;
   const calcContext = useMemo(
-    () => ({ kinds, values: shown.values, errors: shown.errors, running: busy, updateNode, entries, runTest, canRun }),
-    [kinds, shown, busy, updateNode, entries, runTest, canRun],
+    () => ({
+      kinds,
+      values: shown.values,
+      errors: shown.errors,
+      notes: notesByNode,
+      running: busy,
+      updateNode,
+      entries,
+      runTest,
+      canRun,
+    }),
+    [kinds, shown, notesByNode, busy, updateNode, entries, runTest, canRun],
   );
 
-  const reset = useCallback(() => {
-    clearRun();
-    clearLastRun(runStorageKey);
-    commitRoot(resetDocument(rootRef.current));
-  }, [commitRoot, clearRun, runStorageKey]);
+  const hasRunState =
+    activeRun !== null ||
+    pending.size > 0 ||
+    activeBase !== null ||
+    (liveRun !== null &&
+      (Object.keys(liveRun.values).length > 0 ||
+        Object.keys(liveRun.errors).length > 0 ||
+        liveRun.failed.size > 0));
+
+  const requestReset = useCallback(() => {
+    if (hasRunState) setConfirmReset(true);
+  }, [hasRunState]);
+
+  // Confirmed reset clears only calculated results and the incremental baseline, leaving node numbers and texts intact.
+  const performReset = useCallback(() => {
+    setConfirmReset(false);
+    stopActiveRun();
+    const key = runStorageKeyRef.current;
+    clearLastRun(key);
+    setScopedBase({ key, stored: null });
+  }, [stopActiveRun]);
 
   // Importing replaces the whole document after the user confirms; the file must be a valid work-graph document.
   const onImportFile = useCallback(
@@ -540,11 +743,14 @@ function Editor() {
         return;
       }
       if (!window.confirm('导入会替换当前的图，确定继续吗？')) return;
-      clearRun();
+      stopActiveRun();
+      const key = runStorageKeyRef.current;
+      clearLastRun(key);
+      setScopedBase({ key, stored: null });
       setScope([]);
       commitRoot(next);
     },
-    [commitRoot, clearRun],
+    [commitRoot, stopActiveRun],
   );
 
   // Opening an example opens its folder as the project, so the example's main graph is the one shown.
@@ -625,6 +831,13 @@ function Editor() {
       if (!connection.source || !connection.target) return;
       if (canConnect(kinds, doc.nodes, doc.edges, connection)) {
         setDoc((d) => {
+          const sourceNode = d.nodes.find((n) => n.id === connection.source);
+          if (sourceNode?.type === NOTE) {
+            return {
+              ...d,
+              edges: addEdge({ ...connection, sourceHandle: NOTE_HANDLE, targetHandle: NOTE_HANDLE }, d.edges),
+            };
+          }
           const type = d.nodes.find((n) => n.id === connection.target)?.type;
           // A 子图 or cluster input names its 入口 in the handle, and a named input names its own; other inputs take the next free slot.
           const named = hasNamedInputs(kinds, type);
@@ -636,7 +849,8 @@ function Editor() {
       const now = holdLatest.current;
       if (now.ready && now.targetId === connection.target) {
         const { source, target } = connection;
-        setDoc((d) => ({ ...d, edges: replaceInput(d.edges, source, target, connection.targetHandle ?? undefined) }));
+        if (doc.nodes.find((n) => n.id === source)?.type === NOTE) return;
+        setDoc((d) => ({ ...d, edges: replaceInput(d.edges, source, target, connection.targetHandle ?? undefined, d.nodes) }));
       }
     },
     [kinds, doc, setDoc],
@@ -647,7 +861,9 @@ function Editor() {
   const isValidConnection = useCallback(
     (connection: { source: string; target: string; targetHandle?: string | null }) =>
       canConnect(kinds, doc.nodes, doc.edges, connection) ||
-      (connection.source !== connection.target && isOccupiedSingle(kinds, doc.nodes, doc.edges, connection.target)),
+      (connection.source !== connection.target &&
+        doc.nodes.find((n) => n.id === connection.source)?.type !== NOTE &&
+        isOccupiedSingle(kinds, doc.nodes, doc.edges, connection.target)),
     [kinds, doc],
   );
   // 打组: wrap the selected nodes into one cluster. Nothing happens when the selection cannot be grouped.
@@ -668,21 +884,21 @@ function Editor() {
     setDoc(next);
   }, [doc, setDoc]);
 
-  // 排布: lays out the selected nodes, or every node of the open graph when fewer than two are selected.
-  const arrangeNodes = useCallback(
-    (kind: ArrangeKind) => {
-      const selected = doc.nodes.filter((n) => n.selected);
-      const subset = selected.length > 1 ? selected : doc.nodes;
-      const ids = new Set(subset.map((n) => n.id));
-      const arranged = arrange(subset, doc.edges.filter((e) => ids.has(e.source) && ids.has(e.target)), kind);
-      const positions = new Map(arranged.map((n) => [n.id, n.position] as const));
-      setDoc((d) => ({
-        ...d,
-        nodes: d.nodes.map((n) => (positions.has(n.id) ? { ...n, position: positions.get(n.id)! } : n)),
-      }));
-    },
-    [doc, setDoc],
-  );
+  // 按层排布: lays out the selected nodes, or every node of the open graph when fewer than two are selected.
+  const arrangeNodes = useCallback(() => {
+    const selected = doc.nodes.filter((n) => n.selected);
+    const subset = selected.length > 1 ? selected : doc.nodes;
+    const ids = new Set(subset.map((n) => n.id));
+    const arranged = arrange(
+      subset,
+      doc.edges.filter((e) => ids.has(e.source) && ids.has(e.target)),
+    );
+    const positions = new Map(arranged.map((n) => [n.id, n.position] as const));
+    setDoc((d) => ({
+      ...d,
+      nodes: d.nodes.map((n) => (positions.has(n.id) ? { ...n, position: positions.get(n.id)! } : n)),
+    }));
+  }, [doc, setDoc]);
 
   // Copies the given nodes, with the edges between them, into the window clipboard.
   const copyNodeList = useCallback(
@@ -781,13 +997,9 @@ function Editor() {
         { label: '全选', hint: 'Ctrl+A', disabled: doc.nodes.length === 0, onSelect: selectAll },
       );
       items.push({
-        label: '排布',
+        label: '按层排布',
         disabled: doc.nodes.length < 2,
-        onSelect: () => {},
-        children: [
-          { label: '按层排布', onSelect: () => arrangeNodes('layered') },
-          { label: '网格排布', onSelect: () => arrangeNodes('grid') },
-        ],
+        onSelect: arrangeNodes,
       });
       if (clicked && hasCode(clicked.data)) {
         const execId = clicked.id;
@@ -998,7 +1210,14 @@ function Editor() {
               >
                 <LayerIcon />
               </button>
-              <button type="button" className="reset" onClick={reset} aria-label="重置" title="重置">
+              <button
+                type="button"
+                className="reset"
+                onClick={requestReset}
+                disabled={!hasRunState}
+                aria-label="重置"
+                title="重置计算结果"
+              >
                 <ResetIcon />
               </button>
             </div>
@@ -1078,11 +1297,11 @@ function Editor() {
               }}
             >
               <Background />
-              <Controls>
+              <Controls position="top-right" orientation="horizontal">
                 <ControlButton
                   title="按层排布：选中两个及以上节点时只排布选中的，否则排布全图"
                   aria-label="按层排布"
-                  onClick={() => arrangeNodes('layered')}
+                  onClick={arrangeNodes}
                   disabled={doc.nodes.length < 2}
                 >
                   <svg viewBox="0 0 12 12" aria-hidden="true">
@@ -1090,19 +1309,6 @@ function Editor() {
                     <rect x="4.5" y="1" width="3" height="3" />
                     <rect x="4.5" y="8" width="3" height="3" />
                     <rect x="9" y="4.5" width="3" height="3" />
-                  </svg>
-                </ControlButton>
-                <ControlButton
-                  title="网格排布：选中两个及以上节点时只排布选中的，否则排布全图"
-                  aria-label="网格排布"
-                  onClick={() => arrangeNodes('grid')}
-                  disabled={doc.nodes.length < 2}
-                >
-                  <svg viewBox="0 0 12 12" aria-hidden="true">
-                    <rect x="0" y="0" width="5" height="5" />
-                    <rect x="7" y="0" width="5" height="5" />
-                    <rect x="0" y="7" width="5" height="5" />
-                    <rect x="7" y="7" width="5" height="5" />
                   </svg>
                 </ControlButton>
               </Controls>
@@ -1128,6 +1334,19 @@ function Editor() {
           />
         )}
         {alertText !== null && <AlertDialog message={alertText} onClose={() => setAlertText(null)} />}
+        {confirmReset && (
+          <ConfirmDialog
+            message={
+              activeRun
+                ? '当前运行尚未结束，重置将停止运行并清空全部计算结果（下次运行将重新计算全部节点，节点中的数值与文本保持不变）。确定重置吗？'
+                : '重置将清空当前计算结果与增量缓存（下次运行将重新计算全部节点，节点中的数值与文本保持不变）。确定重置吗？'
+            }
+            confirmLabel="清空结果"
+            cancelLabel="取消"
+            onConfirm={performReset}
+            onCancel={() => setConfirmReset(false)}
+          />
+        )}
       </div>
     </CalcContext.Provider>
   );
@@ -1135,8 +1354,10 @@ function Editor() {
 
 export function App() {
   return (
-    <ReactFlowProvider>
-      <Editor />
-    </ReactFlowProvider>
+    <Tooltip.Provider delayDuration={120}>
+      <ReactFlowProvider>
+        <Editor />
+      </ReactFlowProvider>
+    </Tooltip.Provider>
   );
 }

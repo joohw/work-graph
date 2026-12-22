@@ -33,6 +33,9 @@ export interface Candidate {
   replace?: boolean;
 }
 
+// Handle id shared by a note's right output and the note target anchor on every other node.
+export const NOTE_HANDLE = 'note';
+
 export function shapeOf(node: NodeRecord, host: Host, modules: readonly string[]): Shape {
   const kind = kindOf(host.kinds, node.type);
   if (!kind) {
@@ -127,6 +130,21 @@ export function checkConnection(
   if (!src) return new Fault('node.not_found', `节点不存在：${candidate.source}`);
   if (!dst) return new Fault('node.not_found', `节点不存在：${candidate.target}`);
   if (src.id === dst.id) return new Fault('edge.self', '不能把节点连到它自己');
+  const srcRole = kindOf(host.kinds, src.type)?.role;
+  const dstRole = kindOf(host.kinds, dst.type)?.role;
+  if (dstRole === 'note') return new Fault('port.not_found', '注释节点没有输入端口');
+  if (srcRole === 'note') {
+    if (candidate.sourceHandle != null && candidate.sourceHandle !== NOTE_HANDLE) {
+      return new Fault('port.not_found', `没有输出端口：${candidate.sourceHandle}`);
+    }
+    if (candidate.targetHandle != null && candidate.targetHandle !== NOTE_HANDLE) {
+      return new Fault('port.not_found', `注释连线不能连到数据端口：${candidate.targetHandle}`);
+    }
+    if (graph.edges.some((e) => e.source === src.id && e.target === dst.id)) {
+      return new Fault('port.occupied', '这条注释已经连到了该节点');
+    }
+    return undefined;
+  }
   const from = shapeOf(src, host, modules);
   const to = shapeOf(dst, host, modules);
   if (from.fault) return from.fault;

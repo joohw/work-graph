@@ -14,9 +14,11 @@ export interface HoldLatest {
 // Only the component that calls this re-renders during a drag; the editor does not.
 export function useHoldToReplace(isCandidate: (targetId: string) => boolean, latest: MutableRefObject<HoldLatest>) {
   const connection = useConnection();
+  const fromNote =
+    connection.inProgress && (connection.fromNode?.type === 'note' || connection.fromHandle?.id === 'note');
   const hovered = connection.inProgress ? connection.toNode?.id ?? null : null;
   const toHandle = connection.inProgress ? connection.toHandle?.id ?? null : null;
-  const targetId = hovered !== null && isCandidate(hovered) ? hovered : null;
+  const targetId = !fromNote && hovered !== null && isCandidate(hovered) ? hovered : null;
   const [progress, setProgress] = useState(0);
   const startedAt = useRef(0);
 

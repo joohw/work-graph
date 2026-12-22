@@ -1,6 +1,7 @@
 import { contextFor } from './context';
+import { collectModules, dirtyBetween, hostWithModules, seedReport } from './dirty';
 import { newId } from './document';
-import { layersOf, runGraph } from './graph';
+import { layersOf, runGraph, type BaseReuse } from './graph';
 import type { StateScope, StateValue } from './state';
 import {
   Fault,
@@ -30,13 +31,14 @@ export interface RunEvent {
   data: Record<string, unknown>;
 }
 
-// The persisted form of one run. `graph` is a snapshot taken when the run was created: later edits to the document
-// do not change a run, and a retry can reuse the snapshot.
+// The persisted form of one run. `graph` and `modules` are a snapshot taken when the run was created: later edits to
+// the project do not change a run, and retries or incremental runs compare against the exact AST snapshot.
 export interface RunRecord {
   id: string;
   mode: RunMode;
   status: RunStatus;
   graph: GraphRecord;
+  modules?: Record<string, GraphRecord>;
   createdAt: number;
   startedAt?: number;
   endedAt?: number;
@@ -44,6 +46,7 @@ export interface RunRecord {
   report?: RunReport;
   seq: number;
   retryOf?: string;
+  baseRunId?: string;
 }
 
 export interface RunSummary {
@@ -56,6 +59,7 @@ export interface RunSummary {
   seq: number;
   error?: FaultInfo;
   retryOf?: string;
+  baseRunId?: string;
 }
 
 // A reference to a persisted state namespace at one revision. A checkpoint records these references instead of
@@ -107,6 +111,10 @@ export interface RunManagerOptions {
 export interface StartOptions {
   runId?: string;
   retryOf?: string;
+  // Previous run whose settled results should be reused for nodes unaffected by edits since that run.
+  baseRunId?: string;
+  // Pre-captured subgraph modules (used by retry); collected from the host when omitted.
+  modules?: Record<string, GraphRecord>;
   // Start holding before the first node, so the run is advanced by step or layer commands.
   paused?: boolean;
 }
@@ -250,6 +258,8 @@ class RunGate {
 
 interface ActiveRun {
   record: RunRecord;
+  host: Host;
+  base?: BaseReuse;
   gate: RunGate;
   chain: Promise<void>;
   done: Promise<void>;
@@ -310,6 +320,7 @@ export function summaryOfRun(run: RunRecord): RunSummary {
     seq: run.seq,
     ...(run.error ? { error: run.error } : {}),
     ...(run.retryOf ? { retryOf: run.retryOf } : {}),
+    ...(run.baseRunId ? { baseRunId: run.baseRunId } : {}),
   };
 }
 
@@ -336,17 +347,41 @@ export class RunManager {
     if (this.active.has(id) || (await this.store.load(id))) {
       throw new Fault('run.exists', `运行已存在：${id}`);
     }
+    const graphCopy = clone(graph);
+    const snap = options.modules
+      ? { modules: clone(options.modules), errors: {} as Record<string, string> }
+      : collectModules(graphCopy, (p) => this.host.readModule(p));
+    const hasModules = Object.keys(snap.modules).length > 0;
+
+    let base: BaseReuse | undefined;
+    let baseRunId: string | undefined;
+    let initialReport: RunReport | undefined;
+    if (options.baseRunId) {
+      const prev = await this.get(options.baseRunId);
+      if (prev && prev.mode === mode && prev.report) {
+        const nextTree = { graph: graphCopy, modules: snap.modules };
+        const dirty = dirtyBetween({ graph: prev.graph, modules: prev.modules }, nextTree, this.host.kinds, mode);
+        base = { report: clone(prev.report), dirty };
+        baseRunId = prev.id;
+        initialReport = seedReport(base.report, dirty, nextTree, this.host.kinds, mode);
+      }
+    }
+
     const record: RunRecord = {
       id,
       mode,
       status: 'pending',
-      graph: clone(graph),
+      graph: graphCopy,
+      ...(hasModules ? { modules: snap.modules } : {}),
+      ...(initialReport ? { report: initialReport } : {}),
       createdAt: this.now(),
       seq: 0,
       ...(options.retryOf ? { retryOf: options.retryOf } : {}),
+      ...(baseRunId ? { baseRunId } : {}),
     };
     await this.store.save(record);
-    const active = this.createActive(record);
+    const runHost = hostWithModules(this.host, snap.modules, snap.errors);
+    const active = this.createActive(record, runHost, base);
     this.active.set(id, active);
     await this.enqueue(active, 'run.state', { state: 'pending' });
     record.startedAt = this.now();
@@ -497,7 +532,10 @@ export class RunManager {
     const source = await this.store.load(id);
     if (!source) throw new Fault('run.not_found', `不存在运行：${id}`);
     if (!isTerminalRun(source.status)) throw new Fault('run.state', '运行尚未结束，不能重试');
-    return this.start(source.mode, source.graph, { retryOf: id });
+    return this.start(source.mode, source.graph, {
+      retryOf: id,
+      ...(source.modules ? { modules: source.modules } : {}),
+    });
   }
 
   // The record's seq can trail the log: the record is saved at state changes, the log on every event.
@@ -544,7 +582,7 @@ export class RunManager {
     };
   }
 
-  private createActive(record: RunRecord): ActiveRun {
+  private createActive(record: RunRecord, host: Host, base?: BaseReuse): ActiveRun {
     let resolveDone!: () => void;
     const done = new Promise<void>((resolve) => {
       resolveDone = resolve;
@@ -554,7 +592,17 @@ export class RunManager {
       if (active.finished || active.record.status !== 'running') return;
       void this.setStatus(active, 'paused');
     });
-    active = { record, gate, chain: Promise.resolve(), done, resolveDone, finished: false, running: new Set() };
+    active = {
+      record,
+      host,
+      ...(base ? { base } : {}),
+      gate,
+      chain: Promise.resolve(),
+      done,
+      resolveDone,
+      finished: false,
+      running: new Set(),
+    };
     return active;
   }
 
@@ -652,12 +700,15 @@ export class RunManager {
       onNode: (key, result) => this.onResult(active, 'nodes', key, result),
       onPort: (key, result) => this.onResult(active, 'ports', key, result),
     };
-    const ctx: Context = contextFor(this.host, control, { ...(this.connector ? { connector: this.connector } : {}) });
+    const ctx: Context = contextFor(active.host, control, { ...(this.connector ? { connector: this.connector } : {}) });
     let status: RunStatus = 'succeeded';
     let error: FaultInfo | undefined;
 
     try {
-      const report = await runGraph(record.graph, ctx, { mode: record.mode });
+      const report = await runGraph(record.graph, ctx, {
+        mode: record.mode,
+        ...(active.base ? { base: active.base } : {}),
+      });
       record.report = report;
       if (gate.controller.signal.aborted) {
         status = 'stopped';

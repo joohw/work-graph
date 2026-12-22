@@ -1,3 +1,4 @@
+import type { DirtyPlan } from './dirty';
 import { inputOf, loadKeys, outputOf, shapeOf, typesMatch, type PortSpec, type Shape } from './ports';
 import { kindOf, numberOf, portTypeOf, type KindSpec } from './registry';
 import { isMatrix } from './values';
@@ -36,6 +37,11 @@ interface Plan {
   fault?: Fault;
 }
 
+export interface BaseReuse {
+  report: RunReport;
+  dirty: DirtyPlan;
+}
+
 // What one graph level runs with. A block runs its inner graph with its own path, origin and boundary values.
 interface Frame {
   ctx: Context;
@@ -47,6 +53,7 @@ interface Frame {
   origin: number;
   // Values arriving at the level's boundary input nodes, by node id.
   boundary: ReadonlyMap<string, Value>;
+  base?: BaseReuse;
 }
 
 interface Scope extends Frame {
@@ -67,12 +74,22 @@ export interface RunOptions {
   mode: RunMode;
   // The file this graph is, when it is a module. A module may not reference itself.
   modulePath?: string;
+  // Settled results from a previous run and the dirty keys that must be recomputed.
+  base?: BaseReuse;
 }
 
 export async function runGraph(graph: GraphRecord, ctx: Context, options: RunOptions): Promise<RunReport> {
   const report: RunReport = { nodes: {}, ports: {} };
   const modules = options.modulePath ? [options.modulePath] : [];
-  const frame: Omit<Frame, 'boundary'> = { ctx, mode: options.mode, report, path: [], modules, origin: 0 };
+  const frame: Omit<Frame, 'boundary'> = {
+    ctx,
+    mode: options.mode,
+    report,
+    path: [],
+    modules,
+    origin: 0,
+    ...(options.base ? { base: options.base } : {}),
+  };
   if (options.mode === 'test') {
     const { bindings, faults } = bindTests(graph, ctx.host.kinds);
     if (faults.size > 0) {
@@ -123,6 +140,7 @@ function planLevel(graph: GraphRecord, host: Host, modules: readonly string[]): 
     const src = plans.get(edge.source);
     const dst = plans.get(edge.target);
     if (!src || !dst) throw new Fault('document.invalid', `连线 ${edge.id} 连到了不存在的节点`);
+    if (src.kind?.role === 'note' || dst.kind?.role === 'note') continue;
     if (dst.fault) continue;
     const input = inputOf(dst.shape.ports, edge.targetHandle);
     if (input instanceof Fault) {
@@ -171,6 +189,7 @@ function layersOfLevel(plans: Map<string, Plan>, edges: EdgeRecord[]): string[][
     rank.set(id, 0);
   }
   for (const edge of edges) {
+    if (plans.get(edge.source)?.kind?.role === 'note' || plans.get(edge.target)?.kind?.role === 'note') continue;
     pending.set(edge.target, (pending.get(edge.target) ?? 0) + 1);
     after.get(edge.source)?.push(edge.target);
   }
@@ -214,7 +233,9 @@ export function layersOf(graph: GraphRecord): Map<string, number> {
     pending.set(node.id, 0);
     after.set(node.id, []);
   }
+  const notes = new Set(graph.nodes.filter((n) => n.type === 'note').map((n) => n.id));
   for (const edge of graph.edges) {
+    if (notes.has(edge.source) || notes.has(edge.target)) continue;
     if (!pending.has(edge.target) || !after.has(edge.source)) continue;
     pending.set(edge.target, (pending.get(edge.target) ?? 0) + 1);
     after.get(edge.source)?.push(edge.target);
@@ -248,10 +269,87 @@ async function runLevel(graph: GraphRecord, frame: Frame): Promise<Scope> {
 }
 
 async function runNode(plan: Plan, scope: Scope): Promise<void> {
+  if (tryReuseNode(plan, scope)) return;
   const id = plan.node.id;
   await scope.ctx.control?.beforeNode?.(id, scope.path);
   await settle(plan, scope);
   await scope.ctx.control?.afterNode?.(id, scope.path);
+}
+
+// Reuses a clean `done` result from the base run without touching the step gate or emitting running events.
+// If an upstream node settled as failed, blocked or waiting in this run, reuse is declined so normal blocking applies.
+function tryReuseNode(plan: Plan, scope: Scope): boolean {
+  const base = scope.base;
+  const kind = plan.kind;
+  if (!base || !kind || kind.role === 'note' || plan.fault) return false;
+  if (kind.role === 'testInput' && (scope.mode !== 'test' || scope.path.length > 0)) return false;
+
+  const id = plan.node.id;
+  const full = keyOf(scope.path, id);
+  if (base.dirty.nodes.has(full)) return false;
+  const prev = base.report.nodes[full];
+  if (!prev || prev.state !== 'done') return false;
+
+  let start = scope.origin;
+  if (kind.role !== 'boundaryIn' && kind.role !== 'testInput' && kind.role !== 'load') {
+    const gathered = gather(plan, scope);
+    if (gathered.blocked || gathered.waiting) return false;
+    start = gathered.start;
+  } else if (kind.role === 'boundaryIn' && !scope.boundary.has(id)) {
+    return false;
+  }
+
+  if (kind.role === 'load') {
+    const keys = loadKeys(plan.node.data ?? {});
+    for (const { id: portKey } of keys) {
+      const portFull = `${full}:${portKey}`;
+      if (base.dirty.ports.has(portFull) || base.report.ports[portFull]?.state !== 'done') return false;
+    }
+    for (const { id: portKey } of keys) {
+      const prevPort = base.report.ports[`${full}:${portKey}`];
+      reusePort(scope, id, portKey, prevPort, start);
+    }
+    reuseRecord(scope, id, prev, start);
+    return true;
+  }
+
+  if (kind.role === 'block') {
+    for (const port of plan.shape.ports.outputs) {
+      const portFull = `${full}:${port.key}`;
+      if (base.dirty.ports.has(portFull) || base.report.ports[portFull]?.state !== 'done') return false;
+    }
+    const prefix = `${full}/`;
+    for (const [k, innerRes] of Object.entries(base.report.nodes)) {
+      if (k.startsWith(prefix)) scope.report.nodes[k] = cloneAt(innerRes, start);
+    }
+    for (const [pk, innerPort] of Object.entries(base.report.ports)) {
+      if (pk.startsWith(prefix)) scope.report.ports[pk] = cloneAt(innerPort, start);
+    }
+    for (const port of plan.shape.ports.outputs) {
+      reusePort(scope, id, port.key, base.report.ports[`${full}:${port.key}`], start);
+    }
+    reuseRecord(scope, id, prev, start);
+    return true;
+  }
+
+  reuseRecord(scope, id, prev, start);
+  return true;
+}
+
+function cloneAt(result: Result, time: number): Result {
+  return { ...structuredClone(result), start: time, end: time };
+}
+
+function reuseRecord(scope: Scope, id: string, prev: Result, time: number): void {
+  const next = cloneAt(prev, time);
+  scope.nodes.set(id, next);
+  scope.report.nodes[keyOf(scope.path, id)] = next;
+}
+
+function reusePort(scope: Scope, id: string, key: string, prev: Result, time: number): void {
+  const next = cloneAt(prev, time);
+  scope.ports.set(`${id}:${key}`, next);
+  scope.report.ports[`${keyOf(scope.path, id)}:${key}`] = next;
 }
 
 async function settle(plan: Plan, scope: Scope): Promise<void> {
@@ -313,12 +411,18 @@ async function settleCompute(plan: Plan, kind: KindSpec, scope: Scope): Promise<
 // A load node has one output per key. A key that cannot be read fails only its own port.
 function settleLoad(plan: Plan, scope: Scope): void {
   const id = plan.node.id;
+  const full = keyOf(scope.path, id);
   const data = plan.node.data ?? {};
   const file = typeof data.file === 'string' ? data.file : '';
   const keys = loadKeys(data);
+  const base = scope.base;
+  const needRead = keys.some(({ id: portKey }) => {
+    const portFull = `${full}:${portKey}`;
+    return !base || base.dirty.ports.has(portFull) || base.report.ports[portFull]?.state !== 'done';
+  });
   let weights: Record<string, unknown> | undefined;
   let fileFault: Fault | undefined;
-  if (keys.length > 0) {
+  if (keys.length > 0 && needRead) {
     try {
       weights = scope.ctx.host.readWeights(file);
     } catch (err) {
@@ -327,6 +431,12 @@ function settleLoad(plan: Plan, scope: Scope): void {
   }
   let first: Fault | undefined;
   for (const { id: portKey, key } of keys) {
+    const portFull = `${full}:${portKey}`;
+    const prevPort = base && !base.dirty.ports.has(portFull) ? base.report.ports[portFull] : undefined;
+    if (prevPort?.state === 'done') {
+      reusePort(scope, id, portKey, prevPort, scope.origin);
+      continue;
+    }
     try {
       if (!weights) throw fileFault ?? new Fault('load.unreadable', `读不到 ${file}`);
       const value = weights[key];
@@ -367,6 +477,7 @@ async function settleBlock(plan: Plan, scope: Scope): Promise<void> {
     modules,
     origin: gathered.start,
     boundary,
+    ...(scope.base ? { base: scope.base } : {}),
   }).catch((err: unknown) => faultOf(err));
   if (inner instanceof Fault) {
     record(scope, id, failure(scope.path, id, inner, gathered.start));

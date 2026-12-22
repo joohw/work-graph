@@ -12,6 +12,9 @@ import {
   type RunRecord,
 } from '../../engine';
 import { runProgress } from '../progress';
+import { closeProject, openProject, readAllGraphs } from '../project';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const host: Host = {
   readModule: (file) => {
@@ -106,4 +109,37 @@ test('a stopped run reports that it stopped', async () => {
 test('an unknown run has no progress', async () => {
   const runs = new RunManager({ store: new MemoryRunStore(), host });
   assert.equal(await runProgress(runs, 'run-missing'), undefined);
+});
+
+
+test('an incremental run that fails planning with a cycle still reports the run-level error alongside seeded nodes', async () => {
+  const runs = new RunManager({ store: new MemoryRunStore(), host });
+  const first = await runs.wait((await runs.start('play', single)).id);
+  assert.equal(first?.status, 'succeeded');
+
+  const cyclic: GraphRecord = {
+    nodes: [...single.nodes, node('x', 'calcTranspose'), node('y', 'calcTranspose')],
+    edges: [
+      { id: 'e1', source: 'x', target: 'y', targetHandle: 'in' },
+      { id: 'e2', source: 'y', target: 'x', targetHandle: 'in' },
+    ],
+  };
+  const second = await runs.wait((await runs.start('play', cyclic, { baseRunId: first!.id })).id);
+  assert.equal(second?.status, 'failed');
+  const progress = await runProgress(runs, second!.id);
+  assert.equal(progress?.result.values.n, 2);
+  assert.match(progress?.error ?? '', /环/);
+});
+
+test('readAllGraphs loads every graph module in an open project folder', () => {
+  const root = fileURLToPath(new URL('../../examples/llm-benchmark', import.meta.url));
+  openProject(path.resolve(root));
+  try {
+    const graphs = readAllGraphs();
+    assert.ok(graphs['main.wg.json']);
+    assert.ok(graphs['model-benchmark.wg.json']);
+    assert.ok(graphs['model-benchmark.wg.json'].nodes.some((n) => n.id === 'call'));
+  } finally {
+    closeProject();
+  }
 });

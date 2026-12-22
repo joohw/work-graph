@@ -19,11 +19,11 @@ export async function runProgress(runs: RunManager, id: string): Promise<RunProg
   if (!run) return undefined;
   const result = toRunResult(run.report ?? { nodes: {}, ports: {} });
   const ended = run.status === 'succeeded' || run.status === 'failed' || run.status === 'stopped';
-  const settled = Object.keys(result.timing).length > 0;
+  const hasFailedNode = (result.failed?.length ?? 0) > 0;
   let error: string | undefined;
   if (!ended && !active) error = '运行已中断，服务端不再执行它';
   else if (run.status === 'stopped') error = run.error?.message ?? '运行已停止';
-  else if (run.status === 'failed' && (!settled || run.error?.code === RUN_STORE_FAILED)) {
+  else if (run.status === 'failed' && (!hasFailedNode || run.error?.code === RUN_STORE_FAILED)) {
     error = run.error?.message ?? '运行失败';
   }
   return { run: summaryOfRun(run), running, result, ...(error ? { error } : {}) };

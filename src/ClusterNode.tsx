@@ -1,16 +1,20 @@
+import { useContext } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
+import { CalcContext } from './calc/context';
 import { clusterPorts } from './graph/boundary';
 import { clusterHeight } from './graph/cluster';
 
 // Draws a cluster as one compact node. Each port is a handle: inputs on the left, outputs on the right.
-export function ClusterNode({ data }: NodeProps) {
+export function ClusterNode({ id, data }: NodeProps) {
+  const { running } = useContext(CalcContext);
   const { label = 'Cluster' } = data as { label?: string };
   const ports = clusterPorts(data);
   const inputs = ports.filter((p) => p.direction === 'in');
   const outputs = ports.filter((p) => p.direction === 'out');
+  const isRunning = running.has(id);
 
   return (
-    <div className="cluster-node" style={{ height: clusterHeight(ports) }}>
+    <div className={`cluster-node${isRunning ? ' running' : ''}`} aria-busy={isRunning} style={{ height: clusterHeight(ports) }}>
       <span className="cluster-label">{label}</span>
       {inputs.map((p, i) => (
         <Handle

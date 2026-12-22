@@ -22,15 +22,17 @@ interface HttpRequestData {
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'];
 
 export function CalcHttpRequestNode({ id, data }: NodeProps) {
-  const { values, updateNode } = useContext(CalcContext);
+  const { values, running, updateNode } = useContext(CalcContext);
   const d = data as Partial<HttpRequestData>;
   const out = values[id];
+  const isRunning = running.has(id);
   return (
-    <div className="calc-node">
+    <div className={`calc-node${isRunning ? ' running' : ''}`} aria-busy={isRunning}>
       <InputHandles id={id} nodeType="httpRequest" />
       <span className="calc-title">
         <PixelArt rows={ICON_HTTP_REQUEST} />
         {d.label ?? 'HTTP 请求'}
+        <RunningBadge running={isRunning} />
       </span>
       <div className="calc-row">
         <label className="calc-label">
