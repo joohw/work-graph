@@ -20,6 +20,8 @@ This page tracks what is actually implemented in the repository and where the co
   - a node is reported `running` from its start until it settles;
   - pause/resume/step/layer/stop/retry;
   - ordered persisted events: `run.state`, `node.state`, `port.state`, `checkpoint.saved`, `run.finished`;
+  - each event is appended to the log as it happens; the whole record is saved only at state changes (start, pause, resume, end), because it carries the report and rewriting it per event dominated run time;
+  - a node runs as soon as the gate lets it; its start event is written behind the log, not waited for;
   - if the event log cannot be written, the final record is still saved as `failed` with code `run.store.failed`;
   - recovery marks interrupted active runs `stopped` with `run.interrupted`;
   - `addCheckpoint` / `listCheckpoints`.
@@ -130,7 +132,7 @@ This page tracks what is actually implemented in the repository and where the co
 - FlowChannel integration into engine execution; streaming credits/acks, watermarks, dead-letter, order by partition.
 - File/object artifact store (only in-memory artifact store exists).
 - Checkpoint restore/rollback, node-level retry in place, effectful replay confirmation.
-- Run history, event trace and checkpoint views in the UI. The canvas controls runs through `/api/runs*` and follows `/result` by polling; it does not read the event stream yet.
+- Run history, event trace and checkpoint views in the UI. The canvas controls runs through `/api/runs*` and follows the run's event stream: each event asks `/result` once, and nothing is polled on a timer.
 - Auth, multi-user, RBAC, remote deployment.
 
 ## Suggested next slices

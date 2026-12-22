@@ -5,7 +5,7 @@
 Runs persist an append-only event log. Events are available on:
 
 - `GET /api/runs/:id/events?after=<seq>` -> `{ run, events }` for polling or reconnect replay.
-- `GET /api/runs/:id/events?after=<seq>&follow=1` -> server-sent events: existing events after `seq` are replayed, then live events are delivered until `run.finished`.
+- `GET /api/runs/:id/events?after=<seq>&follow=1` -> server-sent events: existing events after `seq` are replayed, then live events are delivered until `run.finished`. Each message carries `id: <seq>`, so a reconnecting `EventSource` sends `Last-Event-ID` and resumes after the last event it received. The stream also ends when the run is no longer active, even if its `run.finished` could not be written to the log.
 
 Each event has:
 
@@ -33,6 +33,7 @@ Rules:
 - `path` is the list of block ids from the top graph down to the node; `[]` at top level. `key` is the path-qualified node key used in run reports, for example `c1/f` or `c1/f:port`.
 - `value` is a display summary: numbers and text are sent as-is; a matrix is sent as its shape, for example `"2×3"`. Full values remain in the stored run report.
 - Events are persisted before they are emitted. A client can reload the current run with `GET /api/runs/:id` and ask for events after its last seen `seq`.
+- Events are appended as they happen; the whole run record (graph and report) is saved only at state changes. The log is therefore the source of `seq`: a stored record can trail it after a crash.
 - A run that is stopped or interrupted still emits `run.state` and `run.finished`.
 - A node emits `node.state` with `state: "running"` and data `{ key, nodeId, path, state }` when it starts executing, after the gate lets it run. This is not a report result: the node's settled `node.state` replaces it in the report. A node is running from its start event until its result is recorded or its evaluation ends.
 - `node.state` / `port.state` are emitted as each result settles. A paused run can be inspected from its stored partial report even while a node is running.
