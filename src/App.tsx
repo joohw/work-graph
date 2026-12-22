@@ -75,6 +75,7 @@ import { PixelIcon } from './calc/PixelIcon';
 import { LayerIcon, PauseIcon, PlayIcon, ResetIcon, StepIcon } from './PlaybackIcons';
 import { copyNodes, pasteClipboard, type Clipboard } from './graph/clipboard';
 import { nodeTypes } from './nodeTypes';
+import { edgeTypes } from './edgeTypes';
 import { examplePath } from './project/api';
 import { ProjectDialog } from './project/ProjectDialog';
 import { MAIN_GRAPH, useProject } from './project/useProject';
@@ -89,8 +90,8 @@ type RunMode = 'play' | 'test';
 
 const NO_IDS: ReadonlySet<string> = new Set<string>();
 
-// Wires run at right angles with rounded corners.
-const WIRE_SHAPE = { type: 'smoothstep', pathOptions: { borderRadius: 8 } } as const;
+// Wires are routed around the other nodes, at 0°, 45° and 90°.
+const WIRE_SHAPE = { type: 'routed' } as const;
 
 // Data a new node starts with. Calculator kinds come from their NODE_KINDS entry.
 const placedData: Record<string, Record<string, unknown>> = {
@@ -1063,6 +1064,7 @@ function Editor() {
               nodes={flowNodes}
               edges={edges}
               nodeTypes={nodeTypes}
+              edgeTypes={edgeTypes}
               onNodesChange={onNodesChange}
               onEdgesChange={onEdgesChange}
               onConnect={onConnect}
