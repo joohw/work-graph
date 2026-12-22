@@ -82,6 +82,15 @@ This page tracks what is actually implemented in the repository and where the co
 - No worker pool yet: one child process per task.
 - Docs: [protocol/worker.md](../protocol/worker.md).
 
+## Examples
+
+- `examples/benchmark-workflow/`: comprehensive offline benchmark project:
+  - main graph with number/matrix sources, JS compute benchmark, simulated delay, reusable matrix subgraph, compact scoring cluster, formatted output, and notes;
+  - `matrix-benchmark.wg.json`: reusable matrix inference module (`relu(XW + B)` then transpose);
+  - `.layout.json` layouts for both graphs;
+  - covered by `engine/test/examples.test.ts`.
+- Existing examples (`neural-network`, `matrix-network`, `mnist`) remain for quick demos; `src/examples/index.ts` lists all shipped example folders.
+
 ## Tests and commands
 
 - `npm test` — engine, protocol conformance, layout, server store/connector tests.

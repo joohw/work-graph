@@ -1,0 +1,111 @@
+{
+  "format": "work-graph",
+  "version": 1,
+  "nodes": [
+    {
+      "id": "note",
+      "type": "note",
+      "data": {
+        "text": "矩阵基准模块：Y = relu(XW + B)，再转置输出。主流程传入 X、W、B；也可单独在编辑器里查看内部运算。"
+      }
+    },
+    {
+      "id": "x",
+      "type": "boundaryIn",
+      "data": {
+        "label": "输入 X",
+        "type": "matrix"
+      }
+    },
+    {
+      "id": "w",
+      "type": "boundaryIn",
+      "data": {
+        "label": "权重 W",
+        "type": "matrix"
+      }
+    },
+    {
+      "id": "b",
+      "type": "boundaryIn",
+      "data": {
+        "label": "偏置 B",
+        "type": "matrix"
+      }
+    },
+    {
+      "id": "mm",
+      "type": "calcMatMul",
+      "data": {}
+    },
+    {
+      "id": "add",
+      "type": "calcMatAdd",
+      "data": {}
+    },
+    {
+      "id": "act",
+      "type": "calcActivate",
+      "data": {
+        "fn": "relu"
+      }
+    },
+    {
+      "id": "t",
+      "type": "calcTranspose",
+      "data": {}
+    },
+    {
+      "id": "out",
+      "type": "boundaryOut",
+      "data": {
+        "label": "Yᵀ",
+        "type": "matrix"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-x-mm",
+      "source": "x",
+      "target": "mm",
+      "targetHandle": "a"
+    },
+    {
+      "id": "e-w-mm",
+      "source": "w",
+      "target": "mm",
+      "targetHandle": "b"
+    },
+    {
+      "id": "e-mm-add",
+      "source": "mm",
+      "target": "add",
+      "targetHandle": "in-0"
+    },
+    {
+      "id": "e-b-add",
+      "source": "b",
+      "target": "add",
+      "targetHandle": "in-1"
+    },
+    {
+      "id": "e-add-act",
+      "source": "add",
+      "target": "act",
+      "targetHandle": "in"
+    },
+    {
+      "id": "e-act-t",
+      "source": "act",
+      "target": "t",
+      "targetHandle": "in"
+    },
+    {
+      "id": "e-t-out",
+      "source": "t",
+      "target": "out",
+      "targetHandle": "in"
+    }
+  ]
+}
