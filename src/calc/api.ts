@@ -83,8 +83,21 @@ export async function getRun(id: string): Promise<PersistentRun> {
   return body.run;
 }
 
-export async function getRunResult(id: string): Promise<{ run: PersistentRun; result?: RunResult; error?: string }> {
+// The state of a run as it executes: the results settled so far, and the keys of the nodes executing now. Once the
+// run has ended, `result` is its final result, or `error` says why there is none.
+export interface RunProgress {
+  run: PersistentRun;
+  running: string[];
+  result: RunResult;
+  error?: string;
+}
+
+export async function getRunResult(id: string): Promise<RunProgress> {
   return jsonRequest(`/api/runs/${encodeURIComponent(id)}/result`);
+}
+
+export function isRunEnded(status: PersistentRunStatus): boolean {
+  return status === 'succeeded' || status === 'failed' || status === 'stopped';
 }
 
 export async function pauseRun(id: string): Promise<PersistentRun> {

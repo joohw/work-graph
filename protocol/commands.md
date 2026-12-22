@@ -44,6 +44,7 @@ Implemented local HTTP routes:
 | `POST /api/runs` | `{ graph: { nodes, edges }, mode?: "play" \| "test" }` | `{ run }`. Starts a run and returns immediately with status `running`. |
 | `GET /api/runs` | none | `{ runs }`: summaries, newest first. |
 | `GET /api/runs/:id` | none | `{ run }`: status, snapshot, partial/final report, error. |
+| `GET /api/runs/:id/result` | none | `{ run, running, result, error? }`: the result settled so far (final once the run has ended) and `running`, the keys of the nodes executing now. `error` is set only when a stopped run, or a failed run that settled no node, has no usable result. |
 | `GET /api/runs/:id/events` | `after=<seq>` | `{ run, events }`: events with sequence number greater than `after`. |
 | `GET /api/runs/:id/events?follow=1` | `after=<seq>` | Server-sent events: replay after `after`, then live events until `run.finished`. |
 | `GET /api/runs/:id/checkpoints` | none | `{ checkpoints }`: checkpoints recorded for the run, oldest first. |

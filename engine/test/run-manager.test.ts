@@ -122,6 +122,7 @@ test('pause holds before the next node and resume finishes the run', async () =>
   const paused = await runs.get(started.id);
   assert.equal(paused?.status, 'paused');
   assert.equal(paused?.report?.nodes['z-next'], undefined, 'the node after the pause point has not run');
+  assert.equal(runs.running(started.id).includes('z-next'), false, 'the node after the pause point is not executing');
 
   await runs.resume(started.id);
   const done = await runs.wait(started.id);
@@ -174,6 +175,30 @@ test('step advances one pending node and pauses again', async () => {
   const done = await runs.wait(started.id);
   assert.equal(done?.status, 'succeeded');
   assert.equal(done?.report?.nodes.c?.value, 8);
+});
+
+test('a node is reported running from its start until it settles, and is not a report state', async () => {
+  const store = new MemoryRunStore();
+  const runs = new RunManager({ store, host });
+  const started = await runs.start('play', {
+    nodes: [
+      node('a-slow', 'calcExec', { code: 'const end = Date.now() + 120; while (Date.now() < end) {} return 1;' }),
+      node('b', 'calcNumber', { value: 2 }),
+    ],
+    edges: [],
+  });
+  await poll(async () => runs.running(started.id).includes('a-slow'));
+  assert.equal(runs.running(started.id).includes('b'), false, 'the next node has not started');
+
+  const done = await runs.wait(started.id);
+  assert.equal(done?.status, 'succeeded');
+  assert.equal(done?.report?.nodes['a-slow']?.state, 'done');
+  assert.deepEqual(runs.running(started.id), []);
+
+  const events = await runs.events(started.id);
+  const began = events.findIndex((e) => e.type === 'node.state' && e.data.key === 'a-slow' && e.data.state === 'running');
+  const settled = events.findIndex((e) => e.type === 'node.state' && e.data.key === 'a-slow' && e.data.state === 'done');
+  assert.ok(began >= 0 && settled > began, 'the running event comes before the settled result');
 });
 
 test('stop cancels a running exec child and ends the run stopped', async () => {

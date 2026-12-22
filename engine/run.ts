@@ -4,6 +4,7 @@ import { runGraph } from './graph';
 import type { StateScope, StateValue } from './state';
 import {
   Fault,
+  keyOf,
   messageOf,
   type ConnectorRuntime,
   type Context,
@@ -223,6 +224,8 @@ interface ActiveRun {
   resolveDone: () => void;
   finished: boolean;
   storeError?: unknown;
+  // Keys of the nodes executing right now. A node leaves the set when it has settled.
+  running: Set<string>;
 }
 
 function clone<T>(value: T): T {
@@ -328,6 +331,11 @@ export class RunManager {
 
   async listCheckpoints(id: string): Promise<RunCheckpoint[]> {
     return this.store.listCheckpoints(id);
+  }
+
+  // Keys of the nodes executing right now in an active run. Empty for a run that is not active.
+  running(id: string): string[] {
+    return [...(this.active.get(id)?.running ?? [])];
   }
 
   // Records a checkpoint while the run is running or paused. State references are stored as given; the StateStore
@@ -478,7 +486,7 @@ export class RunManager {
       if (active.finished || active.record.status !== 'running') return;
       void this.setStatus(active, 'paused');
     });
-    active = { record, gate, chain: Promise.resolve(), done, resolveDone, finished: false };
+    active = { record, gate, chain: Promise.resolve(), done, resolveDone, finished: false, running: new Set() };
     return active;
   }
 
@@ -531,6 +539,14 @@ export class RunManager {
     }
   }
 
+  // A node starts executing once the gate lets it run. The start is an event, not a report entry: the node's settled
+  // result replaces it in the report.
+  private async begin(active: ActiveRun, id: string, path: readonly string[]): Promise<void> {
+    const key = keyOf(path, id);
+    active.running.add(key);
+    await this.enqueue(active, 'node.state', { key, nodeId: id, path: [...path], state: 'running' });
+  }
+
   private onResult(active: ActiveRun, bucket: 'nodes' | 'ports', key: string, result: Result): void {
     const report = (active.record.report ??= { nodes: {}, ports: {} });
     report[bucket][key] = result;
@@ -542,8 +558,14 @@ export class RunManager {
     const { record, gate } = active;
     const control: RunControl = {
       signal: gate.controller.signal,
-      beforeNode: () => gate.beforeNode(),
-      afterNode: () => gate.afterNode(),
+      beforeNode: async (id, path) => {
+        await gate.beforeNode();
+        await this.begin(active, id, path);
+      },
+      afterNode: (id, path) => {
+        active.running.delete(keyOf(path, id));
+        gate.afterNode();
+      },
       onNode: (key, result) => this.onResult(active, 'nodes', key, result),
       onPort: (key, result) => this.onResult(active, 'ports', key, result),
     };
@@ -581,6 +603,7 @@ export class RunManager {
     if (error) record.error = error;
     record.endedAt = this.now();
     active.finished = true;
+    active.running.clear();
 
     await this.setStatus(active, status);
     await this.enqueue(active, 'run.finished', {

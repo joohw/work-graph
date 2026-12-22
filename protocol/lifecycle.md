@@ -36,7 +36,9 @@ The engine reports these node result states today:
 | `failed` | Its own computation raised an error. |
 | `blocked` | An upstream node failed or is blocked, so it did not run. |
 
-The target lifecycle adds explicit `ready`, `running`, `retrying`, `succeeded`, `skipped`, and `cancelled` states for worker-driven execution. The current local engine emits a node result once it settles; a live run shows partial results in its stored `report` while other nodes are still pending.
+The target lifecycle adds explicit `ready`, `retrying`, `succeeded`, `skipped`, and `cancelled` states for worker-driven execution. The current local engine emits a node result once it settles; a live run shows partial results in its stored `report` while other nodes are still pending.
+
+A node that is executing is not a report state. It is reported as `running`: a `node.state` event with `state: "running"` when it starts, and the `running` key list of `GET /api/runs/:id/result`. The graph view uses that list to show which node the run is on, so it follows the run rather than a replay of its timings.
 
 A node with any upstream input that failed or is blocked is `blocked`. Otherwise, a node with any missing or waiting input is `waiting`.
 

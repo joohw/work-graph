@@ -218,22 +218,22 @@ const server = createServer(async (req, res) => {
         send(res, 200, { checkpoints: await runs.listCheckpoints(id) });
         return;
       }
+      // The result settled so far, and the nodes executing now. A run that is still active has no error; a stopped run,
+      // or a failed run that settled no node, carries one instead of a usable result.
       if (req.method === 'GET' && action === 'result') {
         const run = await runs.get(id);
         if (!run) {
           send(res, 404, { error: `不存在运行：${id}` });
           return;
         }
-        if (run.status === 'stopped') {
-          send(res, 200, { run, error: run.error?.message ?? '运行已停止' });
+        const running = runs.running(id);
+        const result = toRunResult(run.report ?? { nodes: {}, ports: {} });
+        const hasNodes = Object.keys(result.timing).length > 0;
+        if (run.status === 'stopped' || (run.status === 'failed' && !hasNodes)) {
+          send(res, 200, { run, running, result, error: run.error?.message ?? (run.status === 'stopped' ? '运行已停止' : '运行失败') });
           return;
         }
-        const hasNodes = run.report && Object.keys(run.report.nodes).length > 0;
-        if (!run.report || (run.status === 'failed' && !hasNodes)) {
-          send(res, 200, { run, error: run.error?.message ?? '运行失败' });
-          return;
-        }
-        send(res, 200, { run, result: toRunResult(run.report) });
+        send(res, 200, { run, running, result });
         return;
       }
       if (req.method === 'GET' && action === 'events') {

@@ -34,6 +34,7 @@ Rules:
 - `value` is a display summary: numbers and text are sent as-is; a matrix is sent as its shape, for example `"2×3"`. Full values remain in the stored run report.
 - Events are persisted before they are emitted. A client can reload the current run with `GET /api/runs/:id` and ask for events after its last seen `seq`.
 - A run that is stopped or interrupted still emits `run.state` and `run.finished`.
+- A node emits `node.state` with `state: "running"` and data `{ key, nodeId, path, state }` when it starts executing, after the gate lets it run. This is not a report result: the node's settled `node.state` replaces it in the report. A node is running from its start event until its result is recorded or its evaluation ends.
 - `node.state` / `port.state` are emitted as each result settles. A paused run can be inspected from its stored partial report even while a node is running.
 - `checkpoint.saved` reports state references, not a copy of state. State operations and checkpoint rules are in [state.md](state.md).
 
