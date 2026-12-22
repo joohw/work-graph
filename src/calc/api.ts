@@ -34,3 +34,76 @@ async function postGraph(route: string, doc: GraphDocument): Promise<RunResult> 
   if (!response.ok) throw new Error((body as { error?: string }).error ?? `HTTP ${response.status}`);
   return body as RunResult;
 }
+
+export type PersistentRunStatus =
+  | 'pending'
+  | 'running'
+  | 'paused'
+  | 'stopping'
+  | 'stopped'
+  | 'succeeded'
+  | 'failed';
+
+export interface PersistentRun {
+  id: string;
+  mode: 'play' | 'test';
+  status: PersistentRunStatus;
+  error?: { code: string; message: string; line?: number };
+}
+
+async function jsonRequest<T>(url: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(url, init);
+  } catch {
+    throw new Error('计算后端没有响应，请确认已运行 npm run server');
+  }
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    throw new Error(`计算后端没有响应（HTTP ${response.status}），请确认已运行 npm run server`);
+  }
+  if (!response.ok) throw new Error((body as { error?: string }).error ?? `HTTP ${response.status}`);
+  return body as T;
+}
+
+// Start a persistent run (returns immediately with a run id) so it can be paused/resumed.
+export async function startRun(doc: GraphDocument, mode: 'play' | 'test' = 'play'): Promise<PersistentRun> {
+  const body = await jsonRequest<{ run: PersistentRun }>('/api/runs', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ mode, graph: serializeDocument(doc) }),
+  });
+  return body.run;
+}
+
+export async function getRun(id: string): Promise<PersistentRun> {
+  const body = await jsonRequest<{ run: PersistentRun }>(`/api/runs/${encodeURIComponent(id)}`);
+  return body.run;
+}
+
+export async function getRunResult(id: string): Promise<{ run: PersistentRun; result?: RunResult; error?: string }> {
+  return jsonRequest(`/api/runs/${encodeURIComponent(id)}/result`);
+}
+
+export async function pauseRun(id: string): Promise<PersistentRun> {
+  const body = await jsonRequest<{ run: PersistentRun }>(`/api/runs/${encodeURIComponent(id)}/pause`, {
+    method: 'POST',
+  });
+  return body.run;
+}
+
+export async function resumeRun(id: string): Promise<PersistentRun> {
+  const body = await jsonRequest<{ run: PersistentRun }>(`/api/runs/${encodeURIComponent(id)}/resume`, {
+    method: 'POST',
+  });
+  return body.run;
+}
+
+export async function stopRun(id: string): Promise<PersistentRun> {
+  const body = await jsonRequest<{ run: PersistentRun }>(`/api/runs/${encodeURIComponent(id)}/stop`, {
+    method: 'POST',
+  });
+  return body.run;
+}

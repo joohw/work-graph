@@ -196,7 +196,7 @@ const server = createServer(async (req, res) => {
       return;
     }
 
-    const runRoute = /^\/api\/runs\/([^/]+)(?:\/(events|checkpoints|pause|resume|step|stop|retry))?$/.exec(route);
+    const runRoute = /^\/api\/runs\/([^/]+)(?:\/(events|checkpoints|result|pause|resume|step|stop|retry))?$/.exec(route);
     if (runRoute) {
       const id = decodeURIComponent(runRoute[1]);
       const action = runRoute[2];
@@ -216,6 +216,24 @@ const server = createServer(async (req, res) => {
           return;
         }
         send(res, 200, { checkpoints: await runs.listCheckpoints(id) });
+        return;
+      }
+      if (req.method === 'GET' && action === 'result') {
+        const run = await runs.get(id);
+        if (!run) {
+          send(res, 404, { error: `不存在运行：${id}` });
+          return;
+        }
+        if (run.status === 'stopped') {
+          send(res, 200, { run, error: run.error?.message ?? '运行已停止' });
+          return;
+        }
+        const hasNodes = run.report && Object.keys(run.report.nodes).length > 0;
+        if (!run.report || (run.status === 'failed' && !hasNodes)) {
+          send(res, 200, { run, error: run.error?.message ?? '运行失败' });
+          return;
+        }
+        send(res, 200, { run, result: toRunResult(run.report) });
         return;
       }
       if (req.method === 'GET' && action === 'events') {
