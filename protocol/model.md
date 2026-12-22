@@ -99,30 +99,32 @@ Connection rules:
 
 ### Kinds
 
-Computing kinds (v0):
+A project has the system kinds, which are built in, plus the kinds of its use case. The use case of a project is the folder it is, when that folder is one of the examples under `examples/<name>/`; each use case defines its kinds in `examples/<name>/kinds.ts`. A folder that is not a use case has only the system kinds. A node of any other kind is reported as `node.unknown_kind`.
+
+System kinds (built in):
 
 | Kind (`type`) | Inputs | Output | Data |
 | --- | --- | --- | --- |
 | `calcNumber` | none | `out`: number | `value`, `initial` |
-| `calcMatrix` | none | `out`: matrix | `text`: rows separated by `;` |
-| `calcDraw` | none | `out`: matrix, 1 × 784 | `pixels` |
-| `calcLoad` | none | one output per key, type matrix; the output port id is the key id | `file`, `keys` |
-| `calcAdd` | variadic `number` | `out`: number | none |
-| `calcMatAdd` | variadic `matrix` | `out`: matrix | none |
-| `calcMatMul` | `a`: matrix, `b`: matrix | `out`: matrix | none |
-| `calcTranspose` | `in`: matrix | `out`: matrix | none |
-| `calcActivate` | `in`: any | `out`: any | `fn` |
-| `calcArgmax` | `in`: any | `out`: number | none |
-| `calcFormat` | `in`: number | `out`: text | `precision`, `grouping` |
 | `calcDelay` | `in`: any | `out`: any | `ms` |
-| `calcExec` | variadic `any` | `out`: any | `code`, `timeoutMs` |
 | `preview` | `in`: text | none (sink) | `label`, `format` (`markdown` \| `text` \| `html`) |
 
-Connector kinds (role `connector`, see [connector.md](connector.md)):
+Use-case kinds. A kind that several use cases share is kept as a separate copy in each:
 
-| Kind (`type`) | Inputs | Output | Data |
-| --- | --- | --- | --- |
-| `httpRequest` | variadic `text` | `out`: text | `label`, `method`, `url`, `headers`, `body`, `timeoutMs` |
+| Kind (`type`) | Use case | Inputs | Output | Data |
+| --- | --- | --- | --- | --- |
+| `calcMatrix` | matrix-network | none | `out`: matrix | `text`: rows separated by `;` |
+| `calcTranspose` | matrix-network | `in`: matrix | `out`: matrix | none |
+| `calcDraw` | mnist | none | `out`: matrix, 1 × 784 | `pixels` |
+| `calcLoad` | mnist | none | one output per key, type matrix; the output port id is the key id | `file`, `keys` |
+| `calcMatAdd` | mnist, matrix-network | variadic `matrix` | `out`: matrix | none |
+| `calcMatMul` | mnist, matrix-network | `a`: matrix, `b`: matrix | `out`: matrix | none |
+| `calcActivate` | mnist, matrix-network | `in`: any | `out`: any | `fn` |
+| `calcArgmax` | mnist | `in`: any | `out`: number | none |
+| `calcAdd` | neural-network | variadic `number` | `out`: number | none |
+| `calcFormat` | neural-network | `in`: number | `out`: text | `precision`, `grouping` |
+| `calcExec` | neural-network, llm-benchmark | variadic `any` | `out`: any | `code`, `timeoutMs` |
+| `httpRequest` | llm-benchmark (connector, see [connector.md](connector.md)) | variadic `text` | `out`: text | `label`, `method`, `url`, `headers`, `body`, `timeoutMs` |
 
 Non-computing kinds, such as notes, are not listed here.
 

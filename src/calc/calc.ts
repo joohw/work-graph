@@ -1,26 +1,16 @@
 import type { Edge, Node } from '@xyflow/react';
 import { newId } from '../../engine/document';
+import { kindOf, type KindSpec } from '../../engine/registry';
 import { BOUNDARY_IN, CLUSTER, clusterPorts } from '../graph/boundary';
 import { GRAPH_REF } from '../graphRef';
 
-// Node kinds for the small calculator. They are ordinary React Flow nodes, so they save and load with the graph.
-// Values are computed by the engine (engine/) behind the local backend; this file holds the shared constants and types.
+// Node types of the calculator's system kinds, the ones every project has. Use-case kinds are defined under examples/.
+// They are ordinary React Flow nodes, so they save and load with the graph. Values are computed by the engine
+// (engine/) behind the local backend; this file holds the shared constants and types.
 export const CALC_NUMBER = 'calcNumber';
-export const CALC_ADD = 'calcAdd';
-export const CALC_FORMAT = 'calcFormat';
 export const CALC_DELAY = 'calcDelay';
-export const CALC_EXEC = 'calcExec';
-export const HTTP_REQUEST = 'httpRequest';
-export const CALC_MATRIX = 'calcMatrix';
-export const CALC_TRANSPOSE = 'calcTranspose';
-export const CALC_MATMUL = 'calcMatMul';
-export const CALC_MATADD = 'calcMatAdd';
-export const CALC_ACTIVATE = 'calcActivate';
-export const CALC_DRAW = 'calcDraw';
-export const CALC_LOAD = 'calcLoad';
-export const CALC_ARGMAX = 'calcArgmax';
-export const PREVIEW = 'preview';
 export const CALC_TEST_INPUT = 'calcTestInput';
+export const PREVIEW = 'preview';
 
 export interface NumberData {
   label?: string;
@@ -37,11 +27,6 @@ export interface TestInputData {
   port: string;
 }
 
-export interface FormatData {
-  precision: number;
-  grouping: boolean;
-}
-
 export type PreviewFormat = 'markdown' | 'text' | 'html';
 
 export interface PreviewData {
@@ -55,56 +40,14 @@ export interface DelayData {
   ms: number;
 }
 
+// Shared by every node that runs code: the code editor dialog opens for any node whose data has a `code` string.
 export interface ExecData {
   label?: string;
   // Body of a function that receives the input values as `inputs` and returns the output.
   code: string;
 }
 
-export interface HttpRequestData {
-  label?: string;
-  method?: string;
-  url?: string;
-  headers?: Record<string, string>;
-  body?: string;
-  timeoutMs?: number;
-}
-
-export interface MatrixData {
-  label?: string;
-  // Rows separated by ';', elements by spaces or commas, e.g. "1 0; 0 1".
-  text: string;
-}
-
 export type Matrix = number[][];
-
-// Elementwise function applied by the activation node.
-export type ActivationName = 'sigmoid' | 'relu' | 'tanh' | 'softmax';
-
-export interface ActivateData {
-  fn: ActivationName;
-}
-
-export interface LoadKey {
-  // Stable id, used as this key's output handle, so edges stay attached when other keys are removed.
-  id: string;
-  // Name of the matrix inside the file.
-  key: string;
-}
-
-export interface LoadData {
-  // A JSON file in weights/, and the matrices read from it. Each key is one output.
-  file: string;
-  keys: LoadKey[];
-}
-
-export const DRAW_SIZE = 28;
-export const DRAW_PIXELS = DRAW_SIZE * DRAW_SIZE;
-
-export interface DrawData {
-  // Ink in row order: 1 for a painted cell, 0 for an empty one. DRAW_PIXELS long.
-  pixels: number[];
-}
 
 export type CalcValue = number | string | Matrix | undefined;
 
@@ -169,98 +112,28 @@ export function resetNumbers(nodes: Node[]): Node[] {
   });
 }
 
-// How many incoming edges a node accepts.
-// none: no inputs (a source). single: at most one input. multi: any number of inputs.
-// named: a fixed set of inputs, each on its own handle listed in inputHandles.
+// How many incoming edges a node accepts, read from its kind's ports.
+// none: no inputs (a source). single: one fixed input. multi: any number of inputs (variadic).
+// named: several fixed inputs, each on its own handle named by the port id.
 export type InputMode = 'none' | 'single' | 'multi' | 'named';
 
-// One entry per calculator node kind: the single place that says what a kind is called in the palette,
-// what it accepts, and what a new node starts with. The browser draws kinds from this table; the backend
-// computes them from its own table keyed by the same `type`. A new kind needs an entry here, a compute
-// function on the backend, and a component in the browser.
-export interface NodeKind {
-  type: string;
-  // Name shown in the palette.
-  label: string;
-  inputs: InputMode;
-  // The handles of a named kind, in order.
-  inputHandles?: string[];
-  // Whether the palette offers this kind. Kinds that are not offered still load and compute.
-  palette: boolean;
-  defaultData: Record<string, unknown>;
-}
-
-// Palette order follows this table.
-export const NODE_KINDS: NodeKind[] = [
-  { type: CALC_NUMBER, label: '数字', inputs: 'none', palette: true, defaultData: { label: '数字', value: 1, initial: 1 } },
-  { type: CALC_ADD, label: '加法', inputs: 'multi', palette: true, defaultData: {} },
-  { type: CALC_FORMAT, label: '格式化', inputs: 'single', palette: true, defaultData: { precision: 2, grouping: true } },
-  { type: PREVIEW, label: '预览', inputs: 'single', palette: true, defaultData: { label: '预览', format: 'markdown' } },
-  { type: CALC_DELAY, label: '延迟', inputs: 'single', palette: true, defaultData: { label: '延迟', ms: 1000 } },
-  {
-    type: CALC_EXEC,
-    label: '执行',
-    inputs: 'multi',
-    palette: true,
-    defaultData: { label: '执行', code: 'return inputs.reduce((sum, v) => sum + Number(v), 0);' },
-  },
-  {
-    type: HTTP_REQUEST,
-    label: 'HTTP 请求',
-    inputs: 'multi',
-    palette: true,
-    defaultData: {
-      label: 'HTTP 请求',
-      method: 'GET',
-      url: '',
-      headers: {},
-      body: '',
-      timeoutMs: 10000,
-    },
-  },
-  { type: CALC_MATRIX, label: '矩阵', inputs: 'none', palette: true, defaultData: { label: '矩阵', text: '1 0; 0 1' } },
-  { type: CALC_TRANSPOSE, label: '转置', inputs: 'single', palette: true, defaultData: {} },
-  // A×B: a is the left operand and b the right one. Both are fixed inputs, one wire each.
-  { type: CALC_MATMUL, label: '矩阵乘', inputs: 'named', inputHandles: ['a', 'b'], palette: true, defaultData: {} },
-  { type: CALC_MATADD, label: '矩阵加', inputs: 'multi', palette: true, defaultData: {} },
-  { type: CALC_ACTIVATE, label: '激活', inputs: 'single', palette: true, defaultData: { fn: 'sigmoid' } },
-  {
-    type: CALC_DRAW,
-    label: '画板',
-    inputs: 'none',
-    palette: true,
-    defaultData: { pixels: new Array<number>(DRAW_PIXELS).fill(0) },
-  },
-  { type: CALC_LOAD, label: '读取', inputs: 'none', palette: true, defaultData: { file: '', keys: [] } },
-  { type: CALC_ARGMAX, label: '取最大', inputs: 'single', palette: true, defaultData: {} },
-  // Placed from the toolbar while a subgraph is open, not from the palette.
-  {
-    type: CALC_TEST_INPUT,
-    label: '测试输入',
-    inputs: 'none',
-    palette: false,
-    defaultData: { label: '测试输入', value: 1, port: '' },
-  },
-];
-
-const KIND_BY_TYPE = new Map(NODE_KINDS.map((k) => [k.type, k] as const));
-
-export function kindOf(type: string | undefined): NodeKind | undefined {
-  return KIND_BY_TYPE.get(type ?? '');
-}
-
-// Non-calc nodes (default, placeholders) keep their existing behaviour: any number of inputs.
-export function inputModeOf(type: string | undefined): InputMode {
-  return kindOf(type)?.inputs ?? 'multi';
+// A node type missing from the kinds of this project takes any number of inputs, as the engine would refuse it anyway.
+export function inputModeOf(kinds: readonly KindSpec[], type: string | undefined): InputMode {
+  const kind = kindOf(kinds, type);
+  if (!kind) return 'multi';
+  if (kind.variadic) return 'multi';
+  if (kind.inputs.length > 1) return 'named';
+  return kind.inputs.length === 1 ? 'single' : 'none';
 }
 
 // Whether the node's inputs are named by handle: each edge lands on the port it names, and a port takes one edge.
-export function hasNamedInputs(type: string | undefined): boolean {
-  return type === GRAPH_REF || type === CLUSTER || inputModeOf(type) === 'named';
+export function hasNamedInputs(kinds: readonly KindSpec[], type: string | undefined): boolean {
+  return type === GRAPH_REF || type === CLUSTER || inputModeOf(kinds, type) === 'named';
 }
 
 // Whether a new edge from source to target is allowed under the target's input rule.
 export function canConnect(
+  kinds: readonly KindSpec[],
   nodes: Node[],
   edges: Edge[],
   connection: { source: string | null; target: string | null; targetHandle?: string | null },
@@ -282,10 +155,10 @@ export function canConnect(
     const inputs = clusterPorts(targetNode.data).filter((p) => p.direction === 'in');
     return !!port && inputs.some((p) => p.id === port) && !edges.some((e) => e.target === target && e.targetHandle === port);
   }
-  const mode = inputModeOf(targetNode.type);
+  const mode = inputModeOf(kinds, targetNode.type);
   if (mode === 'named') {
     const port = connection.targetHandle;
-    const handles = kindOf(targetNode.type)?.inputHandles ?? [];
+    const handles = kindOf(kinds, targetNode.type)?.inputs.map((p) => p.id) ?? [];
     return !!port && handles.includes(port) && !edges.some((e) => e.target === target && e.targetHandle === port);
   }
   if (mode === 'none') return false;
@@ -338,9 +211,9 @@ export function testEntries(nodes: Node[]): { id: string; label: string }[] {
 }
 
 // A single-input node that already has an incoming edge. Dropping another line on it needs a replace.
-export function isOccupiedSingle(nodes: Node[], edges: Edge[], targetId: string): boolean {
+export function isOccupiedSingle(kinds: readonly KindSpec[], nodes: Node[], edges: Edge[], targetId: string): boolean {
   const target = nodes.find((n) => n.id === targetId);
-  if (!target || inputModeOf(target.type) !== 'single') return false;
+  if (!target || inputModeOf(kinds, target.type) !== 'single') return false;
   return edges.some((e) => e.target === targetId);
 }
 
@@ -353,11 +226,11 @@ export function replaceInput(edges: Edge[], source: string, target: string, targ
 // Input handles for a node. A single-input node has one handle. A multi-input node shows one handle
 // per incoming edge, so no extra slot is drawn before a connection exists. A node with no inputs
 // keeps one idle handle so the first line has somewhere to land.
-export function inputHandleIds(nodeType: string | undefined, nodeId: string, edges: Edge[]): string[] {
-  const mode = inputModeOf(nodeType);
+export function inputHandleIds(kinds: readonly KindSpec[], nodeType: string | undefined, nodeId: string, edges: Edge[]): string[] {
+  const mode = inputModeOf(kinds, nodeType);
   if (mode === 'none') return [];
   if (mode === 'single') return ['in'];
-  if (mode === 'named') return kindOf(nodeType)?.inputHandles ?? [];
+  if (mode === 'named') return kindOf(kinds, nodeType)?.inputs.map((p) => p.id) ?? [];
   const ids = new Set<string>();
   for (const e of edges) {
     if (e.target === nodeId) ids.add(e.targetHandle ?? 'in-0');
@@ -374,8 +247,8 @@ export function slotIndex(handleId: string): number {
 // The handle a new edge should land on. Single: always 'in'. Multi: the first free slot. The handle
 // does not need to exist before the drop; the edge is committed with this id and the node renders
 // the matching handle right after.
-export function nextInputHandle(nodeType: string | undefined, nodeId: string, edges: Edge[]): string {
-  if (inputModeOf(nodeType) === 'single') return 'in';
+export function nextInputHandle(kinds: readonly KindSpec[], nodeType: string | undefined, nodeId: string, edges: Edge[]): string {
+  if (inputModeOf(kinds, nodeType) === 'single') return 'in';
   const used = new Set<string>();
   for (const e of edges) {
     if (e.target === nodeId) used.add(e.targetHandle ?? 'in-0');

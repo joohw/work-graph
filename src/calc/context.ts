@@ -1,7 +1,10 @@
 import { createContext } from 'react';
+import type { KindSpec } from '../../engine/registry';
 import type { CalcValue } from './calc';
 
 export interface CalcContextValue {
+  // The node kinds of the open project: the system kinds and its use case's kinds.
+  kinds: readonly KindSpec[];
   // Evaluated output of every node, keyed by node id.
   values: Record<string, CalcValue>;
   // Error message of each node that failed in the last run.
@@ -19,6 +22,7 @@ export interface CalcContextValue {
 }
 
 export const CalcContext = createContext<CalcContextValue>({
+  kinds: [],
   values: {},
   errors: {},
   running: new Set<string>(),

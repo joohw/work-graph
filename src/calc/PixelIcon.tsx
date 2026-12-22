@@ -1,51 +1,26 @@
 import { BOUNDARY_IN, BOUNDARY_OUT } from '../graph/boundary';
 import { GRAPH_REF } from '../graphRef';
-import {
-  CALC_ACTIVATE,
-  CALC_ARGMAX,
-  CALC_DRAW,
-  CALC_LOAD,
-  CALC_TEST_INPUT,
-  CALC_ADD,
-  CALC_DELAY,
-  CALC_EXEC,
-  CALC_FORMAT,
-  CALC_MATADD,
-  CALC_MATMUL,
-  CALC_MATRIX,
-  CALC_NUMBER,
-  CALC_TRANSPOSE,
-  HTTP_REQUEST,
-  PREVIEW,
-} from './calc';
+import { CALC_DELAY, CALC_NUMBER, CALC_TEST_INPUT, PREVIEW } from './calc';
 
-// Each icon is a 7×7 grid; '#' is a lit pixel. Every node kind has its own pattern.
+// Each icon is a 7×7 grid; '#' is a lit pixel. Every node kind has its own pattern. These are the system kinds' icons;
+// a use case's icons are defined with its nodes.
 const ICON_ROWS: Record<string, string[]> = {
   [CALC_NUMBER]: ['...#...', '..##...', '...#...', '...#...', '...#...', '...#...', '..###..'],
-  [CALC_ADD]: ['.......', '...#...', '...#...', '#######', '...#...', '...#...', '.......'],
-  [CALC_FORMAT]: ['##....#', '##...#.', '....#..', '...#...', '..#....', '.#...##', '#....##'],
   [CALC_DELAY]: ['#######', '.#####.', '..###..', '...#...', '..###..', '.#####.', '#######'],
-  [CALC_EXEC]: ['#......', '.#.....', '..#....', '.#.....', '#......', '.......', '#####..'],
-  [CALC_MATRIX]: ['.......', '##...##', '##...##', '.......', '##...##', '##...##', '.......'],
-  [CALC_TRANSPOSE]: ['#######', '...#...', '...#...', '...#...', '...#...', '...#...', '.......'],
-  [CALC_MATMUL]: ['#.....#', '.#...#.', '..#.#..', '...#...', '..#.#..', '.#...#.', '#.....#'],
-  [CALC_MATADD]: ['#######', '#......', '.#.....', '..#....', '.#.....', '#......', '#######'],
-  [CALC_ACTIVATE]: ['.....##', '....#..', '...#...', '..#....', '.#.....', '##.....', '.......'],
-  [CALC_DRAW]: ['......#', '.....#.', '....#..', '...#...', '..#....', '.#.....', '#......'],
-  [CALC_LOAD]: ['...#...', '...#...', '...#...', '#.#.#.#', '.#####.', '..###..', '...#...'],
-  [CALC_ARGMAX]: ['...#...', '..###..', '.#####.', '#######', '.......', '.......', '.......'],
   [CALC_TEST_INPUT]: ['..###..', '...#...', '...#...', '..#.#..', '.#...#.', '#.....#', '#######'],
   [BOUNDARY_IN]: ['#......', '#....#.', '#...##.', '#######', '#...##.', '#....#.', '#......'],
   [BOUNDARY_OUT]: ['......#', '.#....#', '.##...#', '#######', '.##...#', '.#....#', '......#'],
   [GRAPH_REF]: ['#######', '#.....#', '#.###.#', '#.#.#.#', '#.###.#', '#.....#', '#######'],
-  [HTTP_REQUEST]: ['#.....#', '##...##', '#.#.#.#', '#..#..#', '#.#.#.#', '##...##', '#.....#'],
   [PREVIEW]: ['#######', '#.....#', '#.###.#', '#.#.#.#', '#.###.#', '#.....#', '#.###.#'],
 };
 
-// Pixel icon for a node kind. Renders nothing for a kind without an icon.
-// The view is the square around the lit pixels, centred, so every icon fills the same square.
+// Pixel icon for a system kind. Renders nothing for a kind without an icon.
 export function PixelIcon({ kind }: { kind: string }) {
-  const rows = ICON_ROWS[kind];
+  return <PixelArt rows={ICON_ROWS[kind]} />;
+}
+
+// Draws a pattern of lit pixels. The view is the square around the lit pixels, centred, so every icon fills the same square.
+export function PixelArt({ rows }: { rows: string[] | undefined }) {
   if (!rows) return null;
   const lit: [number, number][] = rows.flatMap((row, y) => [...row].flatMap((c, x) => (c === '#' ? [[x, y] as [number, number]] : [])));
   if (lit.length === 0) return null;

@@ -4,6 +4,8 @@ import type { LayoutDocument } from '../graph/layoutFile';
 // Project folder state as owned by the local backend: a folder with many graph files.
 export interface ProjectState {
   path: string | null;
+  // The use case the folder is (one of the shipped examples), or null: it decides the node kinds the project has.
+  usecase: string | null;
   graphs: string[];
 }
 

@@ -1,5 +1,5 @@
 import { resolveBlock, type Block } from './blocks';
-import { kindOf, portTypeOf } from './registry';
+import { kindOf, portTypeOf, type KindSpec } from './registry';
 import { Fault, type EdgeRecord, type GraphRecord, type Host, type NodeRecord, type PortType } from './types';
 
 // A port as an edge names it (`handle`) and as run results name it (`key`).
@@ -34,7 +34,7 @@ export interface Candidate {
 }
 
 export function shapeOf(node: NodeRecord, host: Host, modules: readonly string[]): Shape {
-  const kind = kindOf(node.type);
+  const kind = kindOf(host.kinds, node.type);
   if (!kind) {
     return { ports: { inputs: [], outputs: [] }, fault: new Fault('node.unknown_kind', `未知的节点类型：${node.type ?? ''}`) };
   }
@@ -54,7 +54,7 @@ export function shapeOf(node: NodeRecord, host: Host, modules: readonly string[]
     case 'block': {
       const block = resolveBlock(node, host, modules);
       if (block instanceof Fault) return { ports: { inputs: [], outputs: [] }, fault: block };
-      return { ports: blockPorts(block.graph), block };
+      return { ports: blockPorts(block.graph, host.kinds), block };
     }
     case 'note':
     case 'testInput':
@@ -80,11 +80,11 @@ export function loadKeys(data: Record<string, unknown>): Array<{ id: string; key
 }
 
 // A block's ports are its boundary nodes: each boundaryIn is an input, each boundaryOut an output.
-function blockPorts(graph: GraphRecord): NodePorts {
+function blockPorts(graph: GraphRecord, kinds: readonly KindSpec[]): NodePorts {
   const inputs: PortSpec[] = [];
   const outputs: PortSpec[] = [];
   for (const node of graph.nodes) {
-    const role = kindOf(node.type)?.role;
+    const role = kindOf(kinds, node.type)?.role;
     if (role === 'boundaryIn') inputs.push({ handle: `in-${node.id}`, key: node.id, type: portTypeOf(node.data ?? {}) });
     if (role === 'boundaryOut') outputs.push({ handle: `out-${node.id}`, key: node.id, type: portTypeOf(node.data ?? {}) });
   }

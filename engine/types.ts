@@ -1,3 +1,5 @@
+import type { KindSpec } from './registry';
+
 export type PortType = 'number' | 'matrix' | 'text' | 'any';
 
 export type Matrix = number[][];
@@ -80,6 +82,8 @@ export interface RunReport {
 
 // What the engine may read outside the graph. The server provides it from the project folder.
 export interface Host {
+  // The node kinds the project may use: the system kinds plus its use case's kinds.
+  readonly kinds: readonly KindSpec[];
   readModule(path: string): unknown;
   readWeights(file: string): Record<string, unknown>;
 }

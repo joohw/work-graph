@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
+import { usecaseOf } from './examples';
 
 // A project folder holds many graph documents. Any *.wg.json file is a graph; the
 // single-document work-graph.json from the first version is still accepted as one.
@@ -17,6 +18,8 @@ const MAX_WALK_DEPTH = 6;
 
 export interface ProjectState {
   path: string | null;
+  // The use case the folder is, which decides the node kinds it has; null for any other folder.
+  usecase: string | null;
   graphs: string[];
 }
 
@@ -83,7 +86,7 @@ export function listProjectJsonFiles(): string[] {
 }
 
 export function projectState(): ProjectState {
-  return { path: projectPath, graphs: projectPath ? listGraphFiles() : [] };
+  return { path: projectPath, usecase: usecaseOf(projectPath), graphs: projectPath ? listGraphFiles() : [] };
 }
 
 export function openProject(dir: string): ProjectState {

@@ -1,3 +1,4 @@
+import { allKinds } from '../../examples/kinds';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -35,6 +36,7 @@ const noHost: Host = {
   readModule: (file) => {
     throw new Error(`no module in conformance: ${file}`);
   },
+  kinds: allKinds(),
   readWeights: (file) => {
     throw new Error(`no weights in conformance: ${file}`);
   },

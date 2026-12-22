@@ -74,7 +74,7 @@ export async function runGraph(graph: GraphRecord, ctx: Context, options: RunOpt
   const modules = options.modulePath ? [options.modulePath] : [];
   const frame: Omit<Frame, 'boundary'> = { ctx, mode: options.mode, report, path: [], modules, origin: 0 };
   if (options.mode === 'test') {
-    const { bindings, faults } = bindTests(graph);
+    const { bindings, faults } = bindTests(graph, ctx.host.kinds);
     if (faults.size > 0) {
       for (const [id, fault] of faults) report.nodes[id] = failure([], id, fault, 0);
       return report;
@@ -88,14 +88,14 @@ export async function runGraph(graph: GraphRecord, ctx: Context, options: RunOpt
 
 // A test run binds each test input to one boundary input of the graph. Every problem is reported on the node that has it,
 // and nothing runs.
-function bindTests(graph: GraphRecord): { bindings: Map<string, Value>; faults: Map<string, Fault> } {
+function bindTests(graph: GraphRecord, kinds: readonly KindSpec[]): { bindings: Map<string, Value>; faults: Map<string, Fault> } {
   const entries = new Map(
-    graph.nodes.filter((n) => kindOf(n.type)?.role === 'boundaryIn').map((n) => [n.id, n] as const),
+    graph.nodes.filter((n) => kindOf(kinds, n.type)?.role === 'boundaryIn').map((n) => [n.id, n] as const),
   );
   const bindings = new Map<string, Value>();
   const faults = new Map<string, Fault>();
   for (const node of graph.nodes) {
-    if (kindOf(node.type)?.role !== 'testInput') continue;
+    if (kindOf(kinds, node.type)?.role !== 'testInput') continue;
     const data = node.data ?? {};
     const port = typeof data.port === 'string' ? data.port : '';
     const entry = entries.get(port);
@@ -117,7 +117,7 @@ function planLevel(graph: GraphRecord, host: Host, modules: readonly string[]): 
   for (const node of graph.nodes) {
     if (plans.has(node.id)) throw new Fault('document.invalid', `节点 id 重复：${node.id}`);
     const shape = shapeOf(node, host, modules);
-    plans.set(node.id, { node, kind: kindOf(node.type), shape, fixed: new Map(), numbered: [], fault: shape.fault });
+    plans.set(node.id, { node, kind: kindOf(host.kinds, node.type), shape, fixed: new Map(), numbered: [], fault: shape.fault });
   }
   for (const edge of graph.edges) {
     const src = plans.get(edge.source);
@@ -350,7 +350,7 @@ async function settleBlock(plan: Plan, scope: Scope): Promise<void> {
     return;
   }
   const inside = [...inner.nodes.values()];
-  const outs = block.graph.nodes.filter((n) => kindOf(n.type)?.role === 'boundaryOut');
+  const outs = block.graph.nodes.filter((n) => kindOf(scope.ctx.host.kinds, n.type)?.role === 'boundaryOut');
   for (const out of outs) {
     const port = inner.nodes.get(out.id);
     if (port) recordPort(scope, id, out.id, { ...port });

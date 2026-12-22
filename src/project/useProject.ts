@@ -35,6 +35,7 @@ interface ProjectOptions {
 
 export interface Project {
   path: string | null;
+  usecase: string | null;
   graphs: string[];
   active: string | null;
   interfaces: GraphInterface[];
@@ -70,6 +71,7 @@ function textOf(doc: GraphDocument): string {
 // folder, edits autosave to the active file, and file changes on disk are reloaded.
 export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions): Project {
   const [path, setPath] = useState<string | null>(null);
+  const [usecase, setUsecase] = useState<string | null>(null);
   const [graphs, setGraphs] = useState<string[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [interfaces, setInterfaces] = useState<GraphInterface[]>([]);
@@ -140,6 +142,7 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
         const state = await api.openProject(nextPath);
         if (!state.path) throw new Error('后端没有返回项目路径');
         setPath(state.path);
+        setUsecase(state.usecase);
         localStorage.setItem(LAST_PROJECT_KEY, state.path);
         setError(null);
 
@@ -184,6 +187,7 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
       setError(message(err));
     }
     setPath(null);
+    setUsecase(null);
     setGraphs([]);
     setActive(null);
     savedPath.current = null;
@@ -316,6 +320,7 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
 
   return {
     path,
+    usecase,
     graphs,
     active,
     interfaces,

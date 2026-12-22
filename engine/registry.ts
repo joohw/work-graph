@@ -1,16 +1,4 @@
-import {
-  activate,
-  addMatrices,
-  argmax,
-  asMatrix,
-  asNumber,
-  clampDelay,
-  formatNumber,
-  multiply,
-  parseMatrix,
-  transpose,
-  trimFloat,
-} from './values';
+import { clampDelay } from './values';
 import type { ConnectorRetry, Context, PortType, Value } from './types';
 
 export type Data = Record<string, unknown>;
@@ -38,6 +26,8 @@ export interface ConnectorSpec {
 
 export interface KindSpec {
   type: string;
+  // Name shown in the add-node menu.
+  label: string;
   role: Role;
   // Fixed input ports, in order.
   inputs: InputSpec[];
@@ -53,9 +43,6 @@ export interface KindSpec {
   connector?: ConnectorSpec;
 }
 
-const DRAW_PIXELS = 28 * 28;
-const HTTP_RETRY: ConnectorRetry = { maxAttempts: 3, backoffMs: 250 };
-
 const PORT_TYPES: PortType[] = ['number', 'matrix', 'text', 'any'];
 
 export function numberOf(data: Data, key: string, fallback: number): number {
@@ -63,7 +50,7 @@ export function numberOf(data: Data, key: string, fallback: number): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
 }
 
-function flagOf(data: Data, key: string, fallback: boolean): boolean {
+export function flagOf(data: Data, key: string, fallback: boolean): boolean {
   const v = data[key];
   return typeof v === 'boolean' ? v : fallback;
 }
@@ -73,202 +60,82 @@ export function portTypeOf(data: Data): PortType {
   return PORT_TYPES.find((p) => p === data.type) ?? 'any';
 }
 
-export const KINDS: KindSpec[] = [
+// The built-in kinds: the ones every project has, whatever its use case. Use-case kinds live in examples/<name>/.
+export const SYSTEM_KINDS: KindSpec[] = [
+  {
+    type: 'boundaryIn',
+    label: '入口',
+    role: 'boundaryIn',
+    inputs: [],
+    defaultData: { label: '入口', type: 'any' },
+  },
+  {
+    type: 'boundaryOut',
+    label: '出口',
+    role: 'boundaryOut',
+    inputs: [{ id: 'in', type: 'any' }],
+    defaultData: { label: '出口', type: 'any' },
+    compute: (_data, [v]) => v,
+  },
   {
     type: 'calcNumber',
+    label: '数字',
     role: 'compute',
     inputs: [],
     output: 'number',
-    defaultData: { value: 1, initial: 1 },
+    defaultData: { label: '数字', value: 1, initial: 1 },
     compute: (data) => numberOf(data, 'value', 0),
   },
   {
-    type: 'calcMatrix',
-    role: 'compute',
-    inputs: [],
-    output: 'matrix',
-    defaultData: { text: '1 0; 0 1' },
-    compute: (data) => parseMatrix(typeof data.text === 'string' ? data.text : ''),
-  },
-  {
-    type: 'calcDraw',
-    role: 'compute',
-    inputs: [],
-    output: 'matrix',
-    defaultData: { pixels: new Array<number>(DRAW_PIXELS).fill(0) },
-    compute: (data) => {
-      const pixels = Array.isArray(data.pixels) ? data.pixels : [];
-      return [Array.from({ length: DRAW_PIXELS }, (_, i) => (pixels[i] ? 1 : 0))];
-    },
-  },
-  {
-    type: 'calcLoad',
-    role: 'load',
-    inputs: [],
-    defaultData: { file: '', keys: [] },
-  },
-  {
-    type: 'calcAdd',
-    role: 'compute',
-    inputs: [],
-    variadic: 'number',
-    output: 'number',
-    defaultData: {},
-    compute: (_data, inputs) => trimFloat(inputs.reduce<number>((sum, v) => sum + asNumber(v, '加法'), 0)),
-  },
-  {
-    type: 'calcMatAdd',
-    role: 'compute',
-    inputs: [],
-    variadic: 'matrix',
-    output: 'matrix',
-    defaultData: {},
-    compute: (_data, inputs) => {
-      if (inputs.length === 0) throw new Error('矩阵加需要至少 1 个输入');
-      return addMatrices(inputs.map((v) => asMatrix(v, '矩阵加')));
-    },
-  },
-  {
-    type: 'calcMatMul',
-    role: 'compute',
-    inputs: [
-      { id: 'a', type: 'matrix' },
-      { id: 'b', type: 'matrix' },
-    ],
-    output: 'matrix',
-    defaultData: {},
-    compute: (_data, [a, b]) => multiply(asMatrix(a, '矩阵乘'), asMatrix(b, '矩阵乘')),
-  },
-  {
-    type: 'calcTranspose',
-    role: 'compute',
-    inputs: [{ id: 'in', type: 'matrix' }],
-    output: 'matrix',
-    defaultData: {},
-    compute: (_data, [a]) => transpose(asMatrix(a, '转置')),
-  },
-  {
-    type: 'calcActivate',
-    role: 'compute',
-    inputs: [{ id: 'in', type: 'any' }],
-    output: 'any',
-    defaultData: { fn: 'sigmoid' },
-    compute: (data, [a]) => activate(a, typeof data.fn === 'string' ? data.fn : 'sigmoid'),
-  },
-  {
-    type: 'calcArgmax',
-    role: 'compute',
-    inputs: [{ id: 'in', type: 'any' }],
-    output: 'number',
-    defaultData: {},
-    compute: (_data, [a]) => argmax(a),
-  },
-  {
-    type: 'calcFormat',
-    role: 'compute',
-    inputs: [{ id: 'in', type: 'number' }],
-    output: 'text',
-    defaultData: { precision: 2, grouping: true },
-    compute: (data, [v]) =>
-      formatNumber(asNumber(v, '格式化'), numberOf(data, 'precision', 2), flagOf(data, 'grouping', true)),
-  },
-  {
     type: 'calcDelay',
+    label: '延迟',
     role: 'compute',
     inputs: [{ id: 'in', type: 'any' }],
     output: 'any',
-    defaultData: { ms: 1000 },
+    defaultData: { label: '延迟', ms: 1000 },
     compute: (_data, [v]) => v,
     wait: (data) => clampDelay(numberOf(data, 'ms', 0)),
   },
   {
-    type: 'calcExec',
-    role: 'compute',
-    inputs: [],
-    variadic: 'any',
-    output: 'any',
-    defaultData: { code: 'return inputs.reduce((sum, v) => sum + Number(v), 0);', timeoutMs: 10000 },
-    compute: (data, inputs, ctx) =>
-      ctx.runExec(typeof data.code === 'string' ? data.code : '', inputs, numberOf(data, 'timeoutMs', 10000)),
-  },
-  {
-    type: 'httpRequest',
-    role: 'connector',
-    inputs: [],
-    variadic: 'text',
-    output: 'text',
-    defaultData: { label: 'HTTP 请求', method: 'GET', url: '', headers: {}, body: '', timeoutMs: 10000 },
-    connector: {
-      driver: 'http',
-      operation: 'request',
-      effects: true,
-      idempotency: 'key',
-      timeoutMs: 10000,
-      retry: HTTP_RETRY,
-    },
-    compute: (data, inputs, ctx) => {
-      const timeoutMs = Math.max(1, Math.round(numberOf(data, 'timeoutMs', 10000)));
-      return ctx.runConnector({
-        kind: 'httpRequest',
-        driver: 'http',
-        operation: 'request',
-        data,
-        inputs,
-        timeoutMs,
-        retry: HTTP_RETRY,
-        idempotency: 'key',
-        ...(ctx.control?.signal ? { signal: ctx.control.signal } : {}),
-      });
-    },
-  },
-  {
     type: 'preview',
+    label: '预览',
     role: 'preview',
     inputs: [{ id: 'in', type: 'text' }],
     defaultData: { label: '预览', format: 'markdown' },
     compute: (_data, [value]) => value,
   },
   {
-    type: 'cluster',
-    role: 'block',
+    type: 'note',
+    label: '注释',
+    role: 'note',
     inputs: [],
-    defaultData: { label: 'Cluster' },
+    defaultData: { text: '' },
   },
   {
     type: 'graphRef',
+    label: '子图',
     role: 'block',
     inputs: [],
     defaultData: { path: '' },
   },
   {
-    type: 'boundaryIn',
-    role: 'boundaryIn',
-    inputs: [],
-    defaultData: { label: '', type: 'any' },
-  },
-  {
-    type: 'boundaryOut',
-    role: 'boundaryOut',
-    inputs: [],
-    defaultData: { label: '', type: 'any' },
-    compute: (_data, [v]) => v,
-  },
-  {
     type: 'calcTestInput',
+    label: '测试输入',
     role: 'testInput',
     inputs: [],
-    defaultData: { value: 0, port: '' },
+    defaultData: { label: '测试输入', value: 1, port: '' },
   },
   {
-    type: 'note',
-    role: 'note',
+    type: 'cluster',
+    label: '集群',
+    role: 'block',
     inputs: [],
-    defaultData: { text: '' },
+    defaultData: { label: 'Cluster' },
   },
 ];
 
-const BY_TYPE = new Map(KINDS.map((k) => [k.type, k] as const));
-
-export function kindOf(type: string | undefined): KindSpec | undefined {
-  return BY_TYPE.get(type ?? '');
+// The kind a node type names in the given table. Kinds are resolved per run: a project sees the system kinds
+// plus those of its use case.
+export function kindOf(kinds: readonly KindSpec[], type: string | undefined): KindSpec | undefined {
+  return kinds.find((k) => k.type === type);
 }

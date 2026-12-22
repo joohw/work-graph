@@ -32,7 +32,9 @@ import { ContextMenu, type MenuItem } from './ContextMenu';
 import { HoldTracker } from './HoldTracker';
 import type { HoldLatest } from './useHoldToReplace';
 import { NOTE } from './NoteNode';
-import { CALC_DELAY, CALC_EXEC, CALC_TEST_INPUT, NODE_KINDS, canConnect, hasNamedInputs, isOccupiedSingle, kindOf, nextInputHandle, replaceInput, testBindingEdges, testEntries, type CalcValue, type ExecData } from './calc/calc';
+import { CALC_DELAY, CALC_TEST_INPUT, canConnect, hasNamedInputs, isOccupiedSingle, nextInputHandle, replaceInput, testBindingEdges, testEntries, type CalcValue, type ExecData } from './calc/calc';
+import { kindOf, type KindSpec } from '../engine/registry';
+import { kindsOf } from '../examples/kinds';
 import {
   pauseRun,
   resumeRun,
@@ -71,10 +73,9 @@ import {
 import { EXAMPLES } from './examples';
 import { lastRunKey, loadLastRun, saveLastRun, clearLastRun } from './graph/lastRun';
 import { loadViewport, saveViewport, viewportKey } from './graph/viewport';
-import { PixelIcon } from './calc/PixelIcon';
 import { LayerIcon, PauseIcon, PlayIcon, ResetIcon, StepIcon } from './PlaybackIcons';
 import { copyNodes, pasteClipboard, type Clipboard } from './graph/clipboard';
-import { nodeTypes } from './nodeTypes';
+import { nodeTypesFor } from './nodeTypes';
 import { edgeTypes } from './edgeTypes';
 import { examplePath } from './project/api';
 import { ProjectDialog } from './project/ProjectDialog';
@@ -82,27 +83,27 @@ import { MAIN_GRAPH, useProject } from './project/useProject';
 import { ProjectContext } from './project/context';
 import { GRAPH_REF } from './graphRef';
 
-// A palette entry is a node type: calculator kinds come from NODE_KINDS, the rest are listed below.
-type PaletteKind = string;
-
 // Play runs the graph from its own sources; test feeds its test inputs to its 入口 nodes.
 type RunMode = 'play' | 'test';
 
 const NO_IDS: ReadonlySet<string> = new Set<string>();
 
-// Wires are routed around the other nodes, at 0°, 45° and 90°.
+// Wires run at 0°, 45° and 90°, and may cross other nodes.
 const WIRE_SHAPE = { type: 'routed' } as const;
 
-// Data a new node starts with. Calculator kinds come from their NODE_KINDS entry.
-const placedData: Record<string, Record<string, unknown>> = {
-  [NOTE]: { text: '' },
-  [GRAPH_REF]: { path: '' },
-  [BOUNDARY_IN]: { label: '入口' },
-  [BOUNDARY_OUT]: { label: '出口' },
-};
+// The data a new node starts with: its kind's default data.
+function defaultDataOf(kinds: readonly KindSpec[], type: string): Record<string, unknown> {
+  return kindOf(kinds, type)?.defaultData ?? {};
+}
 
-function defaultDataOf(kind: PaletteKind): Record<string, unknown> {
-  return kindOf(kind)?.defaultData ?? placedData[kind] ?? {};
+// The kinds the right-click menu adds to the canvas: every kind of the project except a cluster, which comes from grouping.
+function addableOf(kinds: readonly KindSpec[]): KindSpec[] {
+  return kinds.filter((k) => k.type !== CLUSTER);
+}
+
+// A node with a `code` field is edited in the code dialog, opened from the context menu.
+function hasCode(data: Record<string, unknown>): boolean {
+  return typeof data.code === 'string';
 }
 
 interface MenuState {
@@ -157,8 +158,6 @@ function Editor() {
   // Clusters the canvas has opened, outermost first. Empty means the top graph.
   const [scope, setScope] = useState<string[]>([]);
   const [codeNodeId, setCodeNodeId] = useState<string | null>(null);
-  // Palette tool armed for placement: the next canvas click places one node of this kind.
-  const [tool, setTool] = useState<PaletteKind | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [projectDialog, setProjectDialog] = useState(false);
   const [alertText, setAlertText] = useState<string | null>(null);
@@ -223,8 +222,6 @@ function Editor() {
     },
     [at, commitRoot],
   );
-  const isHoldCandidate = useCallback((id: string) => isOccupiedSingle(doc.nodes, doc.edges, id), [doc]);
-
   // Edges leaving a node that is counting down are drawn as transmitting.
   // Test bindings follow the real edges as dashed lines; they are not part of the document, and they only apply at the top graph.
   const { nodes, edges } = useMemo(() => {
@@ -265,6 +262,9 @@ function Editor() {
 
   // Project folder owned by the backend: autosaves the top graph and reloads it when it changes on disk.
   const project = useProject({ doc: root, setDoc: commitRoot, onDocumentReplaced: clearRun });
+  // The node kinds the open project has: the system kinds and its use case's.
+  const kinds = useMemo(() => kindsOf(project.usecase), [project.usecase]);
+  const isHoldCandidate = useCallback((id: string) => isOccupiedSingle(kinds, doc.nodes, doc.edges, id), [kinds, doc]);
   // The latest result is cached per project graph, so refreshing/reopening the graph restores the display state
   // while an edit that changes the document still invalidates it.
   const runStorageKey = useMemo(() => lastRunKey(project.path, project.active), [project.path, project.active]);
@@ -516,8 +516,8 @@ function Editor() {
   const runTest = useCallback(() => void run('test'), [run]);
   const canRun = pending.size === 0;
   const calcContext = useMemo(
-    () => ({ values: shown.values, errors: shown.errors, running: busy, updateNode, entries, runTest, canRun }),
-    [shown, busy, updateNode, entries, runTest, canRun],
+    () => ({ kinds, values: shown.values, errors: shown.errors, running: busy, updateNode, entries, runTest, canRun }),
+    [kinds, shown, busy, updateNode, entries, runTest, canRun],
   );
 
   const reset = useCallback(() => {
@@ -562,38 +562,26 @@ function Editor() {
     [project, openProjectFolder],
   );
 
-  // Place one node of the armed kind at the clicked canvas point, then disarm the tool.
-  const onPaneClick = useCallback(
-    (event: ReactMouseEvent) => {
-      if (!tool) return;
-      const position = screenToFlowPosition({ x: event.clientX, y: event.clientY });
-      setTool(null);
+  // Adds one node of the given kind at a canvas point. Kinds are added from the right-click menu.
+  const addNodeAt = useCallback(
+    (kind: string, position: { x: number; y: number }) => {
       setDoc((d) => ({
         ...d,
         nodes: [
           ...d.nodes,
           {
-            id: newId(tool),
-            type: tool,
+            id: newId(kind),
+            type: kind,
             position,
             sourcePosition: Position.Right,
             targetPosition: Position.Left,
-            data: { ...defaultDataOf(tool) },
+            data: { ...defaultDataOf(kinds, kind) },
           },
         ],
       }));
     },
-    [tool, screenToFlowPosition, setDoc],
+    [kinds, setDoc],
   );
-
-  // Escape disarms the placement tool.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setTool(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
 
   // A dragged node keeps its space: the nodes it lands on are pushed out of the way, so nothing ends up overlapping.
   // One drag is one undo step: its frames share a merge key until the node is let go.
@@ -635,12 +623,12 @@ function Editor() {
   const onConnect = useCallback(
     (connection: Connection) => {
       if (!connection.source || !connection.target) return;
-      if (canConnect(doc.nodes, doc.edges, connection)) {
+      if (canConnect(kinds, doc.nodes, doc.edges, connection)) {
         setDoc((d) => {
           const type = d.nodes.find((n) => n.id === connection.target)?.type;
           // A 子图 or cluster input names its 入口 in the handle, and a named input names its own; other inputs take the next free slot.
-          const named = hasNamedInputs(type);
-          const targetHandle = named ? connection.targetHandle : nextInputHandle(type, connection.target!, d.edges);
+          const named = hasNamedInputs(kinds, type);
+          const targetHandle = named ? connection.targetHandle : nextInputHandle(kinds, type, connection.target!, d.edges);
           return { ...d, edges: addEdge({ ...connection, targetHandle }, d.edges) };
         });
         return;
@@ -651,16 +639,16 @@ function Editor() {
         setDoc((d) => ({ ...d, edges: replaceInput(d.edges, source, target, connection.targetHandle ?? undefined) }));
       }
     },
-    [doc, setDoc],
+    [kinds, doc, setDoc],
   );
 
   // React Flow only fires onConnect for a drop it considers valid. An occupied single-input target is
   // therefore valid here, so the drop reaches onConnect; onConnect then replaces only if the ring is full.
   const isValidConnection = useCallback(
     (connection: { source: string; target: string; targetHandle?: string | null }) =>
-      canConnect(doc.nodes, doc.edges, connection) ||
-      (connection.source !== connection.target && isOccupiedSingle(doc.nodes, doc.edges, connection.target)),
-    [doc],
+      canConnect(kinds, doc.nodes, doc.edges, connection) ||
+      (connection.source !== connection.target && isOccupiedSingle(kinds, doc.nodes, doc.edges, connection.target)),
+    [kinds, doc],
   );
   // 打组: wrap the selected nodes into one cluster. Nothing happens when the selection cannot be grouped.
   const cluster = useCallback(() => {
@@ -772,6 +760,12 @@ function Editor() {
         selected.length >= 2 && selected.every((n) => n.type !== CLUSTER && n.type !== BOUNDARY_IN && n.type !== BOUNDARY_OUT);
       const canUngroup = selected.some((n) => n.type === CLUSTER);
       const items: MenuItem[] = [];
+      const position = screenToFlowPosition({ x: event.clientX, y: event.clientY });
+      items.push({
+        label: '添加节点',
+        onSelect: () => {},
+        children: addableOf(kinds).map((k) => ({ label: k.label, onSelect: () => addNodeAt(k.type, position) })),
+      });
       items.push(
         { label: '打组', hint: 'Ctrl+G', disabled: !canGroup, onSelect: cluster },
         { label: '拆散', hint: 'Ctrl+Shift+G', disabled: !canUngroup, onSelect: uncluster },
@@ -795,7 +789,7 @@ function Editor() {
           { label: '网格排布', onSelect: () => arrangeNodes('grid') },
         ],
       });
-      if (clicked?.type === CALC_EXEC) {
+      if (clicked && hasCode(clicked.data)) {
         const execId = clicked.id;
         items.push({ label: '编辑代码', onSelect: () => setCodeNodeId(execId) });
       }
@@ -827,13 +821,13 @@ function Editor() {
       }
       setMenu({ x: event.clientX, y: event.clientY, items });
     },
-    [doc, setDoc, cluster, uncluster, copyNodeList, paste, arrangeNodes, updateNode, history, undo, redo, cut, selectAll],
+    [kinds, doc, setDoc, cluster, uncluster, copyNodeList, paste, arrangeNodes, updateNode, history, undo, redo, cut, selectAll, screenToFlowPosition, addNodeAt],
   );
 
   const closeMenu = useCallback(() => setMenu(null), []);
 
   // The dialog follows the live document; it closes by itself if the node is deleted.
-  const codeNode = codeNodeId ? doc.nodes.find((n) => n.id === codeNodeId && n.type === CALC_EXEC) : undefined;
+  const codeNode = codeNodeId ? doc.nodes.find((n) => n.id === codeNodeId && hasCode(n.data)) : undefined;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -946,20 +940,6 @@ function Editor() {
     [root, openExample, project, promptNewGraph],
   );
 
-  const pick = (kind: PaletteKind) => setTool((t) => (t === kind ? null : kind));
-  const toolButton = (kind: PaletteKind, label: string) => (
-    <button
-      key={kind}
-      type="button"
-      aria-pressed={tool === kind}
-      className={tool === kind ? 'armed' : undefined}
-      onClick={() => pick(kind)}
-    >
-      <PixelIcon kind={kind} />
-      {label}
-    </button>
-  );
-
   return (
     <CalcContext.Provider value={calcContext}>
       <div className="app">
@@ -1023,19 +1003,29 @@ function Editor() {
               </button>
             </div>
           </div>
-          <div className="shortcut-bar" role="toolbar" aria-label="快捷工具栏">
-            <div className="toolbar edit" role="group" aria-label="放置工具">
-              {toolButton(BOUNDARY_IN, '入口')}
-              {toolButton(BOUNDARY_OUT, '出口')}
-              {NODE_KINDS.filter((k) => k.palette).map((k) => toolButton(k.type, k.label))}
-              {toolButton(NOTE, '注释')}
-              {toolButton(GRAPH_REF, '子图')}
-              {toolButton(CALC_TEST_INPUT, '测试输入')}
-            </div>
-          </div>
+          <nav className="file-panel" aria-label="图文件">
+            {project.graphs.length > 0 ? (
+              project.graphs.map((graph) => (
+                <button
+                  key={graph}
+                  type="button"
+                  className="file-tab"
+                  aria-pressed={project.active === graph}
+                  title={graph}
+                  onClick={() => void project.selectGraph(graph)}
+                >
+                  {graphName(graph)}
+                </button>
+              ))
+            ) : (
+              <button type="button" className="file-tab" disabled title={MAIN_GRAPH}>
+                {graphName(MAIN_GRAPH)}
+              </button>
+            )}
+          </nav>
         </header>
         <main
-          className={`canvas${tool ? ' placing' : ''}`}
+          className="canvas"
           onMouseMove={(e) => {
             pointer.current = { x: e.clientX, y: e.clientY };
           }}
@@ -1063,7 +1053,7 @@ function Editor() {
               key={viewKey}
               nodes={flowNodes}
               edges={edges}
-              nodeTypes={nodeTypes}
+              nodeTypes={nodeTypesFor(project.usecase)}
               edgeTypes={edgeTypes}
               onNodesChange={onNodesChange}
               onEdgesChange={onEdgesChange}
@@ -1075,7 +1065,6 @@ function Editor() {
               onNodeContextMenu={(event, node) => openMenu(event, node.id)}
               onSelectionContextMenu={(event) => openMenu(event)}
               onPaneContextMenu={(event) => openMenu(event)}
-              onPaneClick={onPaneClick}
               selectionOnDrag
               panOnDrag={[1, 2]}
               deleteKeyCode={['Delete']}
@@ -1121,26 +1110,6 @@ function Editor() {
             </ReactFlow>
           </ProjectContext.Provider>
         </main>
-        <footer className="file-panel" aria-label="图文件">
-          {project.graphs.length > 0 ? (
-            project.graphs.map((graph) => (
-              <button
-                key={graph}
-                type="button"
-                className="file-tab"
-                aria-pressed={project.active === graph}
-                title={graph}
-                onClick={() => void project.selectGraph(graph)}
-              >
-                {graphName(graph)}
-              </button>
-            ))
-          ) : (
-            <button type="button" className="file-tab" disabled title={MAIN_GRAPH}>
-              {graphName(MAIN_GRAPH)}
-            </button>
-          )}
-        </footer>
         {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={closeMenu} />}
         {projectDialog && (
           <ProjectDialog

@@ -142,3 +142,11 @@ This page tracks what is actually implemented in the repository and where the co
 3. State-bound connector lifecycle: lease in task assignment, stateOps/checkpoint messages, resume support.
 4. Flow integration: batch mode node execution, channel wiring/stats in run events, artifact file store.
 5. UI: run history, event trace and checkpoint views on `/api/runs*` (run control and result following are done).
+
+## Node kinds per use case
+
+- System kinds are built in: `calcNumber`, `calcDelay`, `preview`, `note`, `boundaryIn`, `boundaryOut`, `graphRef`, `calcTestInput`, `cluster`. They are `SYSTEM_KINDS` in `engine/registry.ts`, and their components are in `src/nodeTypes.ts`.
+- Every other kind belongs to a use case, the example folder it is used in: `examples/<name>/kinds.ts` (engine side: ports, data, compute) and `examples/<name>/nodes.tsx` (canvas components and icons). A kind shared by use cases is copied into each of them.
+- `examples/kinds.ts` lists the use cases. A project gets the system kinds plus its use case's; the server sets this from the project folder (`usecaseOf`, `host.kinds`), and the browser gets `usecase` in the project state.
+- A node of a kind the project does not have draws as an unknown node, and the run reports `node.unknown_kind`.
+- Nodes are added from the right-click menu on the canvas. The palette is gone.

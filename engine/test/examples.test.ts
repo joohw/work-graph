@@ -1,3 +1,4 @@
+import { kindsOf } from '../../examples/kinds';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -24,6 +25,7 @@ function hostFor(base: string): Host {
       if (graph instanceof Fault) throw graph;
       return graph;
     },
+    kinds: kindsOf('llm-benchmark'),
     readWeights: (file) => {
       throw new Error(`no weights ${file}`);
     },

@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Host } from '../engine';
+import { kindsOf } from '../examples/kinds';
+import { usecaseOf } from './examples';
 import { listProjectJsonFiles, projectDir, readGraph, resolveProjectFile } from './project';
 
 // Weights are JSON files in the project folder when one is open, else in weights/ next to the server
@@ -56,6 +58,10 @@ function readWeights(file: string): Record<string, unknown> {
 
 // What the engine may read outside the graph: other graph files in the project, and weight files.
 export const host: Host = {
+  // Read on every use: the kinds follow the project folder open now.
+  get kinds() {
+    return kindsOf(usecaseOf(projectDir()));
+  },
   readModule: (file) => readGraph(file),
   readWeights,
 };

@@ -1,3 +1,4 @@
+import { allKinds } from '../../examples/kinds';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { contextFor, runGraph, type EdgeRecord, type GraphRecord, type Host, type NodeRecord } from '../index';
@@ -8,6 +9,7 @@ const host: Host = {
   readModule: (file) => {
     throw new Error(`no module ${file}`);
   },
+  kinds: allKinds(),
   readWeights: (file) => {
     throw new Error(`no weights ${file}`);
   },

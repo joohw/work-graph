@@ -1,3 +1,4 @@
+import { allKinds } from '../../examples/kinds';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -9,6 +10,7 @@ const host: Host = {
   readModule: (file) => {
     throw new Error(`no module ${file}`);
   },
+  kinds: allKinds(),
   readWeights: (file) => {
     throw new Error(`no weights ${file}`);
   },

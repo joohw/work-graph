@@ -1,7 +1,7 @@
 import { isGraphRecord } from './blocks';
 import { idsOf, newId, readGraph, FORMAT_NAME, FORMAT_VERSION } from './document';
 import { checkConnection, inputOf, shapeOf, type NodePorts } from './ports';
-import { kindOf } from './registry';
+import { kindOf, type KindSpec } from './registry';
 import { groupNodes, ungroupNode } from './structure';
 import { Fault, type EdgeRecord, type GraphRecord, type Host, type NodeRecord } from './types';
 
@@ -91,7 +91,7 @@ function inScope(
 function editLevel(level: GraphRecord, command: EditCommand, ctx: CommandContext, fresh: Fresh): Step | Fault {
   switch (command.name) {
     case 'node.add':
-      return addNode(level, command.payload, fresh);
+      return addNode(level, command.payload, ctx.host.kinds, fresh);
     case 'node.move':
       return moveNodes(level, command.payload.moves);
     case 'node.setData':
@@ -124,8 +124,8 @@ function hasNode(level: GraphRecord, id: string): boolean {
   return level.nodes.some((n) => n.id === id);
 }
 
-function addNode(level: GraphRecord, p: { kind: string; position: Point; data?: Data }, fresh: Fresh): Step | Fault {
-  const kind = kindOf(p.kind);
+function addNode(level: GraphRecord, p: { kind: string; position: Point; data?: Data }, kinds: readonly KindSpec[], fresh: Fresh): Step | Fault {
+  const kind = kindOf(kinds, p.kind);
   if (!kind) return new Fault('node.unknown_kind', `未知的节点类型：${p.kind}`);
   if (kind.type === 'cluster') return new Fault('document.invalid', '集群只能用打组创建');
   const id = fresh(kind.type);

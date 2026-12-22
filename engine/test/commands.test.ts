@@ -1,3 +1,4 @@
+import { allKinds } from '../../examples/kinds';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applyCommand, contextFor, runGraph, type Applied, type Command, type CommandContext, type GraphRecord, type Host } from '../index';
@@ -7,6 +8,7 @@ const host: Host = {
   readModule: (file) => {
     throw new Error(`no module ${file}`);
   },
+  kinds: allKinds(),
   readWeights: (file) => {
     throw new Error(`no weights ${file}`);
   },
@@ -50,7 +52,7 @@ test('adding a node gives it a fresh id, the kind defaults, and the data given',
   const node = out.graph.nodes[0];
   assert.match(node.id, /^calcNumber-/);
   assert.equal(out.result.id, node.id);
-  assert.deepEqual(node.data, { value: 7, initial: 1 });
+  assert.deepEqual(node.data, { label: '数字', value: 7, initial: 1 });
   assert.deepEqual(node.position, { x: 1, y: 2 });
   assert.equal(before.nodes.length, 0, 'the input graph is not changed');
 });
@@ -76,7 +78,7 @@ test('a refused command leaves the graph as it was', () => {
 test('setting data merges the patch into the node data', () => {
   const one = add(empty(), 'calcNumber', { value: 1 });
   const out = apply(one.graph, { name: 'node.setData', payload: { id: one.id, patch: { value: 4 } } });
-  assert.deepEqual(out.graph.nodes[0].data, { value: 4, initial: 1 });
+  assert.deepEqual(out.graph.nodes[0].data, { label: '数字', value: 4, initial: 1 });
 });
 
 test('removing a node removes the edges that touch it', () => {
