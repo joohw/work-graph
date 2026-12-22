@@ -101,12 +101,20 @@ button:disabled {
 .canvas {
   flex: 1;
   min-height: 0;
-  background: var(--background);
+  /* Canvas sits one step below the cards in light mode; in dark mode the page background is already the deepest step. */
+  --canvas-background: var(--secondary);
+  background: var(--canvas-background);
+}
+
+@media (prefers-color-scheme: dark) {
+  .canvas {
+    --canvas-background: var(--background);
+  }
 }
 
 /* Keep React Flow's own chrome in the theme. */
 .react-flow {
-  --xy-background-color: var(--background);
+  --xy-background-color: var(--canvas-background);
   --xy-background-pattern-dots-color-default: var(--border);
   --xy-edge-stroke-default: var(--muted-foreground);
   --xy-edge-stroke-width-default: 3px;
@@ -146,7 +154,7 @@ button:disabled {
   display: flex;
   align-items: center;
   justify-content: center;
-  border: var(--border-width) solid var(--border);
+  border: var(--border-width) solid var(--input);
   border-radius: var(--panel-radius);
   background: var(--card);
   color: var(--card-foreground);
@@ -224,7 +232,7 @@ button:disabled {
   justify-content: center;
   width: 160px;
   padding: 8px 14px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--input);
   border-radius: var(--panel-radius);
   background: var(--card);
   color: var(--card-foreground);
@@ -381,7 +389,7 @@ button:disabled {
   max-width: 260px;
   min-height: 64px;
   padding: 12px 14px;
-  border: none;
+  border: var(--border-width) solid var(--input);
   border-radius: var(--panel-radius);
   background: var(--card);
   color: var(--card-foreground);
@@ -667,6 +675,7 @@ button:disabled {
   min-width: 120px;
   max-width: 260px;
   padding: 6px 8px;
+  border: var(--border-width) solid var(--input);
   border-radius: var(--control-radius);
   background: var(--secondary);
   color: var(--foreground);
