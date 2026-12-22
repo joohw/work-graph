@@ -201,6 +201,62 @@ test('a node is reported running from its start until it settles, and is not a r
   assert.ok(began >= 0 && settled > began, 'the running event comes before the settled result');
 });
 
+test('a paused start holds until a layer step runs one layer, and holds at the next layer', async () => {
+  const store = new MemoryRunStore();
+  const runs = new RunManager({ store, host });
+  const started = await runs.start(
+    'play',
+    {
+      nodes: [node('a', 'calcNumber', { value: 1 }), node('b', 'calcNumber', { value: 2 }), node('c', 'calcAdd')],
+      edges: [wire('e1', 'a', 'c', 'in-0'), wire('e2', 'b', 'c', 'in-1')],
+    },
+    { paused: true },
+  );
+  assert.equal(started.status, 'paused');
+
+  await runs.stepLayer(started.id);
+  await poll(async () => {
+    const run = await runs.get(started.id);
+    return run?.status === 'paused' && run.report?.nodes.a?.state === 'done' && run.report?.nodes.b?.state === 'done';
+  });
+  assert.equal((await runs.get(started.id))?.report?.nodes.c, undefined, 'the next layer has not started');
+
+  await runs.stepLayer(started.id);
+  const done = await runs.wait(started.id);
+  assert.equal(done?.status, 'succeeded');
+  assert.equal(done?.report?.nodes.c?.value, 3);
+});
+
+test('a node step runs a block and its inner nodes as one step', async () => {
+  const store = new MemoryRunStore();
+  const runs = new RunManager({ store, host });
+  const inner: GraphRecord = {
+    nodes: [node('in1', 'boundaryIn', { type: 'matrix' }), node('tr', 'calcTranspose'), node('out1', 'boundaryOut', { type: 'matrix' })],
+    edges: [wire('ie1', 'in1', 'tr', 'in'), wire('ie2', 'tr', 'out1')],
+  };
+  const started = await runs.start(
+    'play',
+    {
+      nodes: [node('m', 'calcMatrix', { text: '1 2' }), node('c1', 'cluster', { label: 'Cluster', graph: inner }), node('t', 'calcTranspose')],
+      edges: [wire('e1', 'm', 'c1', 'in-in1'), wire('e2', 'c1', 't', 'in', 'out-out1')],
+    },
+    { paused: true },
+  );
+
+  await runs.step(started.id);
+  await poll(async () => (await runs.get(started.id))?.report?.nodes.m?.state === 'done');
+  assert.equal((await runs.get(started.id))?.report?.nodes.c1, undefined, 'the block has not started');
+
+  await runs.step(started.id);
+  await poll(async () => {
+    const run = await runs.get(started.id);
+    return run?.status === 'paused' && run.report?.nodes.c1?.state === 'done';
+  });
+  const current = await runs.get(started.id);
+  assert.equal(current?.report?.nodes['c1/tr']?.state, 'done', 'the inner nodes ran with their block');
+  assert.equal(current?.report?.nodes.t, undefined, 'the node after the block has not started');
+});
+
 test('stop cancels a running exec child and ends the run stopped', async () => {
   const store = new MemoryRunStore();
   const runs = new RunManager({ store, host });

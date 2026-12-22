@@ -68,12 +68,13 @@ async function jsonRequest<T>(url: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
-// Start a persistent run (returns immediately with a run id) so it can be paused/resumed.
-export async function startRun(doc: GraphDocument, mode: 'play' | 'test' = 'play'): Promise<PersistentRun> {
+// Start a persistent run (returns immediately with a run id) so it can be paused, stepped and resumed. A paused start
+// holds before its first node.
+export async function startRun(doc: GraphDocument, mode: 'play' | 'test' = 'play', paused = false): Promise<PersistentRun> {
   const body = await jsonRequest<{ run: PersistentRun }>('/api/runs', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ mode, graph: serializeDocument(doc) }),
+    body: JSON.stringify({ mode, graph: serializeDocument(doc), paused }),
   });
   return body.run;
 }
@@ -111,6 +112,18 @@ export async function resumeRun(id: string): Promise<PersistentRun> {
   const body = await jsonRequest<{ run: PersistentRun }>(`/api/runs/${encodeURIComponent(id)}/resume`, {
     method: 'POST',
   });
+  return body.run;
+}
+
+// Runs the next top-level node (with its block) of a paused run.
+export async function stepNode(id: string): Promise<PersistentRun> {
+  const body = await jsonRequest<{ run: PersistentRun }>(`/api/runs/${encodeURIComponent(id)}/step`, { method: 'POST' });
+  return body.run;
+}
+
+// Runs the nodes of the next layer of a paused run.
+export async function stepLayer(id: string): Promise<PersistentRun> {
+  const body = await jsonRequest<{ run: PersistentRun }>(`/api/runs/${encodeURIComponent(id)}/layer`, { method: 'POST' });
   return body.run;
 }
 

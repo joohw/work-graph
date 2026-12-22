@@ -1,6 +1,6 @@
 import { contextFor } from './context';
 import { newId } from './document';
-import { runGraph } from './graph';
+import { layersOf, runGraph } from './graph';
 import type { StateScope, StateValue } from './state';
 import {
   Fault,
@@ -107,6 +107,8 @@ export interface RunManagerOptions {
 export interface StartOptions {
   runId?: string;
   retryOf?: string;
+  // Start holding before the first node, so the run is advanced by step or layer commands.
+  paused?: boolean;
 }
 
 const TERMINAL: ReadonlySet<RunStatus> = new Set<RunStatus>(['stopped', 'succeeded', 'failed']);
@@ -156,15 +158,22 @@ export class MemoryRunStore implements RunStore {
   }
 }
 
-// Gates node starts. Pausing waits before the next node; step lets exactly one more node run; cancel aborts the
-// current signal and wakes any waiter so it can throw run.cancelled.
+// Gates node starts. Pausing waits before the next node. A node step lets one top-level node run, with the nodes of its
+// block; a layer step lets the nodes of one layer run and holds at the first node of the next. Cancel aborts the current
+// signal and wakes any waiter so it can throw run.cancelled.
 class RunGate {
   readonly controller = new AbortController();
   private paused = false;
+  // Top-level nodes a node step may still start. Infinite when the run is not stepping.
   private budget = Number.POSITIVE_INFINITY;
+  // The layer a layer step is running, set by its first node. Undefined when the run is not stepping by layer.
+  private layer: { rank?: number } | undefined;
   private waiters: Array<() => void> = [];
 
-  constructor(private readonly onAutoPause: () => void) {}
+  constructor(
+    private readonly layers: ReadonlyMap<string, number>,
+    private readonly onAutoPause: () => void,
+  ) {}
 
   pause(): void {
     this.paused = true;
@@ -173,28 +182,49 @@ class RunGate {
   resume(): void {
     this.paused = false;
     this.budget = Number.POSITIVE_INFINITY;
+    this.layer = undefined;
     this.release();
   }
 
   step(): void {
     this.paused = false;
     this.budget = 1;
+    this.layer = undefined;
+    this.release();
+  }
+
+  stepLayer(): void {
+    this.paused = false;
+    this.budget = Number.POSITIVE_INFINITY;
+    this.layer = {};
     this.release();
   }
 
   cancel(): void {
     this.paused = false;
     this.budget = Number.POSITIVE_INFINITY;
+    this.layer = undefined;
     this.controller.abort();
     this.release();
   }
 
-  async beforeNode(): Promise<void> {
+  async beforeNode(id: string, path: readonly string[]): Promise<void> {
     for (;;) {
       if (this.controller.signal.aborted) throw new Fault('run.cancelled', '运行已停止');
-      if (!this.paused && this.budget > 0) {
-        if (this.budget !== Number.POSITIVE_INFINITY) this.budget -= 1;
-        return;
+      if (!this.paused) {
+        // Nodes inside a block belong to their block's step; only a pause holds them.
+        if (path.length > 0) return;
+        if (this.layer) {
+          const layer = this.layers.get(id) ?? 0;
+          this.layer.rank ??= layer;
+          if (layer === this.layer.rank) return;
+          this.layer = undefined;
+          this.paused = true;
+          this.onAutoPause();
+        } else if (this.budget > 0) {
+          if (this.budget !== Number.POSITIVE_INFINITY) this.budget -= 1;
+          return;
+        }
       }
       await new Promise<void>((resolve) => {
         this.waiters.push(resolve);
@@ -202,7 +232,8 @@ class RunGate {
     }
   }
 
-  afterNode(): void {
+  afterNode(path: readonly string[]): void {
+    if (path.length > 0 || this.layer) return;
     if (this.budget === 0) {
       this.paused = true;
       this.onAutoPause();
@@ -311,7 +342,8 @@ export class RunManager {
     this.active.set(id, active);
     await this.enqueue(active, 'run.state', { state: 'pending' });
     record.startedAt = this.now();
-    await this.setStatus(active, 'running');
+    if (options.paused) active.gate.pause();
+    await this.setStatus(active, options.paused ? 'paused' : 'running');
     void this.execute(active);
     return clone(record);
   }
@@ -403,6 +435,17 @@ export class RunManager {
     return clone(active.record);
   }
 
+  // Runs the nodes of the next layer, then pauses before the first node of the layer after it.
+  async stepLayer(id: string): Promise<RunRecord> {
+    const active = await this.requireActive(id);
+    if (active.record.status !== 'paused') {
+      throw new Fault('run.state', `当前状态不能按层单步：${active.record.status}`);
+    }
+    active.gate.stepLayer();
+    await this.setStatus(active, 'running');
+    return clone(active.record);
+  }
+
   async stop(id: string): Promise<RunRecord> {
     const active = this.active.get(id);
     if (!active) {
@@ -482,7 +525,7 @@ export class RunManager {
       resolveDone = resolve;
     });
     let active!: ActiveRun;
-    const gate = new RunGate(() => {
+    const gate = new RunGate(layersOf(record.graph), () => {
       if (active.finished || active.record.status !== 'running') return;
       void this.setStatus(active, 'paused');
     });
@@ -559,12 +602,12 @@ export class RunManager {
     const control: RunControl = {
       signal: gate.controller.signal,
       beforeNode: async (id, path) => {
-        await gate.beforeNode();
+        await gate.beforeNode(id, path);
         await this.begin(active, id, path);
       },
       afterNode: (id, path) => {
         active.running.delete(keyOf(path, id));
-        gate.afterNode();
+        gate.afterNode(path);
       },
       onNode: (key, result) => this.onResult(active, 'nodes', key, result),
       onPort: (key, result) => this.onResult(active, 'ports', key, result),

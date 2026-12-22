@@ -53,7 +53,9 @@ When several nodes are ready, the engine runs them by rank, then by `id`. A node
 - `run.start` creates a persistent run from a snapshot of the graph and starts it. `POST /api/runs` returns the `running` record; `POST /api/run` and `/api/test` await completion for compatibility.
 - `pause` puts the gate in the paused state. Every top-level node start checks the gate before running; a node already running is allowed to finish. `pause` can be called on a `running` or `paused` run.
 - `resume` releases the gate and returns a paused run to `running`.
-- `step` requires a paused run. It releases the gate for exactly one node, then pauses before the next node. If the stepped node was the last node, the run finishes `succeeded` or `failed`.
+- `step` requires a paused run. It releases the gate for exactly one top-level node, and the nodes inside a block run with it; then it pauses before the next top-level node. If the stepped node was the last node, the run finishes `succeeded` or `failed`.
+- `layer` requires a paused run. It runs every node of the next layer, then pauses before the first node of the following layer. Layers are the same as the engine's order: nodes run in rank order, so each layer is one run of consecutive nodes.
+- A run started with `paused: true` holds before its first node, so the first `step` or `layer` runs the first node or layer.
 - `stop` sets `stopping`, aborts the run signal, and kills a running `calcExec` child. A node aborted this way records `run.cancelled`; the run ends `stopped` rather than `failed`.
 - `retry` creates a new run from the finished run's stored graph snapshot and sets `retryOf`. It does not mutate the old run.
 - Run events (`run.state`, `node.state`, `port.state`, `run.finished`) are persisted in sequence order. See [events.md](events.md).

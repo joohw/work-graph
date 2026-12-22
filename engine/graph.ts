@@ -190,6 +190,35 @@ function orderOf(plans: Map<string, Plan>, edges: EdgeRecord[]): string[] {
   return order.filter((id) => plans.get(id)?.kind?.role !== 'note');
 }
 
+// The layer of each top-level node: the length of the longest path from a node with no inputs. It is the rank orderOf
+// sorts by, so the nodes of one layer run next to each other, and a layer is one step of a layer run.
+export function layersOf(graph: GraphRecord): Map<string, number> {
+  const layer = new Map<string, number>();
+  const pending = new Map<string, number>();
+  const after = new Map<string, string[]>();
+  for (const node of graph.nodes) {
+    layer.set(node.id, 0);
+    pending.set(node.id, 0);
+    after.set(node.id, []);
+  }
+  for (const edge of graph.edges) {
+    if (!pending.has(edge.target) || !after.has(edge.source)) continue;
+    pending.set(edge.target, (pending.get(edge.target) ?? 0) + 1);
+    after.get(edge.source)?.push(edge.target);
+  }
+  const ready = [...pending].filter(([, count]) => count === 0).map(([id]) => id);
+  while (ready.length > 0) {
+    const id = ready.shift() as string;
+    for (const next of after.get(id) ?? []) {
+      layer.set(next, Math.max(layer.get(next) ?? 0, (layer.get(id) ?? 0) + 1));
+      const left = (pending.get(next) ?? 0) - 1;
+      pending.set(next, left);
+      if (left === 0) ready.push(next);
+    }
+  }
+  return layer;
+}
+
 async function runLevel(graph: GraphRecord, frame: Frame): Promise<Scope> {
   const plans = planLevel(graph, frame.ctx.host, frame.modules);
   const order = orderOf(plans, graph.edges);

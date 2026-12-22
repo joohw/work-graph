@@ -41,7 +41,7 @@ Implemented local HTTP routes:
 
 | Method and path | Body / query | Result |
 | --- | --- | --- |
-| `POST /api/runs` | `{ graph: { nodes, edges }, mode?: "play" \| "test" }` | `{ run }`. Starts a run and returns immediately with status `running`. |
+| `POST /api/runs` | `{ graph: { nodes, edges }, mode?: "play" \| "test", paused?: boolean }` | `{ run }`. Starts a run and returns immediately with status `running`, or `paused` when `paused` is true (it then holds before its first node). |
 | `GET /api/runs` | none | `{ runs }`: summaries, newest first. |
 | `GET /api/runs/:id` | none | `{ run }`: status, snapshot, partial/final report, error. |
 | `GET /api/runs/:id/result` | none | `{ run, running, result, error? }`: the result settled so far (final once the run has ended) and `running`, the keys of the nodes executing now. `error` is set only when a stopped run, or a failed run that settled no node, has no usable result. |
@@ -50,7 +50,8 @@ Implemented local HTTP routes:
 | `GET /api/runs/:id/checkpoints` | none | `{ checkpoints }`: checkpoints recorded for the run, oldest first. |
 | `POST /api/runs/:id/pause` | none | `{ run }`. Holds before the next node. |
 | `POST /api/runs/:id/resume` | none | `{ run }`. Continues a paused run. |
-| `POST /api/runs/:id/step` | none | `{ run }`. Runs one node, then pauses again (paused runs only). |
+| `POST /api/runs/:id/step` | none | `{ run }`. Runs the next top-level node (a block with its inner nodes counts as one), then pauses again (paused runs only). |
+| `POST /api/runs/:id/layer` | none | `{ run }`. Runs the nodes of the next layer, then pauses before the first node of the layer after it (paused runs only). |
 | `POST /api/runs/:id/stop` | none | `{ run }`. Cancels; aborts a running exec child. |
 | `POST /api/runs/:id/retry` | none | `{ run }`. Starts a new run from the finished run's snapshot with `retryOf` set. |
 
@@ -62,7 +63,8 @@ Control timing:
 
 - `pause` takes effect before the next node starts; a node already running is allowed to finish.
 - `stop` aborts the control signal; `calcExec` kills its child process. A cancelled node records `run.cancelled` and the run ends `stopped`.
-- `step` requires a paused run, runs one node, then pauses again.
+- `step` requires a paused run, runs one top-level node (and the inner nodes of a block) and pauses again.
+- `layer` requires a paused run, runs one layer and pauses before the next. A layer is the set of nodes with the same longest path from a node with no inputs.
 - When the server starts, `RunManager.recover()` marks runs left in `pending`, `running`, `paused`, or `stopping` as `stopped` with `run.interrupted`.
 
 ## Project commands

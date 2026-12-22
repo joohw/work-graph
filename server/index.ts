@@ -182,7 +182,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && route === '/api/runs') {
-      const body = (await readJson(req)) as { mode?: unknown; graph?: unknown } | null;
+      const body = (await readJson(req)) as { mode?: unknown; graph?: unknown; paused?: unknown } | null;
       if (body?.mode !== undefined && body.mode !== 'play' && body.mode !== 'test') {
         send(res, 400, { error: 'mode 只能是 play 或 test' });
         return;
@@ -192,11 +192,13 @@ const server = createServer(async (req, res) => {
         send(res, 400, { error: '缺少有效的 graph' });
         return;
       }
-      send(res, 200, { run: await runs.start(body?.mode === 'test' ? 'test' : 'play', graph) });
+      send(res, 200, {
+        run: await runs.start(body?.mode === 'test' ? 'test' : 'play', graph, { paused: body?.paused === true }),
+      });
       return;
     }
 
-    const runRoute = /^\/api\/runs\/([^/]+)(?:\/(events|checkpoints|result|pause|resume|step|stop|retry))?$/.exec(route);
+    const runRoute = /^\/api\/runs\/([^/]+)(?:\/(events|checkpoints|result|pause|resume|step|layer|stop|retry))?$/.exec(route);
     if (runRoute) {
       const id = decodeURIComponent(runRoute[1]);
       const action = runRoute[2];
@@ -258,9 +260,11 @@ const server = createServer(async (req, res) => {
               ? await runs.resume(id)
               : action === 'step'
                 ? await runs.step(id)
-                : action === 'stop'
-                  ? await runs.stop(id)
-                  : await runs.retry(id);
+                : action === 'layer'
+                  ? await runs.stepLayer(id)
+                  : action === 'stop'
+                    ? await runs.stop(id)
+                    : await runs.retry(id);
         send(res, 200, { run });
         return;
       }
