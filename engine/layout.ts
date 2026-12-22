@@ -1,4 +1,4 @@
-// Positions of nodes on one graph level: separation while a node is dragged, and the layered layout.
+// Positions of nodes on one graph level: the layered layout.
 // Pure geometry. Positions are top-left corners in canvas units; the view turns its nodes into items and back.
 
 export interface Point {
@@ -17,63 +17,11 @@ export interface LayoutLink {
   target: string;
 }
 
-// The least space kept between two nodes that a drag keeps apart.
-export const SEPARATION_GAP = 24;
-const MAX_PASSES = 50;
 const LAYER_GAP: Point = { x: 96, y: 40 };
 const BARYCENTER_PASSES = 4;
 
-type Box = LayoutItem;
-
 function originOf(items: LayoutItem[]): Point {
   return { x: Math.min(...items.map((i) => i.x)), y: Math.min(...items.map((i) => i.y)) };
-}
-
-// Moves `mover` along the axis of the smaller overlap until it clears `other` by `gap`. Returns false if they do not overlap.
-function pushOut(mover: Box, other: Box, gap: number): boolean {
-  const overlapX = Math.min(mover.x + mover.width, other.x + other.width) + gap - Math.max(mover.x, other.x);
-  const overlapY = Math.min(mover.y + mover.height, other.y + other.height) + gap - Math.max(mover.y, other.y);
-  if (overlapX <= 0 || overlapY <= 0) return false;
-  if (overlapX <= overlapY) {
-    const side = mover.x + mover.width / 2 >= other.x + other.width / 2 ? 1 : -1;
-    mover.x += side * overlapX;
-  } else {
-    const side = mover.y + mover.height / 2 >= other.y + other.height / 2 ? 1 : -1;
-    mover.y += side * overlapY;
-  }
-  return true;
-}
-
-// Keeps the fixed nodes (the ones a drag holds) apart from the rest. A node that overlaps a fixed node, or one that was
-// pushed, is moved out of it, and the nodes it then hits are pushed in turn. Overlaps between nodes that nothing moved
-// are left alone. Returns the nodes that moved, with their new positions.
-export function separate(items: LayoutItem[], fixed: ReadonlySet<string>, gap = SEPARATION_GAP): Map<string, Point> {
-  const boxes: Box[] = items.map((i) => ({ ...i }));
-  const active = new Set(boxes.filter((b) => fixed.has(b.id)).map((b) => b.id));
-  for (let pass = 0; pass < MAX_PASSES; pass++) {
-    let moved = false;
-    for (let i = 0; i < boxes.length; i++) {
-      for (let j = i + 1; j < boxes.length; j++) {
-        const a = boxes[i];
-        const b = boxes[j];
-        const aFixed = fixed.has(a.id);
-        const bFixed = fixed.has(b.id);
-        if ((aFixed && bFixed) || (!active.has(a.id) && !active.has(b.id))) continue;
-        const mover = aFixed ? b : bFixed ? a : active.has(a.id) ? b : a;
-        const other = mover === a ? b : a;
-        if (pushOut(mover, other, gap)) {
-          active.add(mover.id);
-          moved = true;
-        }
-      }
-    }
-    if (!moved) break;
-  }
-  const pushed = new Map<string, Point>();
-  boxes.forEach((box, i) => {
-    if (box.x !== items[i].x || box.y !== items[i].y) pushed.set(box.id, { x: Math.round(box.x), y: Math.round(box.y) });
-  });
-  return pushed;
 }
 
 // Wires that close a cycle. A depth-first walk from the top-left nodes finds them: a wire into a node still on the

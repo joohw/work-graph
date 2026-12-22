@@ -68,7 +68,7 @@ import { CalcContext } from './calc/context';
 import { newId } from '../engine/document';
 import { BOUNDARY_IN, BOUNDARY_OUT, CLUSTER } from './graph/boundary';
 import { graphName } from './graph/name';
-import { arrange, keepApart } from './graph/arrange';
+import { arrange } from './graph/arrange';
 import { UndoStack, type EditOptions } from './graph/history';
 import {
   docAt,
@@ -777,7 +777,6 @@ function Editor() {
     [kinds, setDoc],
   );
 
-  // A dragged node keeps its space: the nodes it lands on are pushed out of the way, so nothing ends up overlapping.
   // One drag is one undo step: its frames share a merge key until the node is let go.
   const dragKey = useRef<string | null>(null);
   const dragCount = useRef(0);
@@ -791,11 +790,7 @@ function Editor() {
         if (!dragging) dragKey.current = null;
       }
       setDoc(
-        (d) => {
-          const nodes = applyNodeChanges(changes, d.nodes);
-          const moved = new Set(changes.flatMap((c) => (c.type === 'position' && c.position ? [c.id] : [])));
-          return { ...d, nodes: moved.size > 0 ? keepApart(nodes, moved) : nodes };
-        },
+        (d) => ({ ...d, nodes: applyNodeChanges(changes, d.nodes) }),
         changes.some((c) => c.type !== 'select' && c.type !== 'dimensions') ? { merge } : { track: 'skip' },
       );
     },
