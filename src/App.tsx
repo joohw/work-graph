@@ -26,16 +26,28 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { CodeDialog } from './calc/CodeDialog';
+import { AlertDialog } from './AlertDialog';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { HoldTracker } from './HoldTracker';
 import type { HoldLatest } from './useHoldToReplace';
 import { NOTE } from './NoteNode';
-import { CALC_DELAY, CALC_EXEC, CALC_TEST_INPUT, NODE_KINDS, canConnect, hasNamedInputs, isOccupiedSingle, kindOf, nextInputHandle, replaceInput, testBindingEdges, testEntries, type CalcValue, type ExecData, type RunResult } from './calc/calc';
-import { runGraph, testGraph } from './calc/api';
+import { CALC_DELAY, CALC_EXEC, CALC_TEST_INPUT, NODE_KINDS, canConnect, hasNamedInputs, isOccupiedSingle, kindOf, nextInputHandle, replaceInput, testBindingEdges, testEntries, type CalcValue, type ExecData } from './calc/calc';
+import {
+  getRunResult,
+  isRunEnded,
+  pauseRun,
+  resumeRun,
+  startRun,
+  stepLayer,
+  stepNode,
+  stopRun,
+  type RunProgress,
+} from './calc/api';
 import { CalcContext } from './calc/context';
 import { newId } from '../engine/document';
 import { BOUNDARY_IN, BOUNDARY_OUT, CLUSTER } from './graph/boundary';
 import { arrange, keepApart, type ArrangeKind } from './graph/arrange';
+import { UndoStack, type EditOptions } from './graph/history';
 import {
   docAt,
   groupDocument,
@@ -60,6 +72,7 @@ import { EXAMPLES } from './examples';
 import { lastRunKey, loadLastRun, saveLastRun, clearLastRun } from './graph/lastRun';
 import { loadViewport, saveViewport, viewportKey } from './graph/viewport';
 import { PixelIcon } from './calc/PixelIcon';
+import { LayerIcon, PauseIcon, PlayIcon, ResetIcon, StepIcon } from './PlaybackIcons';
 import { copyNodes, pasteClipboard, type Clipboard } from './graph/clipboard';
 import { nodeTypes } from './nodeTypes';
 import { examplePath } from './project/api';
@@ -74,16 +87,7 @@ type PaletteKind = string;
 // Play runs the graph from its own sources; test feeds its test inputs to its 入口 nodes.
 type RunMode = 'play' | 'test';
 
-// Minimum time the running state stays visible before a one-shot result is shown.
-const RUN_FEEDBACK_MS = 450;
 const NO_IDS: ReadonlySet<string> = new Set<string>();
-
-function without(ids: ReadonlySet<string>, id: string): ReadonlySet<string> {
-  if (!ids.has(id)) return ids;
-  const next = new Set(ids);
-  next.delete(id);
-  return next;
-}
 
 // Data a new node starts with. Calculator kinds come from their NODE_KINDS entry.
 const placedData: Record<string, Record<string, unknown>> = {
@@ -109,99 +113,26 @@ interface PointerLike {
   clientY: number;
 }
 
-// One stepped run: the backend's full answer, revealed one top-level node per click.
-interface StepSession {
-  signature: string;
-  result: RunResult;
-  order: string[];
-  cursor: number;
-}
+// Which step a stepping run advances: one top-level node, or one layer.
+type StepUnit = 'node' | 'layer';
 
-// One layer-stepped run: each click reveals every node of the next structural layer.
-interface LayerSession {
-  signature: string;
-  result: RunResult;
-  layers: string[][];
-  cursor: number;
-}
-
-// Whether a result key belongs to a node: its own value, one of its ports, or a node inside it.
-function isUnder(key: string, id: string): boolean {
-  return key === id || key.startsWith(`${id}/`) || key.startsWith(`${id}:`);
-}
-
-// Whether a result key belongs to any node of a layer (or something inside one of them).
-function isUnderAny(key: string, ids: readonly string[]): boolean {
-  return ids.some((id) => isUnder(key, id));
-}
-
-// Structural layers of a graph: nodes with no inputs first, then nodes whose predecessors are all placed.
-function stepLayers(nodes: Node[], edges: readonly { source: string; target: string }[]): string[][] {
-  const ids = new Set(nodes.map((n) => n.id));
-  const pending = new Map<string, number>();
-  const after = new Map<string, string[]>();
-  for (const n of nodes) {
-    pending.set(n.id, 0);
-    after.set(n.id, []);
-  }
-  for (const e of edges) {
-    if (!ids.has(e.source) || !ids.has(e.target)) continue;
-    pending.set(e.target, (pending.get(e.target) ?? 0) + 1);
-    after.get(e.source)?.push(e.target);
-  }
-  let ready = nodes.filter((n) => pending.get(n.id) === 0).map((n) => n.id);
-  const layers: string[][] = [];
-  while (ready.length > 0) {
-    const current = [...ready].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-    layers.push(current);
-    ready = [];
-    for (const id of current) {
-      for (const next of after.get(id) ?? []) {
-        const left = (pending.get(next) ?? 0) - 1;
-        pending.set(next, left);
-        if (left === 0) ready.push(next);
-      }
-    }
-  }
-  return layers;
-}
-
-// Top-level node order used by a run: rank (longest path from a source), then id.
-function stepOrder(nodes: Node[], edges: readonly { source: string; target: string }[]): string[] {
-  const ids = new Set(nodes.map((n) => n.id));
-  const pending = new Map<string, number>();
-  const after = new Map<string, string[]>();
-  const rank = new Map<string, number>();
-  for (const n of nodes) {
-    pending.set(n.id, 0);
-    after.set(n.id, []);
-    rank.set(n.id, 0);
-  }
-  for (const e of edges) {
-    if (!ids.has(e.source) || !ids.has(e.target)) continue;
-    pending.set(e.target, (pending.get(e.target) ?? 0) + 1);
-    after.get(e.source)?.push(e.target);
-  }
-  const ready = nodes.filter((n) => pending.get(n.id) === 0).map((n) => n.id);
-  const order: string[] = [];
-  while (ready.length > 0) {
-    ready.sort((a, b) => (rank.get(a) ?? 0) - (rank.get(b) ?? 0) || (a < b ? -1 : a > b ? 1 : 0));
-    const id = ready.shift() as string;
-    order.push(id);
-    for (const next of after.get(id) ?? []) {
-      rank.set(next, Math.max(rank.get(next) ?? 0, (rank.get(id) ?? 0) + 1));
-      const left = (pending.get(next) ?? 0) - 1;
-      pending.set(next, left);
-      if (left === 0) ready.push(next);
-    }
-  }
-  return order;
-}
+// Active persistent run while it can still be paused/resumed.
+type ActiveRunState = { id: string; status: 'running' | 'paused' };
 
 // Typing in a field keeps its own copy and paste.
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
+}
+
+// Two documents hold the same nodes and wires, object for object. An edit that changes nothing is not recorded.
+function sameLevel(a: GraphDocument, b: GraphDocument): boolean {
+  return (
+    a.nodes.length === b.nodes.length &&
+    a.edges.length === b.edges.length &&
+    a.nodes.every((n, i) => n === b.nodes[i]) &&
+    a.edges.every((e, i) => e === b.edges[i])
+  );
 }
 
 function folderName(path: string): string {
@@ -215,6 +146,10 @@ function graphName(path: string): string {
 
 function Editor() {
   const [root, setRoot] = useSharedDocument(initialDocument);
+  // Undo history of the whole document. The ref is the document as last committed, so edits in one event see each other.
+  const [history] = useState(() => new UndoStack<GraphDocument>());
+  const rootRef = useRef(root);
+  rootRef.current = root;
   // Clusters the canvas has opened, outermost first. Empty means the top graph.
   const [scope, setScope] = useState<string[]>([]);
   const [codeNodeId, setCodeNodeId] = useState<string | null>(null);
@@ -222,6 +157,7 @@ function Editor() {
   const [tool, setTool] = useState<PaletteKind | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [projectDialog, setProjectDialog] = useState(false);
+  const [alertText, setAlertText] = useState<string | null>(null);
   // Calculated outputs stay empty until the user explicitly runs the graph once.
   const [values, setValues] = useState<Record<string, CalcValue>>({});
   // Errors from the last run, shown on the failing nodes.
@@ -230,18 +166,16 @@ function Editor() {
   const [failed, setFailed] = useState<ReadonlySet<string>>(NO_IDS);
   // Nodes whose result has not been revealed yet in the current run.
   const [pending, setPending] = useState<ReadonlySet<string>>(NO_IDS);
+  // The persistent backend run currently executing, so the play button can pause/resume it.
+  const [activeRun, setActiveRun] = useState<ActiveRunState | null>(null);
+  const activeRunRef = useRef<ActiveRunState | null>(null);
+  const [controlBusy, setControlBusy] = useState(false);
   // Delay nodes counting down their wait right now.
   const [counting, setCounting] = useState<ReadonlySet<string>>(NO_IDS);
   // Exec nodes whose code is running on the backend.
   const [executing, setExecuting] = useState<ReadonlySet<string>>(NO_IDS);
-  // Stepping reveals one node result at a time from a single backend run.
-  const stepRun = useRef<StepSession | null>(null);
-  const [stepBusy, setStepBusy] = useState(false);
-  const [stepDone, setStepDone] = useState(false);
-  // Layer stepping reveals one structural layer of nodes per click and stops on the first failure.
-  const layerRun = useRef<LayerSession | null>(null);
-  const [layerBusy, setLayerBusy] = useState(false);
-  const [layerDone, setLayerDone] = useState(false);
+  // A stepping run that has ended: stepping starts again after a play run, or a reset.
+  const [stepEnded, setStepEnded] = useState(false);
   const timers = useRef<number[]>([]);
   // Identifies the latest run, so a result from a cancelled or replaced run is ignored.
   const runSeq = useRef(0);
@@ -249,7 +183,7 @@ function Editor() {
   // Copied nodes live in memory for this window. The pointer is the last position over the canvas, used as the paste anchor.
   const clipboard = useRef<Clipboard | null>(null);
   const pointer = useRef<{ x: number; y: number } | null>(null);
-  const { screenToFlowPosition, fitView } = useReactFlow();
+  const { screenToFlowPosition, fitView, deleteElements } = useReactFlow();
   // Written by HoldTracker during a drag; read by the drop handler. A ref keeps the editor from re-rendering.
   const holdLatest = useRef<HoldLatest>({ targetId: null, ready: false });
   // The open graph: the top graph, or the inside of the clusters in the scope.
@@ -257,15 +191,31 @@ function Editor() {
   const doc = useMemo(() => docAt(root, at), [root, at]);
   // Content of the document, ignoring canvas-only updates such as measured node sizes and selection.
   const rootSignature = useMemo(() => JSON.stringify(serializeDocument(root)), [root]);
+  // Every change to the document comes through here, so the undo history sees each edit. Without options, the change is
+  // an edit; see EditOptions for selection, measurement, and loaded files.
+  const commitRoot = useCallback(
+    (next: GraphDocument, options?: EditOptions) => {
+      const current = rootRef.current;
+      if (options?.track === 'reset') history.reset();
+      if (sameLevel(current, next)) return;
+      if (!options?.track) history.record(current, options?.merge);
+      rootRef.current = next;
+      setRoot(next);
+    },
+    [history, setRoot],
+  );
+
   // Edits act on the open graph; the top graph is written back around it, so the document stays one tree.
   const setDoc = useCallback(
-    (update: SetStateAction<GraphDocument>) =>
-      setRoot((current) => {
-        const inside = validScope(current, at);
-        const edited = typeof update === 'function' ? update(docAt(current, inside)) : update;
-        return writeAt(current, inside, edited);
-      }),
-    [setRoot, at],
+    (update: SetStateAction<GraphDocument>, options?: EditOptions) => {
+      const current = rootRef.current;
+      const inside = validScope(current, at);
+      const level = docAt(current, inside);
+      const edited = typeof update === 'function' ? update(level) : update;
+      if (sameLevel(level, edited)) return;
+      commitRoot(writeAt(current, inside, edited), options);
+    },
+    [at, commitRoot],
   );
   const isHoldCandidate = useCallback((id: string) => isOccupiedSingle(doc.nodes, doc.edges, id), [doc]);
 
@@ -291,12 +241,12 @@ function Editor() {
   const clearRun = useCallback(() => {
     runSeq.current += 1;
     clearTimers();
-    stepRun.current = null;
-    setStepBusy(false);
-    setStepDone(false);
-    layerRun.current = null;
-    setLayerBusy(false);
-    setLayerDone(false);
+    const active = activeRunRef.current;
+    if (active) void stopRun(active.id).catch(() => {});
+    activeRunRef.current = null;
+    setActiveRun(null);
+    setControlBusy(false);
+    setStepEnded(false);
     setPending(NO_IDS);
     setCounting(NO_IDS);
     setExecuting(NO_IDS);
@@ -306,7 +256,7 @@ function Editor() {
   }, [clearTimers]);
 
   // Project folder owned by the backend: autosaves the top graph and reloads it when it changes on disk.
-  const project = useProject({ doc: root, setDoc: setRoot, onDocumentReplaced: clearRun });
+  const project = useProject({ doc: root, setDoc: commitRoot, onDocumentReplaced: clearRun });
   // The latest result is cached per project graph, so refreshing/reopening the graph restores the display state
   // while an edit that changes the document still invalidates it.
   const runStorageKey = useMemo(() => lastRunKey(project.path, project.active), [project.path, project.active]);
@@ -342,58 +292,114 @@ function Editor() {
     [project],
   );
 
-  // The backend computes every value and timing. The results are then revealed on the timeline: each node
-  // appears at RUN_FEEDBACK_MS plus its timing, and a delay node counts down only while its own wait runs.
-  const run = useCallback(async (mode: RunMode) => {
+  // The canvas follows the backend run as it executes: the node running now is busy, each node shows its result as soon
+  // as it settles, and a paused run stays on the step it has reached. A stepping run starts paused and takes its first step.
+  const run = useCallback(async (mode: RunMode, first?: StepUnit) => {
     clearTimers();
     const seq = ++runSeq.current;
-    stepRun.current = null;
-    setStepBusy(false);
-    setStepDone(false);
-    layerRun.current = null;
-    setLayerBusy(false);
-    setLayerDone(false);
+    const previous = activeRunRef.current;
+    if (previous) void stopRun(previous.id).catch(() => {});
+    activeRunRef.current = null;
+    setActiveRun(null);
+    setControlBusy(false);
+    setStepEnded(false);
     setValues({});
     setCounting(NO_IDS);
-    const all = nodePaths(root);
-    setPending(new Set(all.map((p) => p.key)));
-    setExecuting(new Set(all.filter((p) => p.node.type === CALC_EXEC).map((p) => p.key)));
+    setExecuting(NO_IDS);
     setErrors({});
     setFailed(NO_IDS);
-    let result: RunResult;
+    const all = nodePaths(root);
+    setPending(new Set(all.map((p) => p.key)));
+    let shown = '';
+    const show = (progress: RunProgress) => {
+      const text = JSON.stringify(progress);
+      if (text === shown) return;
+      shown = text;
+      const settled = new Set(Object.keys(progress.result.timing));
+      const running = new Set(progress.running);
+      setValues(progress.result.values);
+      setErrors(progress.result.errors);
+      setFailed(new Set(progress.result.failed));
+      setExecuting(running);
+      setCounting(
+        new Set(all.filter((p) => running.has(p.key) && (p.node.type === CALC_DELAY || p.node.type === GRAPH_REF)).map((p) => p.key)),
+      );
+      setPending(new Set(all.filter((p) => !settled.has(p.key)).map((p) => p.key)));
+    };
+    let progress: RunProgress;
     try {
-      result = mode === 'test' ? await testGraph(root) : await runGraph(root);
+      const started = await startRun(root, mode, first !== undefined);
+      if (seq !== runSeq.current) {
+        void stopRun(started.id).catch(() => {});
+        return;
+      }
+      const track = (status: ActiveRunState['status']) => {
+        const current = activeRunRef.current;
+        if (current?.id !== started.id || current.status === status) return;
+        activeRunRef.current = { id: started.id, status };
+        setActiveRun(activeRunRef.current);
+      };
+      activeRunRef.current = { id: started.id, status: started.status === 'paused' ? 'paused' : 'running' };
+      setActiveRun(activeRunRef.current);
+      if (first) {
+        const stepped = await (first === 'layer' ? stepLayer(started.id) : stepNode(started.id));
+        if (seq !== runSeq.current) {
+          void stopRun(started.id).catch(() => {});
+          return;
+        }
+        track(stepped.status === 'paused' ? 'paused' : 'running');
+      }
+      for (;;) {
+        progress = await getRunResult(started.id);
+        if (seq !== runSeq.current) {
+          void stopRun(started.id).catch(() => {});
+          return;
+        }
+        show(progress);
+        if (isRunEnded(progress.run.status) || progress.error) break;
+        track(progress.run.status === 'paused' ? 'paused' : 'running');
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 120));
+        if (seq !== runSeq.current) {
+          void stopRun(started.id).catch(() => {});
+          return;
+        }
+      }
+      activeRunRef.current = null;
+      setActiveRun(null);
+      setControlBusy(false);
+      if (progress.error) throw new Error(progress.error);
     } catch (err) {
       if (seq === runSeq.current) {
         clearRun();
-        window.alert(`计算失败：${err instanceof Error ? err.message : String(err)}`);
+        setAlertText(`计算失败：${err instanceof Error ? err.message : String(err)}`);
       }
       return;
     }
     if (seq !== runSeq.current) return;
-    saveLastRun(runStorageKey, { signature: rootSignature, mode, at: Date.now(), result });
+    setPending(NO_IDS);
     setExecuting(NO_IDS);
-    const { values: results, timing, errors: failures } = result;
-    const failedKeys = new Set(result.failed ?? []);
-    const after = (ms: number, fn: () => void) => {
-      timers.current.push(window.setTimeout(fn, RUN_FEEDBACK_MS + ms));
-    };
-    for (const { key: id, node: n } of all) {
-      const { start, end } = timing[id] ?? { start: 0, end: 0 };
-      if ((n.type === CALC_DELAY || n.type === GRAPH_REF) && end > start) {
-        after(start, () => setCounting((c) => new Set(c).add(id)));
-      }
-      // A 读取 node also carries one value per key, stored under `${id}:${keyId}`.
-      const own = Object.keys(results).filter((k) => k === id || k.startsWith(`${id}:`));
-      after(end, () => {
-        setValues((v) => ({ ...v, ...Object.fromEntries(own.map((k) => [k, results[k]])) }));
-        if (failures[id] !== undefined) setErrors((e) => ({ ...e, [id]: failures[id] }));
-        if (failedKeys.has(id)) setFailed((f) => new Set(f).add(id));
-        setPending((p) => without(p, id));
-        setCounting((c) => without(c, id));
-      });
-    }
+    setCounting(NO_IDS);
+    if (first) setStepEnded(true);
+    saveLastRun(runStorageKey, { signature: rootSignature, mode, at: Date.now(), result: progress.result });
   }, [root, clearTimers, clearRun, rootSignature, runStorageKey]);
+
+  // Pause/resume the persistent backend run through the play button while a run is active.
+  const togglePause = useCallback(async () => {
+    const current = activeRunRef.current;
+    if (!current || controlBusy) return;
+    setControlBusy(true);
+    try {
+      const updated = current.status === 'running' ? await pauseRun(current.id) : await resumeRun(current.id);
+      if (activeRunRef.current?.id !== current.id) return;
+      const next: ActiveRunState = { id: current.id, status: updated.status === 'paused' ? 'paused' : 'running' };
+      activeRunRef.current = next;
+      setActiveRun(next);
+    } catch (err) {
+      setAlertText(`暂停/继续失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setControlBusy(false);
+    }
+  }, [controlBusy]);
 
   useEffect(() => clearTimers, [clearTimers]);
 
@@ -415,192 +421,66 @@ function Editor() {
     }
   }, [project.active, run]);
 
-  // Reveals the next node of a stepped run: its own value and error, its ports, and the results inside a cluster.
-  const revealStep = useCallback((session: StepSession) => {
-    const id = session.order[session.cursor];
-    if (!id) {
-      setStepDone(true);
-      return;
-    }
-    session.cursor += 1;
-    const ownValues = Object.entries(session.result.values).filter(([key]) => isUnder(key, id));
-    const ownErrors = Object.entries(session.result.errors).filter(([key]) => isUnder(key, id));
-    const ownFailed = (session.result.failed ?? []).filter((key) => isUnder(key, id));
-    if (ownValues.length > 0) setValues((v) => ({ ...v, ...Object.fromEntries(ownValues) }));
-    if (ownErrors.length > 0) setErrors((e) => ({ ...e, ...Object.fromEntries(ownErrors) }));
-    if (ownFailed.length > 0) setFailed((f) => new Set([...f, ...ownFailed]));
-    setStepDone(session.cursor >= session.order.length);
-  }, []);
-
-  // Step runs the graph once on the first click, then reveals one node per click in run order.
-  const stepOnce = useCallback(async () => {
-    const session = stepRun.current;
-    if (session && session.signature === rootSignature) {
-      if (session.cursor >= session.order.length) return;
-      revealStep(session);
-      return;
-    }
-    clearTimers();
-    const seq = ++runSeq.current;
-    stepRun.current = null;
-    layerRun.current = null;
-    setLayerBusy(false);
-    setLayerDone(false);
-    setValues({});
-    setErrors({});
-    setFailed(NO_IDS);
-    setPending(NO_IDS);
-    setCounting(NO_IDS);
-    setExecuting(NO_IDS);
-    setStepDone(false);
-    setStepBusy(true);
-    let result: RunResult;
-    try {
-      result = await runGraph(root);
-    } catch (err) {
-      if (seq === runSeq.current) {
-        setStepBusy(false);
-        window.alert(`计算失败：${err instanceof Error ? err.message : String(err)}`);
+  // Step and layer advance the paused run. With no run, they start one that holds before its first node and takes that step.
+  const advance = useCallback(
+    async (unit: StepUnit) => {
+      const current = activeRunRef.current;
+      if (!current) {
+        if (!stepEnded) void run('play', unit);
+        return;
       }
-      return;
-    }
-    if (seq !== runSeq.current) return;
-    setStepBusy(false);
-    const keys = [...Object.keys(result.values), ...Object.keys(result.errors)];
-    const order = stepOrder(root.nodes, root.edges).filter((id) => keys.some((key) => isUnder(key, id)));
-    const next: StepSession = { signature: rootSignature, result, order, cursor: 0 };
-    stepRun.current = next;
-    if (order.length === 0) {
-      setStepDone(true);
-      return;
-    }
-    revealStep(next);
-  }, [root, rootSignature, clearTimers, revealStep]);
-
-  // Reveals every node of the next structural layer. Any failed node stops later layers.
-  const revealLayer = useCallback((session: LayerSession) => {
-    const layer = session.layers[session.cursor];
-    if (!layer) {
-      setLayerDone(true);
-      return;
-    }
-    const ownValues = Object.entries(session.result.values).filter(([key]) => isUnderAny(key, layer));
-    const ownErrors = Object.entries(session.result.errors).filter(([key]) => isUnderAny(key, layer));
-    const ownFailed = (session.result.failed ?? []).filter((key) => isUnderAny(key, layer));
-    if (ownValues.length > 0) setValues((v) => ({ ...v, ...Object.fromEntries(ownValues) }));
-    if (ownErrors.length > 0) setErrors((e) => ({ ...e, ...Object.fromEntries(ownErrors) }));
-    if (ownFailed.length > 0) setFailed((f) => new Set([...f, ...ownFailed]));
-    session.cursor += 1;
-    if (ownFailed.length > 0) {
-      setLayerDone(true);
-      return;
-    }
-    setLayerDone(session.cursor >= session.layers.length);
-  }, []);
-
-  // Layer step runs the graph once on the first click, then reveals one structural layer per click.
-  const layerOnce = useCallback(async () => {
-    const session = layerRun.current;
-    if (session && session.signature === rootSignature) {
-      if (session.cursor >= session.layers.length) return;
-      revealLayer(session);
-      return;
-    }
-    clearTimers();
-    const seq = ++runSeq.current;
-    stepRun.current = null;
-    layerRun.current = null;
-    setStepBusy(false);
-    setStepDone(false);
-    setValues({});
-    setErrors({});
-    setFailed(NO_IDS);
-    setPending(NO_IDS);
-    setCounting(NO_IDS);
-    setExecuting(NO_IDS);
-    setLayerDone(false);
-    setLayerBusy(true);
-    let result: RunResult;
-    try {
-      result = await runGraph(root);
-    } catch (err) {
-      if (seq === runSeq.current) {
-        setLayerBusy(false);
-        window.alert(`计算失败：${err instanceof Error ? err.message : String(err)}`);
+      if (current.status !== 'paused' || controlBusy) return;
+      setControlBusy(true);
+      try {
+        const updated = unit === 'layer' ? await stepLayer(current.id) : await stepNode(current.id);
+        if (activeRunRef.current?.id !== current.id) return;
+        const next: ActiveRunState = { id: current.id, status: updated.status === 'paused' ? 'paused' : 'running' };
+        activeRunRef.current = next;
+        setActiveRun(next);
+      } catch (err) {
+        setAlertText(`单步失败：${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        setControlBusy(false);
       }
-      return;
-    }
-    if (seq !== runSeq.current) return;
-    setLayerBusy(false);
-    const keys = [...Object.keys(result.values), ...Object.keys(result.errors)];
-    const layers = stepLayers(root.nodes, root.edges)
-      .map((layer) => layer.filter((id) => keys.some((key) => isUnder(key, id))))
-      .filter((layer) => layer.length > 0);
-    const next: LayerSession = { signature: rootSignature, result, layers, cursor: 0 };
-    layerRun.current = next;
-    if (layers.length === 0) {
-      setLayerDone(true);
-      return;
-    }
-    revealLayer(next);
-  }, [root, rootSignature, clearTimers, revealLayer]);
-
-  // Editing the document invalidates both stepped runs.
-  useEffect(() => {
-    if (stepRun.current && stepRun.current.signature !== rootSignature) {
-      stepRun.current = null;
-      setStepBusy(false);
-      setStepDone(false);
-    }
-    if (layerRun.current && layerRun.current.signature !== rootSignature) {
-      layerRun.current = null;
-      setLayerBusy(false);
-      setLayerDone(false);
-    }
-  }, [rootSignature]);
+    },
+    [run, stepEnded, controlBusy],
+  );
 
   // Like play, stepping works on the project's main graph.
-  const pendingStep = useRef(false);
-  const stepMain = useCallback(() => {
-    if (project.path && project.active !== MAIN_GRAPH) {
-      pendingStep.current = true;
-      void project.selectGraph(MAIN_GRAPH);
-      return;
-    }
-    void stepOnce();
-  }, [project, stepOnce]);
+  const pendingAdvance = useRef<StepUnit | null>(null);
+  const advanceMain = useCallback(
+    (unit: StepUnit) => {
+      if (project.path && project.active !== MAIN_GRAPH) {
+        pendingAdvance.current = unit;
+        void project.selectGraph(MAIN_GRAPH);
+        return;
+      }
+      void advance(unit);
+    },
+    [project, advance],
+  );
   useEffect(() => {
-    if (pendingStep.current && project.active === MAIN_GRAPH) {
-      pendingStep.current = false;
-      void stepOnce();
+    if (pendingAdvance.current && project.active === MAIN_GRAPH) {
+      const unit = pendingAdvance.current;
+      pendingAdvance.current = null;
+      void advance(unit);
     }
-  }, [project.active, stepOnce]);
+  }, [project.active, advance]);
 
-  const pendingLayer = useRef(false);
-  const layerMain = useCallback(() => {
-    if (project.path && project.active !== MAIN_GRAPH) {
-      pendingLayer.current = true;
-      void project.selectGraph(MAIN_GRAPH);
-      return;
-    }
-    void layerOnce();
-  }, [project, layerOnce]);
-  useEffect(() => {
-    if (pendingLayer.current && project.active === MAIN_GRAPH) {
-      pendingLayer.current = false;
-      void layerOnce();
-    }
-  }, [project.active, layerOnce]);
 
   // Test runs bind their inputs to the 入口 nodes of the top graph.
   const entries = useMemo(() => testEntries(root.nodes), [root.nodes]);
 
+  // Typing in a field sends one change per key: consecutive changes to one node are one undo step.
   const updateNode = useCallback(
     (id: string, patch: Record<string, unknown>) =>
-      setDoc((d) => ({
-        ...d,
-        nodes: d.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...patch } } : n)),
-      })),
+      setDoc(
+        (d) => ({
+          ...d,
+          nodes: d.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...patch } } : n)),
+        }),
+        { merge: `data:${id}` },
+      ),
     [setDoc],
   );
 
@@ -635,8 +515,8 @@ function Editor() {
   const reset = useCallback(() => {
     clearRun();
     clearLastRun(runStorageKey);
-    setRoot((d) => resetDocument(d));
-  }, [setRoot, clearRun, runStorageKey]);
+    commitRoot(resetDocument(rootRef.current));
+  }, [commitRoot, clearRun, runStorageKey]);
 
   // Importing replaces the whole document after the user confirms; the file must be a valid work-graph document.
   const onImportFile = useCallback(
@@ -648,15 +528,15 @@ function Editor() {
       try {
         next = parseDocument(await file.text());
       } catch (err) {
-        window.alert(`导入失败：${err instanceof Error ? err.message : String(err)}`);
+        setAlertText(`导入失败：${err instanceof Error ? err.message : String(err)}`);
         return;
       }
       if (!window.confirm('导入会替换当前的图，确定继续吗？')) return;
       clearRun();
       setScope([]);
-      setRoot(next);
+      commitRoot(next);
     },
-    [setRoot, clearRun],
+    [commitRoot, clearRun],
   );
 
   // Opening an example opens its folder as the project, so the example's main graph is the one shown.
@@ -668,7 +548,7 @@ function Editor() {
         await project.close();
         await openProjectFolder(path);
       } catch (err) {
-        window.alert(`打开示例失败：${err instanceof Error ? err.message : String(err)}`);
+        setAlertText(`打开示例失败：${err instanceof Error ? err.message : String(err)}`);
       }
     },
     [project, openProjectFolder],
@@ -708,18 +588,37 @@ function Editor() {
   }, []);
 
   // A dragged node keeps its space: the nodes it lands on are pushed out of the way, so nothing ends up overlapping.
+  // One drag is one undo step: its frames share a merge key until the node is let go.
+  const dragKey = useRef<string | null>(null);
+  const dragCount = useRef(0);
   const onNodesChange = useCallback(
-    (changes: NodeChange[]) =>
-      setDoc((d) => {
-        const nodes = applyNodeChanges(changes, d.nodes);
-        const moved = new Set(changes.flatMap((c) => (c.type === 'position' && c.position ? [c.id] : [])));
-        return { ...d, nodes: moved.size > 0 ? keepApart(nodes, moved) : nodes };
-      }),
+    (changes: NodeChange[]) => {
+      let merge: string | undefined;
+      if (changes.some((c) => c.type === 'position')) {
+        const dragging = changes.some((c) => c.type === 'position' && c.dragging);
+        if (dragging && dragKey.current === null) dragKey.current = `drag-${++dragCount.current}`;
+        merge = dragKey.current ?? undefined;
+        if (!dragging) dragKey.current = null;
+      }
+      setDoc(
+        (d) => {
+          const nodes = applyNodeChanges(changes, d.nodes);
+          const moved = new Set(changes.flatMap((c) => (c.type === 'position' && c.position ? [c.id] : [])));
+          return { ...d, nodes: moved.size > 0 ? keepApart(nodes, moved) : nodes };
+        },
+        changes.some((c) => c.type !== 'select' && c.type !== 'dimensions') ? { merge } : { track: 'skip' },
+      );
+    },
     [setDoc],
   );
 
+  // Wires added or removed are edits; selecting a wire is not.
   const onEdgesChange = useCallback(
-    (changes: EdgeChange[]) => setDoc((d) => ({ ...d, edges: applyEdgeChanges(changes, d.edges) })),
+    (changes: EdgeChange[]) =>
+      setDoc(
+        (d) => ({ ...d, edges: applyEdgeChanges(changes, d.edges) }),
+        changes.some((c) => c.type !== 'select') ? undefined : { track: 'skip' },
+      ),
     [setDoc],
   );
 
@@ -811,6 +710,45 @@ function Editor() {
     }));
   }, [setDoc, screenToFlowPosition]);
 
+  // 撤销 and 重做 step through the document history. Undo can bring back a moved node's place, a deleted node, or a loaded graph.
+  const undo = useCallback(() => {
+    const previous = history.undo(rootRef.current);
+    if (!previous) return;
+    rootRef.current = previous;
+    setRoot(previous);
+  }, [history, setRoot]);
+
+  const redo = useCallback(() => {
+    const next = history.redo(rootRef.current);
+    if (!next) return;
+    rootRef.current = next;
+    setRoot(next);
+  }, [history, setRoot]);
+
+  // 剪切: copies the nodes, then deletes them the way the Delete key does, with their wires.
+  const cut = useCallback(
+    (nodes: Node[]) => {
+      if (nodes.length === 0) return;
+      copyNodeList(nodes);
+      void deleteElements({ nodes });
+    },
+    [copyNodeList, deleteElements],
+  );
+
+  // 全选: selects every node and wire of the open graph. Selection is not an edit.
+  const selectAll = useCallback(
+    () =>
+      setDoc(
+        (d) => ({
+          ...d,
+          nodes: d.nodes.map((n) => (n.selected ? n : { ...n, selected: true })),
+          edges: d.edges.map((e) => (e.selected ? e : { ...e, selected: true })),
+        }),
+        { track: 'skip' },
+      ),
+    [setDoc],
+  );
+
   // Right-click menu for the canvas, a node, or a selection. A node that is not yet selected becomes the selection.
   const openMenu = useCallback(
     (event: PointerLike, clickedId?: string) => {
@@ -818,7 +756,7 @@ function Editor() {
       const clicked = clickedId ? doc.nodes.find((n) => n.id === clickedId) : undefined;
       const replaceSelection = clicked !== undefined && !clicked.selected;
       if (replaceSelection) {
-        setDoc((d) => ({ ...d, nodes: d.nodes.map((n) => ({ ...n, selected: n.id === clickedId })) }));
+        setDoc((d) => ({ ...d, nodes: d.nodes.map((n) => ({ ...n, selected: n.id === clickedId })) }), { track: 'skip' });
       }
       const selected = replaceSelection ? [clicked] : doc.nodes.filter((n) => n.selected);
       // A group takes ordinary nodes only: a cluster does not nest, and a 入口 or 出口 is a port, not a member.
@@ -831,8 +769,14 @@ function Editor() {
         { label: '拆散', hint: 'Ctrl+Shift+G', disabled: !canUngroup, onSelect: uncluster },
       );
       items.push(
+        { label: '撤销', hint: 'Ctrl+Z', disabled: !history.canUndo, onSelect: undo },
+        { label: '重做', hint: 'Ctrl+Y', disabled: !history.canRedo, onSelect: redo },
+      );
+      items.push(
+        { label: '剪切', hint: 'Ctrl+X', disabled: selected.length === 0, onSelect: () => cut(selected) },
         { label: '复制', hint: 'Ctrl+C', disabled: selected.length === 0, onSelect: () => copyNodeList(selected) },
         { label: '粘贴', hint: 'Ctrl+V', disabled: !clipboard.current, onSelect: paste },
+        { label: '全选', hint: 'Ctrl+A', disabled: doc.nodes.length === 0, onSelect: selectAll },
       );
       items.push({
         label: '排布',
@@ -875,7 +819,7 @@ function Editor() {
       }
       setMenu({ x: event.clientX, y: event.clientY, items });
     },
-    [doc, setDoc, cluster, uncluster, copyNodeList, paste, arrangeNodes, updateNode],
+    [doc, setDoc, cluster, uncluster, copyNodeList, paste, arrangeNodes, updateNode, history, undo, redo, cut, selectAll],
   );
 
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -898,16 +842,29 @@ function Editor() {
     const onKey = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || isEditableTarget(event.target)) return;
       const key = event.key.toLowerCase();
+      const selected = doc.nodes.filter((n) => n.selected);
       if (key === 'c') {
-        copyNodeList(doc.nodes.filter((n) => n.selected));
+        copyNodeList(selected);
+      } else if (key === 'x') {
+        event.preventDefault();
+        cut(selected);
       } else if (key === 'v') {
         event.preventDefault();
         paste();
+      } else if (key === 'z' && !event.shiftKey) {
+        event.preventDefault();
+        undo();
+      } else if (key === 'y' || (key === 'z' && event.shiftKey)) {
+        event.preventDefault();
+        redo();
+      } else if (key === 'a') {
+        event.preventDefault();
+        selectAll();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [doc.nodes, copyNodeList, paste]);
+  }, [doc.nodes, copyNodeList, paste, cut, undo, redo, selectAll]);
 
   // Moves the canvas to a scope of clusters, and fits the view to what it shows.
   const goTo = useCallback(
@@ -1000,20 +957,63 @@ function Editor() {
       <div className="app">
         <header className="app-header">
           <div className="title-bar">
-            <button type="button" className="app-title" aria-haspopup="menu" onClick={openFileMenu}>
-              work-graph
-            </button>
-            {project.path && (
-              <span className="project-badge" title={project.path}>
-                {folderName(project.path)}
-              </span>
-            )}
-            {project.error && (
-              <span className="project-error-badge" title={project.error} onClick={project.clearError}>
-                {project.error}
-              </span>
-            )}
-            <input ref={fileInput} type="file" accept=".json,.wg.json,application/json" hidden onChange={onImportFile} />
+            <div className="title-left">
+              <button type="button" className="app-title" aria-haspopup="menu" onClick={openFileMenu}>
+                work-graph
+              </button>
+              {project.path && (
+                <span className="project-badge" title={project.path}>
+                  {folderName(project.path)}
+                </span>
+              )}
+              {project.error && (
+                <span className="project-error-badge" title={project.error} onClick={project.clearError}>
+                  {project.error}
+                </span>
+              )}
+              <input ref={fileInput} type="file" accept=".json,.wg.json,application/json" hidden onChange={onImportFile} />
+            </div>
+            <div className="toolbar playback" role="group" aria-label="播放与重置">
+              <button
+                type="button"
+                className={`play${activeRun?.status === 'paused' ? ' paused' : ''}`}
+                onClick={() => {
+                  if (activeRun) void togglePause();
+                  else playMain();
+                }}
+                disabled={controlBusy || (!activeRun && pending.size > 0)}
+                aria-busy={controlBusy || activeRun?.status === 'running'}
+                aria-label={activeRun ? (activeRun.status === 'paused' ? '继续' : '暂停') : pending.size > 0 ? '运行中' : '播放'}
+                title={activeRun ? (activeRun.status === 'paused' ? '继续' : '暂停') : pending.size > 0 ? '运行中' : '播放'}
+              >
+                {activeRun?.status === 'running' ? <PauseIcon /> : <PlayIcon />}
+              </button>
+              <button
+                type="button"
+                className="step"
+                onClick={() => advanceMain('node')}
+                disabled={controlBusy || stepEnded || (activeRun ? activeRun.status !== 'paused' : pending.size > 0)}
+                aria-busy={controlBusy}
+                aria-label="步进"
+                title="步进"
+              >
+                <StepIcon />
+              </button>
+              <button
+                type="button"
+                className="layer"
+                onClick={() => advanceMain('layer')}
+                disabled={controlBusy || stepEnded || (activeRun ? activeRun.status !== 'paused' : pending.size > 0)}
+                aria-busy={controlBusy}
+                aria-label="按层步进"
+                title="按层步进"
+              >
+                <LayerIcon />
+              </button>
+              <button type="button" className="reset" onClick={reset} aria-label="重置" title="重置">
+                <ResetIcon />
+              </button>
+            </div>
           </div>
           <div className="shortcut-bar" role="toolbar" aria-label="快捷工具栏">
             <div className="toolbar edit" role="group" aria-label="放置工具">
@@ -1023,18 +1023,6 @@ function Editor() {
               {toolButton(NOTE, '注释')}
               {toolButton(GRAPH_REF, '子图')}
               {toolButton(CALC_TEST_INPUT, '测试输入')}
-            </div>
-            <div className="toolbar playback" role="group" aria-label="播放与重置">
-              <button type="button" onClick={playMain} disabled={pending.size > 0} aria-busy={pending.size > 0}>
-                {pending.size > 0 ? '运行中…' : '播放'}
-              </button>
-              <button type="button" onClick={stepMain} disabled={stepBusy || stepDone} aria-busy={stepBusy}>
-                {stepBusy ? '步进中…' : '步进'}
-              </button>
-              <button type="button" onClick={layerMain} disabled={layerBusy || layerDone} aria-busy={layerBusy}>
-                {layerBusy ? '步进中…' : '步进（按层）'}
-              </button>
-              <button type="button" onClick={reset}>重置</button>
             </div>
           </div>
         </header>
@@ -1158,6 +1146,7 @@ function Editor() {
             onClose={() => setCodeNodeId(null)}
           />
         )}
+        {alertText !== null && <AlertDialog message={alertText} onClose={() => setAlertText(null)} />}
       </div>
     </CalcContext.Provider>
   );

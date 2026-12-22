@@ -42,6 +42,10 @@
   --accent-foreground: #18181b;
   --destructive: #dc2626;
   --success: #16a34a;
+  --success-rgb: 22 163 74;
+  --info-rgb: 37 99 235;
+  --highlight-rgb: 124 58 237;
+  --warning-rgb: 217 119 6;
   --border: #e4e4e7;
   --input: #d4d4d8;
   --ring: #52525b;
@@ -71,6 +75,10 @@
     --accent-foreground: #fafafa;
     --destructive: #f87171;
     --success: #4ade80;
+    --success-rgb: 74 222 128;
+    --info-rgb: 96 165 250;
+    --highlight-rgb: 167 139 250;
+    --warning-rgb: 251 191 36;
     --border: #27272a;
     --input: #3f3f46;
     --ring: #a1a1aa;

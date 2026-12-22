@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   FORMAT_NAME,
   FORMAT_VERSION,
@@ -7,6 +7,7 @@ import {
   type GraphDocument,
 } from '../graph/store';
 import { applyLayout, readLayout, serializeLayout, type LayoutDocument } from '../graph/layoutFile';
+import type { EditOptions } from '../graph/history';
 import * as api from './api';
 import type { GraphInterface } from './api';
 
@@ -26,7 +27,8 @@ const EMPTY_DOCUMENT: GraphDocument = {
 
 interface ProjectOptions {
   doc: GraphDocument;
-  setDoc: Dispatch<SetStateAction<GraphDocument>>;
+  // Replaces the whole document. The options keep it out of the undo history, or start the history over.
+  setDoc: (doc: GraphDocument, options?: EditOptions) => void;
   // Called before the document is replaced by a project document (stops a run, clears results).
   onDocumentReplaced: () => void;
 }
@@ -127,7 +129,7 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
       savedPath.current = graphPath;
       savedText.current = incomingText;
       replacedRef.current();
-      setDoc(incoming);
+      setDoc(incoming, { track: 'reset' });
     },
     [setDoc],
   );
@@ -187,7 +189,8 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
     savedPath.current = null;
     savedText.current = null;
     localStorage.removeItem(LAST_PROJECT_KEY);
-  }, [saveNow]);
+    setDoc(docRef.current, { track: 'reset' });
+  }, [saveNow, setDoc]);
 
   const selectGraph = useCallback(
     async (graphPath: string) => {

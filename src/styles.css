@@ -44,14 +44,26 @@ button:disabled {
   border-bottom: 1px solid var(--border);
 }
 
+/* Title row: the title and badges at the left, the playback squares centred, nothing on the right. The squares are as
+   tall as the row, less its border. */
 .title-bar {
+  --square: 37px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0 8px;
+  min-height: 38px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.title-left {
+  grid-column: 1;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px 8px;
-  min-height: 38px;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--border);
+  min-width: 0;
 }
 
 .shortcut-bar {
@@ -130,7 +142,7 @@ button:disabled {
 /* Keep React Flow's own chrome in the theme. */
 .react-flow {
   --xy-background-color: var(--canvas-background);
-  --xy-background-pattern-dots-color-default: var(--border);
+  --xy-background-pattern-dots-color-default: var(--muted-foreground);
   --xy-edge-stroke-default: var(--muted-foreground);
   --xy-edge-stroke-width-default: 3px;
   --xy-edge-stroke-selected-default: var(--foreground);
@@ -476,15 +488,83 @@ button:disabled {
   font-size: var(--type-caption);
 }
 
-/* Header shortcut row: edit tools on the left, playback on the right edge. */
+/* Header shortcut row: the edit tools. */
 .toolbar.edit {
   flex: 1;
   min-width: 0;
 }
 
+/* Playback: four square cells in a box that has only left and right borders. The 1px gaps between the cells show the
+   box background as dividers. The cells have no borders and no tinted background, only their icon colour. */
 .toolbar.playback {
-  margin-left: auto;
+  grid-column: 2;
   flex-wrap: nowrap;
+  gap: 1px;
+  height: var(--square);
+  border-left: var(--border-width) solid var(--border);
+  border-right: var(--border-width) solid var(--border);
+  background: var(--border);
+}
+
+.toolbar.playback button {
+  justify-content: center;
+  width: var(--square);
+  height: var(--square);
+  min-height: var(--square);
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: var(--card);
+  color: rgb(var(--tone-rgb));
+}
+
+.toolbar.playback button:hover {
+  background: var(--secondary);
+}
+
+/* A disabled cell dims its icon only, so the divider lines stay solid. */
+.toolbar.playback button:disabled {
+  opacity: 1;
+}
+
+.toolbar.playback button:disabled svg {
+  opacity: 0.4;
+}
+
+.toolbar.playback .play {
+  --tone-rgb: var(--success-rgb);
+}
+
+.toolbar.playback .play.paused {
+  --tone-rgb: var(--info-rgb);
+}
+
+.toolbar.playback .step {
+  --tone-rgb: var(--info-rgb);
+}
+
+.toolbar.playback .layer {
+  --tone-rgb: var(--highlight-rgb);
+}
+
+.toolbar.playback .reset {
+  --tone-rgb: var(--warning-rgb);
+}
+
+/* A running control pulses its icon. */
+.toolbar.playback button[aria-busy='true'] svg {
+  animation: playback-busy 1s ease-in-out infinite;
+}
+
+@keyframes playback-busy {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.4;
+  }
 }
 
 .toolbar button[aria-pressed='true'] {
@@ -949,6 +1029,45 @@ button:disabled {
   background: var(--foreground);
   border-color: var(--foreground);
 }
+/* Alert: a short message box in place of the browser's alert. */
+.alert-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: min(420px, 92vw);
+  padding: 20px 20px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--dialog-radius);
+  background: var(--card);
+  color: var(--card-foreground);
+  box-shadow: var(--shadow-dialog);
+}
+
+.alert-message {
+  margin: 0;
+  font-size: var(--type-body);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.alert-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.alert-actions button {
+  min-height: var(--control-height-sm);
+  padding: 4px 16px;
+  border: var(--border-width) solid var(--primary);
+  border-radius: var(--control-radius);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font: inherit;
+  font-size: var(--type-caption);
+  cursor: pointer;
+}
+
 /* Project folder: header badge and the open-folder dialog. */
 .project-badge {
   max-width: 240px;

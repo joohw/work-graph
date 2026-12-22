@@ -741,7 +741,8 @@ Current interactions to preserve:
 - select and delete;
 - mouse wheel/pinch zoom, drag empty canvas to pan;
 - controls, fit view, minimap;
-- Ctrl+C/Ctrl+V copy/paste nodes and internal edges;
+- Ctrl+C/Ctrl+X/Ctrl+V copy, cut, paste nodes and internal edges; Ctrl+A select all;
+- Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) undo and redo of the whole open document, layout moves included, up to 100 steps. One drag, one typed run in a field, and one delete (wires and nodes) are one step. Selection and measured sizes are not edits. Loading a file from disk or switching files starts the history over;
 - grouping into compact clusters and dissolving; cluster internals visible only when opened;
 - subgraph nodes referencing project graphs; test inputs bound to boundary inputs;
 - import/export `.wg.json`, examples, project folder with `main.wg.json` and its `main.layout.json`;
