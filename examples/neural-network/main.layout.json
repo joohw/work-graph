@@ -2,6 +2,34 @@
   "format": "work-graph-layout",
   "version": 1,
   "positions": {
+    "cluster-d3c46030": {
+      "x": 348,
+      "y": -15
+    },
+    "cluster-d3c46030-in-x1-h1": {
+      "x": 55,
+      "y": 0
+    },
+    "cluster-d3c46030-in-x1-h2": {
+      "x": 55,
+      "y": 171
+    },
+    "cluster-d3c46030-in-x2-h1": {
+      "x": 55,
+      "y": 0
+    },
+    "cluster-d3c46030-in-x2-h2": {
+      "x": 55,
+      "y": 171
+    },
+    "cluster-d3c46030-out-h1-y": {
+      "x": 575,
+      "y": 0
+    },
+    "cluster-d3c46030-out-h2-y": {
+      "x": 575,
+      "y": 171
+    },
     "h1": {
       "x": 315,
       "y": 0
@@ -15,8 +43,8 @@
       "y": 342
     },
     "out": {
-      "x": 1027,
-      "y": 0
+      "x": 1030,
+      "y": 201
     },
     "x1": {
       "x": 0,

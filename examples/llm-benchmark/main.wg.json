@@ -50,6 +50,21 @@
       }
     },
     {
+      "id": "note-report",
+      "type": "note",
+      "data": {
+        "text": "判分规则：完全匹配 100 分；包含期望答案 85 分；其他按字符覆盖率给 0-70 分（见 model-benchmark 子图的 score 节点）。示例模型：deepseek-v4.1-flash、glm-5.3、kimi-k3。替换子图 call.url 为真实 OpenAI 兼容网关即可评测真实模型，API Key 由网关注入，不要写进图文件。"
+      }
+    },
+    {
+      "id": "previewReport",
+      "type": "preview",
+      "data": {
+        "label": "评测报告",
+        "format": "html"
+      }
+    },
+    {
       "id": "benchFast",
       "type": "graphRef",
       "data": {
@@ -76,21 +91,6 @@
       "data": {
         "label": "汇总与排行榜",
         "code": "const rows = [];\nfor (let i = 0; i + 1 < inputs.length; i += 2) {\n  rows.push({ model: String(inputs[i] ?? ''), score: Number(inputs[i + 1] ?? 0) });\n}\nrows.sort((a, b) => b.score - a.score || a.model.localeCompare(b.model));\nconst avg = rows.length ? rows.reduce((sum, row) => sum + row.score, 0) / rows.length : 0;\nconst esc = (value) => String(value).replace(/[&<>\"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[ch]));\nconst rowsHtml = rows.map((row, i) => `<tr><td>${i + 1}</td><td>${esc(row.model)}</td><td>${row.score.toFixed(1)}</td></tr>`).join('');\nreturn `<h3>大模型基准评测</h3><p><strong>平均分：</strong>${avg.toFixed(1)}</p><table><thead><tr><th>排名</th><th>模型</th><th>得分</th></tr></thead><tbody>${rowsHtml}</tbody></table>`;"
-      }
-    },
-    {
-      "id": "note-report",
-      "type": "note",
-      "data": {
-        "text": "判分规则：完全匹配 100 分；包含期望答案 85 分；其他按字符覆盖率给 0-70 分（见 model-benchmark 子图的 score 节点）。示例模型：deepseek-v4.1-flash、glm-5.3、kimi-k3。替换子图 call.url 为真实 OpenAI 兼容网关即可评测真实模型，API Key 由网关注入，不要写进图文件。"
-      }
-    },
-    {
-      "id": "previewReport",
-      "type": "preview",
-      "data": {
-        "label": "评测报告",
-        "format": "html"
       }
     }
   ],
@@ -156,17 +156,29 @@
       "targetHandle": "in-0"
     },
     {
+      "id": "e-modelBalanced-board",
+      "source": "modelBalanced",
+      "target": "leaderboard",
+      "targetHandle": "in-2"
+    },
+    {
+      "id": "e-modelReasoning-board",
+      "source": "modelReasoning",
+      "target": "leaderboard",
+      "targetHandle": "in-4"
+    },
+    {
+      "id": "e-summary-preview",
+      "source": "leaderboard",
+      "target": "previewReport",
+      "targetHandle": "in"
+    },
+    {
       "id": "e-scoreFast-board",
       "source": "benchFast",
       "target": "leaderboard",
       "sourceHandle": "out-scoreOut",
       "targetHandle": "in-1"
-    },
-    {
-      "id": "e-modelBalanced-board",
-      "source": "modelBalanced",
-      "target": "leaderboard",
-      "targetHandle": "in-2"
     },
     {
       "id": "e-scoreBalanced-board",
@@ -176,23 +188,11 @@
       "targetHandle": "in-3"
     },
     {
-      "id": "e-modelReasoning-board",
-      "source": "modelReasoning",
-      "target": "leaderboard",
-      "targetHandle": "in-4"
-    },
-    {
       "id": "e-scoreReasoning-board",
       "source": "benchReasoning",
       "target": "leaderboard",
       "sourceHandle": "out-scoreOut",
       "targetHandle": "in-5"
-    },
-    {
-      "id": "e-summary-preview",
-      "source": "leaderboard",
-      "target": "previewReport",
-      "targetHandle": "in"
     }
   ]
 }
