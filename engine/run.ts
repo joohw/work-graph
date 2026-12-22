@@ -370,6 +370,11 @@ export class RunManager {
     return [...(this.active.get(id)?.running ?? [])];
   }
 
+  // Whether the run is executing in this process.
+  isActive(id: string): boolean {
+    return this.active.has(id);
+  }
+
   // Records a checkpoint while the run is running or paused. State references are stored as given; the StateStore
   // remains the owner of the state and its retention.
   async addCheckpoint(id: string, input: CheckpointInput = {}): Promise<RunCheckpoint> {
@@ -648,13 +653,22 @@ export class RunManager {
     active.finished = true;
     active.running.clear();
 
-    await this.setStatus(active, status);
-    await this.enqueue(active, 'run.finished', {
-      ok: status === 'succeeded',
-      status,
-      ...(error ? { error } : {}),
-    });
-    await active.chain;
+    if (!active.storeError) {
+      await this.setStatus(active, status);
+      await this.enqueue(active, 'run.finished', {
+        ok: status === 'succeeded',
+        status,
+        ...(error ? { error } : {}),
+      });
+      await active.chain;
+    }
+    if (active.storeError) {
+      // The event log could not be written, so the events after the failure are dropped. The final record is still
+      // saved, so the run does not stay running on disk.
+      record.status = 'failed';
+      record.error = faultInfo(active.storeError);
+      await this.store.save(record).catch(() => undefined);
+    }
 
     this.active.delete(record.id);
     active.resolveDone();

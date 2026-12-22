@@ -37,12 +37,12 @@ export class FileRunStore implements RunStore {
     const file = this.recordPath(run.id);
     const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
     await fs.writeFile(tmp, `${JSON.stringify(run, null, 2)}\n`, 'utf8');
-    await fs.rename(tmp, file);
+    await retryLocked(() => fs.rename(tmp, file));
   }
 
   async load(id: string): Promise<RunRecord | undefined> {
     try {
-      const text = await fs.readFile(this.recordPath(id), 'utf8');
+      const text = await retryLocked(() => fs.readFile(this.recordPath(id), 'utf8'));
       return JSON.parse(text) as RunRecord;
     } catch (err) {
       if (isNotFound(err)) return undefined;
@@ -93,7 +93,7 @@ export class FileRunStore implements RunStore {
     await fs.mkdir(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
     await fs.writeFile(tmp, `${JSON.stringify(checkpoint, null, 2)}\n`, 'utf8');
-    await fs.rename(tmp, file);
+    await retryLocked(() => fs.rename(tmp, file));
   }
 
   async listCheckpoints(runId: string): Promise<RunCheckpoint[]> {
@@ -120,4 +120,20 @@ export class FileRunStore implements RunStore {
 
 function isNotFound(err: unknown): boolean {
   return typeof err === 'object' && err !== null && (err as NodeJS.ErrnoException).code === 'ENOENT';
+}
+
+// On Windows, replacing a record fails with EPERM while a poll is reading it. The conflict clears within milliseconds,
+// so the store retries it; failing the write would leave the run marked as running on disk.
+const LOCKED_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
+
+async function retryLocked<T>(action: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await action();
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (!code || !LOCKED_CODES.has(code) || attempt >= 20) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 5 * attempt));
+    }
+  }
 }

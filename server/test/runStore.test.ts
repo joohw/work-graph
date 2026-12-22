@@ -70,3 +70,23 @@ test('FileRunStore saves, loads, lists and reads events after a sequence number'
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test('FileRunStore keeps saving a record while it is being read', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'work-graph-run-store-'));
+  try {
+    const store = new FileRunStore(dir);
+    await store.save(record('run-busy', 1));
+    let reading = true;
+    const reader = (async () => {
+      while (reading) await store.load('run-busy');
+    })();
+    for (let i = 0; i < 100; i += 1) {
+      await store.save({ ...record('run-busy', 1), seq: i });
+    }
+    reading = false;
+    await reader;
+    assert.equal((await store.load('run-busy'))?.seq, 99);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

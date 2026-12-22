@@ -9,6 +9,7 @@ import {
   type GraphRecord,
   type Host,
   type NodeRecord,
+  type RunEvent,
   type RunRecord,
 } from '../index';
 
@@ -102,6 +103,25 @@ test('a failing node leaves the run failed and marks downstream blocked', async 
   assert.equal(done?.report?.nodes.f?.state, 'blocked');
   assert.equal(done?.error?.code, 'exec.error');
   assert.equal(done?.error?.line, 1);
+});
+
+test('an event log that cannot be written still saves the final run state', async () => {
+  class FullDiskStore extends MemoryRunStore {
+    private writes = 0;
+
+    override async append(event: RunEvent): Promise<void> {
+      this.writes += 1;
+      if (this.writes > 4) throw new Error('disk full');
+      return super.append(event);
+    }
+  }
+  const runs = new RunManager({ store: new FullDiskStore(), host });
+  const graph: GraphRecord = { nodes: [node('n', 'calcNumber', { value: 2 })], edges: [] };
+  const done = await runs.wait((await runs.start('play', graph)).id);
+  assert.equal(done?.status, 'failed');
+  assert.equal(done?.error?.message, 'disk full');
+  assert.equal(done?.report?.nodes.n?.state, 'done');
+  assert.equal(runs.isActive(done?.id ?? ''), false);
 });
 
 test('pause holds before the next node and resume finishes the run', async () => {
