@@ -304,6 +304,15 @@ function Editor() {
     setFailed(NO_IDS);
   }, [clearTimers]);
 
+  // Editing the graph (wires, nodes, settings, Undo/Redo) invalidates the last run's displayed values. A disconnected
+  // exit or changed node must not keep stale data from an earlier run.
+  const resultSignature = useRef(rootSignature);
+  useEffect(() => {
+    if (resultSignature.current === rootSignature) return;
+    resultSignature.current = rootSignature;
+    clearRun();
+  }, [rootSignature, clearRun]);
+
   // Project folder owned by the backend: autosaves the top graph and reloads it when it changes on disk.
   const project = useProject({ doc: root, setDoc: setRoot, onDocumentReplaced: clearRun });
   // Switching the graph file closes its clusters.

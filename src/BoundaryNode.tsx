@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState } from 'react';
-import { Handle, Position, type NodeProps } from '@xyflow/react';
+import { Handle, Position, useEdges, type NodeProps } from '@xyflow/react';
 import { BOUNDARY_IN } from './graph/boundary';
 import { PixelIcon } from './calc/PixelIcon';
 import { CalcContext } from './calc/context';
@@ -15,7 +15,9 @@ export function BoundaryNode({ id, type, data }: NodeProps) {
   const isEntry = type === BOUNDARY_IN;
   const fallback = isEntry ? '入口' : '出口';
   const label = (data as { label?: string }).label || fallback;
-  const out = values[id];
+  // A result belongs to this exit only while a wire feeds it; a disconnected exit must not keep stale data.
+  const wired = useEdges().some((edge) => edge.target === id);
+  const out = !isEntry && wired ? values[id] : undefined;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(label);
   const field = useRef<HTMLInputElement>(null);
