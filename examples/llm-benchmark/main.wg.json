@@ -6,7 +6,7 @@
       "id": "note-goal",
       "type": "note",
       "data": {
-        "text": "大模型基准评测：同一道题分别调用三个模型，提取回复、自动判分，并汇总平均分与排行榜。运行前请先启动本地模拟服务：npm run llm-benchmark-server（默认 http://127.0.0.1:8788）。"
+        "text": "大模型基准评测：同一道题分别调用三个 OpenCode 模型（deepseek-v4.1-flash / glm-5.3 / kimi-k3），提取回复、自动判分，并汇总平均分与排行榜。离线演示运行 npm run llm-benchmark-server；使用真实 OpenCode key 运行 npm run opencode-gateway（默认 http://127.0.0.1:8788）。"
       }
     },
     {
@@ -38,24 +38,24 @@
       "id": "modelFast",
       "type": "calcExec",
       "data": {
-        "label": "模型 fast-1",
-        "code": "return 'fast-1';"
+        "label": "模型 deepseek-v4.1-flash",
+        "code": "return 'deepseek-v4.1-flash';"
       }
     },
     {
       "id": "modelBalanced",
       "type": "calcExec",
       "data": {
-        "label": "模型 balanced-1",
-        "code": "return 'balanced-1';"
+        "label": "模型 glm-5.3",
+        "code": "return 'glm-5.3';"
       }
     },
     {
       "id": "modelReasoning",
       "type": "calcExec",
       "data": {
-        "label": "模型 reasoning-1",
-        "code": "return 'reasoning-1';"
+        "label": "模型 kimi-k3",
+        "code": "return 'kimi-k3';"
       }
     },
     {
@@ -130,7 +130,7 @@
       "id": "note-report",
       "type": "note",
       "data": {
-        "text": "判分规则：完全匹配 100 分；包含期望答案 85 分；其他按字符覆盖率给 0-70 分（见 model-benchmark 子图的 score 节点）。示例模型：fast-1、balanced-1、reasoning-1。替换子图 call.url 为真实 OpenAI 兼容网关即可评测真实模型，API Key 由网关注入，不要写进图文件。"
+        "text": "判分规则：完全匹配 100 分；包含期望答案 85 分；其他按字符覆盖率给 0-70 分（见 model-benchmark 子图的 score 节点）。示例模型：deepseek-v4.1-flash、glm-5.3、kimi-k3。替换子图 call.url 为真实 OpenAI 兼容网关即可评测真实模型，API Key 由网关注入，不要写进图文件。"
       }
     }
   ],
@@ -192,22 +192,22 @@
     {
       "id": "e-fast-sum",
       "source": "benchFast",
-      "sourceHandle": "out-scoreOut",
       "target": "sumScores",
+      "sourceHandle": "out-scoreOut",
       "targetHandle": "in-0"
     },
     {
       "id": "e-balanced-sum",
       "source": "benchBalanced",
-      "sourceHandle": "out-scoreOut",
       "target": "sumScores",
+      "sourceHandle": "out-scoreOut",
       "targetHandle": "in-1"
     },
     {
       "id": "e-reasoning-sum",
       "source": "benchReasoning",
-      "sourceHandle": "out-scoreOut",
       "target": "sumScores",
+      "sourceHandle": "out-scoreOut",
       "targetHandle": "in-2"
     },
     {
@@ -243,8 +243,8 @@
     {
       "id": "e-scoreFast-board",
       "source": "benchFast",
-      "sourceHandle": "out-scoreOut",
       "target": "leaderboard",
+      "sourceHandle": "out-scoreOut",
       "targetHandle": "in-1"
     },
     {
@@ -256,8 +256,8 @@
     {
       "id": "e-scoreBalanced-board",
       "source": "benchBalanced",
-      "sourceHandle": "out-scoreOut",
       "target": "leaderboard",
+      "sourceHandle": "out-scoreOut",
       "targetHandle": "in-3"
     },
     {
@@ -269,8 +269,8 @@
     {
       "id": "e-scoreReasoning-board",
       "source": "benchReasoning",
-      "sourceHandle": "out-scoreOut",
       "target": "leaderboard",
+      "sourceHandle": "out-scoreOut",
       "targetHandle": "in-5"
     },
     {

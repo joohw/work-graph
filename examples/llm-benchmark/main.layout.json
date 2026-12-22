@@ -3,72 +3,72 @@
   "version": 1,
   "positions": {
     "avgFormat": {
-      "x": 1140,
-      "y": 440
+      "x": 1374,
+      "y": -150
     },
     "avgScore": {
-      "x": 900,
-      "y": 440
+      "x": 1018,
+      "y": -150
     },
     "benchBalanced": {
-      "x": 330,
-      "y": 530
+      "x": 356,
+      "y": -18
     },
     "benchFast": {
-      "x": 330,
-      "y": 380
+      "x": 356,
+      "y": -150
     },
     "benchReasoning": {
-      "x": 330,
-      "y": 680
+      "x": 356,
+      "y": 114
     },
     "expected": {
       "x": 0,
-      "y": 150
+      "y": 303
     },
     "leaderboard": {
-      "x": 900,
-      "y": 650
+      "x": 662,
+      "y": -38
     },
     "modelBalanced": {
       "x": 0,
-      "y": 570
+      "y": 454
     },
     "modelCount": {
-      "x": 0,
-      "y": 300
+      "x": 21,
+      "y": 756
     },
     "modelFast": {
       "x": 0,
-      "y": 430
+      "y": 1
     },
     "modelReasoning": {
       "x": 0,
-      "y": 710
+      "y": 605
     },
     "note-goal": {
       "x": 0,
       "y": -150
     },
     "note-report": {
-      "x": 660,
-      "y": 820
+      "x": 0,
+      "y": 875
     },
     "outAvg": {
-      "x": 1400,
-      "y": 440
+      "x": 1684,
+      "y": -150
     },
     "outLeaderboard": {
-      "x": 1180,
-      "y": 650
+      "x": 1088,
+      "y": 40
     },
     "prompt": {
       "x": 0,
-      "y": 0
+      "y": 152
     },
     "sumScores": {
-      "x": 660,
-      "y": 500
+      "x": 692,
+      "y": -150
     }
   }
 }

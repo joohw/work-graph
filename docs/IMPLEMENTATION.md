@@ -89,6 +89,7 @@ This page tracks what is actually implemented in the repository and where the co
   - `model-benchmark.wg.json` / `model-benchmark.layout.json`: constructs an OpenAI-compatible chat/completions request, calls it with `httpRequest`, extracts the answer, and scores it against the expected answer;
   - `README.md`: flow, scoring, offline mock usage, real gateway setup, limits;
   - `scripts/llm-benchmark-server.mjs`: local OpenAI-compatible mock (`npm run llm-benchmark-server`, default `http://127.0.0.1:8788`);
+- `scripts/opencode-gateway.mjs`: local OpenAI-compatible gateway that injects `OPENCODE_API_KEY` from env or ignored `.env.local` and forwards to `${OPENCODE_BASE_URL}/chat/completions` (default pay-as-you-go base; Go subscriptions use `https://opencode.ai/inference/go/openai/v1`), with stable `x-opencode-session` and `User-Agent` headers (`npm run opencode-gateway`, default port 8788); never stores the key in graph files; covered by `server/test/opencode-gateway.test.ts`;
   - covered by `engine/test/examples.test.ts`.
 - Existing examples (`neural-network`, `matrix-network`, `mnist`) remain for quick demos; `src/examples/index.ts` lists all shipped example folders.
 
@@ -99,6 +100,7 @@ This page tracks what is actually implemented in the repository and where the co
 - `npm run build` — type-check and production build.
 - `npm run server` — local API on port 8787.
 - `npm run llm-benchmark-server` — local OpenAI-compatible mock for `examples/llm-benchmark` on port 8788.
+- `npm run opencode-gateway` — local gateway that injects `OPENCODE_API_KEY` and forwards benchmark calls to OpenCode inference on port 8788.
 - `npm run dev` — Vite client on port 55555 (proxies `/api`).
 
 ## Not implemented yet

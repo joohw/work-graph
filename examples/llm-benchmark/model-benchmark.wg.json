@@ -6,7 +6,7 @@
       "id": "note",
       "type": "note",
       "data": {
-        "text": "模型基准模块：构造 OpenAI 兼容 chat/completions 请求，调用模型服务，提取回复并按期望答案判分。默认调用 scripts/llm-benchmark-server.mjs 的本地模拟服务（http://127.0.0.1:8788）。接入真实模型时把 call 节点的 url 改成本地网关地址，API Key 应由网关注入，不要写进图文件。"
+        "text": "模型基准模块：构造 OpenAI 兼容 chat/completions 请求，调用模型服务，提取回复并按期望答案判分。默认调用 http://127.0.0.1:8788 的本地服务：离线演示用 npm run llm-benchmark-server，使用真实 OpenCode key 用 npm run opencode-gateway（密钥保存在本地 .env.local，由网关注入）。"
       }
     },
     {

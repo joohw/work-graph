@@ -106,7 +106,7 @@ test('the LLM benchmark example runs against the local mock model server', async
     assert.equal(report.nodes.outAvg?.value, '61.7');
     assert.equal(
       report.nodes.outLeaderboard?.value,
-      '1. fast-1 — 100.0\n2. balanced-1 — 85.0\n3. reasoning-1 — 0.0',
+      '1. deepseek-v4.1-flash — 100.0\n2. glm-5.3 — 85.0\n3. kimi-k3 — 0.0',
     );
     assert.equal(report.ports['benchFast:scoreOut']?.value, 100);
 

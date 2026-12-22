@@ -49,23 +49,49 @@ It listens on `http://127.0.0.1:8788` and serves:
 
 Mock model answers:
 
-- `fast-1` -> `391` (exact, 100)
-- `balanced-1` -> `17 × 23 = 391，所以最终答案是 391。` (contains, 85)
-- `reasoning-1` -> `大约 400` (partial, 0)
+- `deepseek-v4.1-flash` -> `391` (exact, 100)
+- `glm-5.3` -> `17 × 23 = 391，所以最终答案是 391。` (contains, 85)
+- `kimi-k3` -> `大约 400` (partial, 0)
 
 Then open the **大模型基准评测** example in the app and press 播放. Expected report:
 
 - average: `61.7`
 - leaderboard:
-  - `1. fast-1 — 100.0`
-  - `2. balanced-1 — 85.0`
-  - `3. reasoning-1 — 0.0`
+  - `1. deepseek-v4.1-flash — 100.0`
+  - `2. glm-5.3 — 85.0`
+  - `3. kimi-k3 — 0.0`
 
-## Use real models
+## Use real models with an OpenCode key
 
-The graph calls one OpenAI-compatible chat-completions endpoint. Change the `url` on the `call` node in `model-benchmark.wg.json` to a local gateway/proxy exposing `/v1/chat/completions`, and map the model IDs in `main.wg.json` (`fast-1`, `balanced-1`, `reasoning-1`) to models exposed by that gateway.
+Put the key in the project-root `.env.local` (ignored by git) or export it in the shell:
 
-Do not put API keys in graph documents or `headers`. The gateway should inject credentials and forward only the model request/response.
+```bash
+OPENCODE_API_KEY=oc_sk_...
+OPENCODE_BASE_URL=https://opencode.ai/inference/go/openai/v1   # Go / Go Plus subscription
+# or https://opencode.ai/inference/openai/v1 for pay-as-you-go balance
+```
+
+Then start the local credential-injecting gateway instead of the mock server:
+
+```bash
+npm run opencode-gateway
+```
+
+The gateway listens on `http://127.0.0.1:8788` by default and forwards `POST /v1/chat/completions` to `${OPENCODE_BASE_URL}/chat/completions` with:
+
+- `Authorization: Bearer <OPENCODE_API_KEY>`
+- `x-opencode-session: <stable session id>` (from `OPENCODE_SESSION_ID`, or generated once per gateway process)
+- `User-Agent: work-graph-llm-benchmark/0.1`
+
+It never logs the key or writes it into graph documents. Optional env vars:
+
+- `OPENCODE_BASE_URL` — upstream OpenAI-compatible base (default pay-as-you-go `https://opencode.ai/inference/openai/v1`; Go subscription uses `https://opencode.ai/inference/go/openai/v1`)
+- `OPENCODE_GATEWAY_PORT` — local port (default `8788`)
+- `OPENCODE_SESSION_ID` — stable session header value; defaults to a generated `work-graph-...` per gateway run
+
+The example models are `deepseek-v4.1-flash`, `glm-5.3`, and `kimi-k3`; all three are available on the OpenCode Go chat-completions endpoint. Change the model nodes in `main.wg.json` to evaluate any other OpenCode chat model. Edit the prompt/expected nodes to benchmark other tasks.
+
+Note: on a simple arithmetic task the real models may all score 100; the example demonstrates the wiring/scoring flow. Change the prompt/expected pair or add more tasks to get a more discriminating benchmark.
 
 To benchmark more models, duplicate one branch (`model*` source + `bench*` graphRef edges) and update the `leaderboard` node edges plus `modelCount`. To benchmark multiple prompts, create one module instance per prompt/model pair and feed their scores into an aggregator; nested/looping evaluation is not part of the current engine.
 
