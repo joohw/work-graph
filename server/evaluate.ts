@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Edge, Node } from '@xyflow/react';
+import { BOUNDARY_IN, BOUNDARY_OUT } from '../src/graph/boundary';
+import { GRAPH_REF } from '../src/graphRef';
+import { listProjectJsonFiles, projectDir, readGraph, resolveProjectFile } from './project';
 import {
   CALC_ACTIVATE,
   CALC_ADD,
@@ -118,13 +121,14 @@ function softmaxRows(m: Matrix): Matrix {
   });
 }
 
-// Weights are written to weights/ by scripts/train_mnist.py. Only plain .json file names are accepted,
-// so a node cannot read anything outside that folder.
+// Weights are JSON files in the project folder when one is open, else in weights/ next to the server
+// (written by scripts/train_mnist.py). A 读取 node only ever reads .json files.
 const WEIGHTS_DIR = path.resolve(process.cwd(), 'weights');
 const WEIGHTS_NAME = /^[\w.-]+\.json$/;
 
-// Names of the .json files in weights/, for the file picker in a 读取 node.
+// Names a 读取 node can pick from: files in the project folder, or in weights/ without a project.
 export function listWeightFiles(): string[] {
+  if (projectDir()) return listProjectJsonFiles();
   try {
     return fs
       .readdirSync(WEIGHTS_DIR)
@@ -139,14 +143,23 @@ export function listWeightFiles(): string[] {
 // so several 读取 nodes over the same file parse it once.
 const weightsCache = new Map<string, { mtimeMs: number; data: Record<string, unknown> }>();
 
-function readWeights(file: string): Record<string, unknown> {
+function weightsPath(file: string): string {
+  if (projectDir()) return resolveProjectFile(file);
   if (!WEIGHTS_NAME.test(file)) throw new Error('文件必须是 weights 文件夹里的 .json 文件名');
-  const full = path.join(WEIGHTS_DIR, file);
+  return path.join(WEIGHTS_DIR, file);
+}
+
+function readWeights(file: string): Record<string, unknown> {
+  const full = weightsPath(file);
   let mtimeMs: number;
   try {
     mtimeMs = fs.statSync(full).mtimeMs;
   } catch {
-    throw new Error(`读不到 weights/${file}，请先运行 scripts/train_mnist.py`);
+    throw new Error(
+      projectDir()
+        ? `读不到 ${file}，请确认文件在项目文件夹里`
+        : `读不到 weights/${file}，请先运行 scripts/train_mnist.py`,
+    );
   }
   const cached = weightsCache.get(full);
   if (cached && cached.mtimeMs === mtimeMs) return cached.data;
@@ -154,7 +167,7 @@ function readWeights(file: string): Record<string, unknown> {
   try {
     raw = JSON.parse(fs.readFileSync(full, 'utf8'));
   } catch {
-    throw new Error(`weights/${file} 不是有效的 JSON`);
+    throw new Error(`${file} 不是有效的 JSON`);
   }
   const data = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
   weightsCache.set(full, { mtimeMs, data });
@@ -167,7 +180,7 @@ function loadMatrix(file: string, key: string): Matrix {
     Array.isArray(m) &&
     m.length > 0 &&
     m.every((row) => Array.isArray(row) && row.length === m[0].length && row.every((x) => typeof x === 'number'));
-  if (!rectangular) throw new Error(`weights/${file} 里没有矩阵 ${key}`);
+  if (!rectangular) throw new Error(`${file} 里没有矩阵 ${key}`);
   return m as Matrix;
 }
 

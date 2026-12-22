@@ -1,8 +1,20 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { Edge, Node } from '@xyflow/react';
-import { evaluateGraph, listWeightFiles } from './evaluate';
+import { evaluateGraph, evaluateTest, listWeightFiles } from './evaluate';
+import {
+  closeProject,
+  deleteGraph,
+  listInterfaces,
+  onProjectChange,
+  openProject,
+  pickFolder,
+  projectState,
+  readGraph,
+  saveGraph,
+} from './project';
 
-// Local calculation backend. The browser sends the graph to POST /api/run; the Vite dev server proxies /api here.
+// Local calculation backend. The browser sends the graph to POST /api/run (or /api/test); the Vite dev server proxies /api here.
+// It also owns the project folder: which folder is open, its graph files, and file watching for other windows.
 const PORT = Number(process.env.PORT ?? 8787);
 const MAX_BODY_BYTES = 20 * 1024 * 1024;
 
@@ -29,34 +41,128 @@ function readBody(req: IncomingMessage): Promise<string> {
   });
 }
 
-const server = createServer(async (req, res) => {
-  if (req.method === 'GET' && req.url === '/api/weights') {
-    send(res, 200, { files: listWeightFiles() });
-    return;
-  }
-  if (req.method !== 'POST' || req.url !== '/api/run') {
-    send(res, 404, { error: 'not found' });
-    return;
-  }
-
-  let body: unknown;
+async function readJson(req: IncomingMessage): Promise<unknown> {
   try {
-    body = JSON.parse(await readBody(req));
+    return JSON.parse(await readBody(req));
   } catch {
-    send(res, 400, { error: '请求体不是有效的 JSON' });
-    return;
+    throw new Error('请求体不是有效的 JSON');
   }
+}
 
-  const graph = body as { nodes?: unknown; edges?: unknown } | null;
-  if (typeof graph !== 'object' || graph === null || !Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) {
-    send(res, 400, { error: '请求体不是有效的 work-graph 文档' });
-    return;
-  }
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
 
+function requireGraphPath(url: URL): string {
+  const graphPath = url.searchParams.get('path') ?? '';
+  if (!graphPath) throw new Error('缺少图文件路径');
+  return graphPath;
+}
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+  const route = url.pathname;
   try {
-    send(res, 200, evaluateGraph(graph.nodes as Node[], graph.edges as Edge[]));
+    if (req.method === 'GET' && route === '/api/weights') {
+      send(res, 200, { files: listWeightFiles() });
+      return;
+    }
+
+    if (req.method === 'GET' && route === '/api/project') {
+      send(res, 200, projectState());
+      return;
+    }
+
+    // Server-sent events: tells the browser when a graph file changed on disk.
+    if (req.method === 'GET' && route === '/api/project/events') {
+      res.writeHead(200, {
+        'content-type': 'text/event-stream',
+        'cache-control': 'no-cache',
+        connection: 'keep-alive',
+      });
+      res.write('retry: 2000\n\n');
+      const ping = setInterval(() => res.write(': ping\n\n'), 30_000);
+      const off = onProjectChange((changed) => res.write(`data: ${changed}\n\n`));
+      req.on('close', () => {
+        clearInterval(ping);
+        off();
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && route === '/api/project/open') {
+      const body = (await readJson(req)) as { path?: unknown } | null;
+      const dir = typeof body?.path === 'string' ? body.path : '';
+      if (!dir) {
+        send(res, 400, { error: '缺少文件夹路径' });
+        return;
+      }
+      send(res, 200, openProject(dir));
+      return;
+    }
+
+    if (req.method === 'POST' && route === '/api/project/close') {
+      closeProject();
+      send(res, 200, projectState());
+      return;
+    }
+
+    if (req.method === 'POST' && route === '/api/project/pick') {
+      send(res, 200, { path: await pickFolder() });
+      return;
+    }
+
+    if (req.method === 'GET' && route === '/api/project/graph') {
+      const graphPath = requireGraphPath(url);
+      send(res, 200, { path: graphPath, document: readGraph(graphPath) });
+      return;
+    }
+
+    if (req.method === 'GET' && route === '/api/project/interfaces') {
+      send(res, 200, { graphs: listInterfaces() });
+      return;
+    }
+
+    if (req.method === 'POST' && route === '/api/project/graph') {
+      const body = (await readJson(req)) as { path?: unknown; document?: unknown } | null;
+      if (typeof body?.path !== 'string' || !body.path) {
+        send(res, 400, { error: '缺少图文件路径' });
+        return;
+      }
+      if (typeof body.document !== 'object' || body.document === null) {
+        send(res, 400, { error: '缺少 document' });
+        return;
+      }
+      saveGraph(body.path, body.document);
+      send(res, 200, { saved: true, path: body.path });
+      return;
+    }
+
+    if (req.method === 'DELETE' && route === '/api/project/graph') {
+      const graphPath = requireGraphPath(url);
+      deleteGraph(graphPath);
+      send(res, 200, { deleted: true, path: graphPath });
+      return;
+    }
+
+    if (req.method === 'POST' && (route === '/api/run' || route === '/api/test')) {
+      const graph = (await readJson(req)) as { nodes?: unknown; edges?: unknown } | null;
+      if (typeof graph !== 'object' || graph === null || !Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) {
+        send(res, 400, { error: '请求体不是有效的 work-graph 文档' });
+        return;
+      }
+      const evaluate = route === '/api/test' ? evaluateTest : evaluateGraph;
+      send(res, 200, evaluate(graph.nodes as Node[], graph.edges as Edge[]));
+      return;
+    }
+
+    send(res, 404, { error: 'not found' });
   } catch (err) {
-    send(res, 500, { error: err instanceof Error ? err.message : String(err) });
+    if (res.headersSent) {
+      res.end();
+      return;
+    }
+    send(res, 500, { error: errorMessage(err) });
   }
 });
 

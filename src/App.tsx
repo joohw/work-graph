@@ -45,9 +45,16 @@ import { loadViewport, saveViewport } from './graph/viewport';
 import { PixelIcon } from './calc/PixelIcon';
 import { copyNodes, pasteClipboard, type Clipboard } from './graph/clipboard';
 import { nodeTypes } from './nodeTypes';
+import { ProjectDialog } from './project/ProjectDialog';
+import { MAIN_GRAPH, useProject } from './project/useProject';
+import { ProjectContext } from './project/context';
+import { GRAPH_REF } from './graphRef';
 
 // A palette entry is a node type: calculator kinds come from NODE_KINDS, the rest are listed below.
 type PaletteKind = string;
+
+// Play runs the graph from its own sources; test feeds its test inputs to its 入口 nodes.
+type RunMode = 'play' | 'test';
 
 // Minimum time the running state stays visible before a one-shot result is shown.
 const RUN_FEEDBACK_MS = 450;
@@ -89,6 +96,10 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
 }
 
+function folderName(path: string): string {
+  return path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
+}
+
 function Editor() {
   const [doc, setDoc] = useSharedDocument(initialDocument);
   // The saved view is restored on start; without one, the canvas fits the graph.
@@ -98,6 +109,7 @@ function Editor() {
   // Palette tool armed for placement: the next canvas click places one node of this kind.
   const [tool, setTool] = useState<PaletteKind | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
+  const [projectDialog, setProjectDialog] = useState(false);
   // Calculated outputs stay empty until the user explicitly runs the graph once.
   const [values, setValues] = useState<Record<string, CalcValue>>({});
   // Errors from the last run, shown on the failing nodes.
@@ -115,22 +127,26 @@ function Editor() {
   // Copied nodes live in memory for this window. The pointer is the last position over the canvas, used as the paste anchor.
   const clipboard = useRef<Clipboard | null>(null);
   const pointer = useRef<{ x: number; y: number } | null>(null);
-  const { screenToFlowPosition } = useReactFlow();
+  const { screenToFlowPosition, fitView } = useReactFlow();
   // Written by HoldTracker during a drag; read by the drop handler. A ref keeps the editor from re-rendering.
   const holdLatest = useRef<HoldLatest>({ targetId: null, ready: false });
   const isHoldCandidate = useCallback((id: string) => isOccupiedSingle(doc.nodes, doc.edges, id), [doc]);
 
   // Hidden members are kept in the document; edges touching them are hidden too.
   // Edges leaving a node that is counting down are drawn as transmitting.
+  // Test bindings follow the real edges as dashed lines; they are not part of the document.
   const { nodes, edges } = useMemo(() => {
     const hiddenIds = new Set(doc.nodes.filter((n) => n.hidden).map((n) => n.id));
     return {
       nodes: doc.nodes,
-      edges: doc.edges.map((e) => ({
-        ...e,
-        hidden: hiddenIds.has(e.source) || hiddenIds.has(e.target),
-        className: counting.has(e.source) ? 'transmitting' : undefined,
-      })),
+      edges: [
+        ...doc.edges.map((e) => ({
+          ...e,
+          hidden: hiddenIds.has(e.source) || hiddenIds.has(e.target),
+          className: counting.has(e.source) ? 'transmitting' : undefined,
+        })),
+        ...testBindingEdges(doc.nodes),
+      ],
     };
   }, [doc, counting]);
 
@@ -150,9 +166,28 @@ function Editor() {
     setErrors({});
   }, [clearTimers]);
 
+  // Project folder owned by the backend: autosaves the document and reloads it when it changes on disk.
+  const project = useProject({ doc, setDoc, onDocumentReplaced: clearRun });
+  const projectView = useMemo(
+    () => ({
+      graphs: project.graphs,
+      active: project.active,
+      interfaces: project.interfaces,
+      openGraph: (graphPath: string) => void project.selectGraph(graphPath),
+    }),
+    [project.graphs, project.active, project.interfaces, project.selectGraph],
+  );
+  const openProjectFolder = useCallback(
+    async (path: string) => {
+      await project.open(path);
+      requestAnimationFrame(() => fitView({ duration: 200 }));
+    },
+    [project, fitView],
+  );
+
   // The backend computes every value and timing. The results are then revealed on the timeline: each node
   // appears at RUN_FEEDBACK_MS plus its timing, and a delay node counts down only while its own wait runs.
-  const run = useCallback(async () => {
+  const run = useCallback(async (mode: RunMode) => {
     clearTimers();
     const seq = ++runSeq.current;
     setValues({});
@@ -194,6 +229,26 @@ function Editor() {
   }, [doc, clearTimers, clearRun]);
 
   useEffect(() => clearTimers, [clearTimers]);
+
+  // The play button always runs the project's main graph. Playing from another graph switches to main first,
+  // then runs once main is the active document.
+  const pendingPlay = useRef(false);
+  const playMain = useCallback(() => {
+    if (project.path && project.active !== MAIN_GRAPH) {
+      pendingPlay.current = true;
+      void project.selectGraph(MAIN_GRAPH);
+      return;
+    }
+    void run('play');
+  }, [project, run]);
+  useEffect(() => {
+    if (pendingPlay.current && project.active === MAIN_GRAPH) {
+      pendingPlay.current = false;
+      void run('play');
+    }
+  }, [project.active, run]);
+
+  const entries = useMemo(() => testEntries(doc.nodes), [doc.nodes]);
 
   const updateNode = useCallback(
     (id: string, patch: Record<string, unknown>) =>
@@ -440,29 +495,66 @@ function Editor() {
     return () => window.removeEventListener('keydown', onKey);
   }, [doc.nodes, copyNodeList, paste]);
 
-  const onNodeDoubleClick = useCallback((_: unknown, node: Node) => {
-    if (node.type === 'cluster') setOpenClusterId(node.id);
-  }, []);
+  const onNodeDoubleClick = useCallback(
+    (_: unknown, node: Node) => {
+      if (node.type === 'cluster') setOpenClusterId(node.id);
+      if (node.type === GRAPH_REF) {
+        const target = (node.data as { path?: string }).path;
+        if (target) void project.selectGraph(target);
+      }
+    },
+    [project],
+  );
 
   // The title opens the file menu, below the title, reusing the context menu.
   const openFileMenu = useCallback(
     (event: ReactMouseEvent<HTMLButtonElement>) => {
       const rect = event.currentTarget.getBoundingClientRect();
-      setMenu({
-        x: rect.left,
-        y: rect.bottom + 4,
-        items: [
-          { label: '导入', onSelect: () => fileInput.current?.click() },
-          { label: '导出', onSelect: () => downloadDocument(doc) },
-          {
-            label: '示例',
-            onSelect: () => {},
-            children: EXAMPLES.map((ex) => ({ label: ex.label, onSelect: () => openExample(ex.document) })),
+      const items: MenuItem[] = [
+        { label: '打开项目文件夹…', onSelect: () => setProjectDialog(true) },
+      ];
+      if (project.path) {
+        items.push({ label: '关闭项目', onSelect: () => void project.close() });
+        const graphItems: MenuItem[] = project.graphs.map((graph) => {
+          const marks = [
+            graph === MAIN_GRAPH ? '主图' : '',
+            graph === project.active ? '当前' : '',
+          ].filter(Boolean);
+          return {
+            label: marks.length > 0 ? `${graph}（${marks.join('，')}）` : graph,
+            onSelect: () => void project.selectGraph(graph),
+          };
+        });
+        graphItems.push({
+          label: '新建图…',
+          onSelect: () => {
+            const name = window.prompt('新图文件名', 'untitled.wg.json');
+            if (name) void project.createGraph(name);
           },
-        ],
-      });
+        });
+        if (project.active) {
+          const activeGraph = project.active;
+          graphItems.push({
+            label: '删除当前图',
+            onSelect: () => {
+              if (window.confirm(`删除 ${activeGraph}？`)) void project.deleteGraph(activeGraph);
+            },
+          });
+        }
+        items.push({ label: '图', onSelect: () => {}, children: graphItems });
+      }
+      items.push(
+        { label: '导入', onSelect: () => fileInput.current?.click() },
+        { label: '导出', onSelect: () => downloadDocument(doc) },
+        {
+          label: '示例',
+          onSelect: () => {},
+          children: EXAMPLES.map((ex) => ({ label: ex.label, onSelect: () => openExample(ex.document) })),
+        },
+      );
+      setMenu({ x: rect.left, y: rect.bottom + 4, items });
     },
-    [doc, openExample],
+    [doc, openExample, project],
   );
 
   const pick = (kind: PaletteKind) => setTool((t) => (t === kind ? null : kind));
@@ -486,9 +578,24 @@ function Editor() {
           <button type="button" className="app-title" aria-haspopup="menu" onClick={openFileMenu}>
             work-graph
           </button>
+          {project.path && (
+            <span className="project-badge" title={project.path}>
+              {folderName(project.path)}
+            </span>
+          )}
+          {project.active && (
+            <span className="graph-badge" title={`当前图：${project.active}`}>
+              {project.active}
+            </span>
+          )}
+          {project.error && (
+            <span className="project-error-badge" title={project.error} onClick={project.clearError}>
+              {project.error}
+            </span>
+          )}
           <input ref={fileInput} type="file" accept=".json,.wg.json,application/json" hidden onChange={onImportFile} />
           <div className="toolbar playback" role="group" aria-label="播放与重置">
-            <button type="button" onClick={run} disabled={pending.size > 0} aria-busy={pending.size > 0}>
+            <button type="button" onClick={playMain} disabled={pending.size > 0} aria-busy={pending.size > 0}>
               {pending.size > 0 ? '运行中…' : '播放'}
             </button>
             <button type="button" onClick={reset}>重置</button>
@@ -509,33 +616,43 @@ function Editor() {
             pointer.current = null;
           }}
         >
-          <ReactFlow
-            nodes={nodes}
-            edges={edges}
-            nodeTypes={nodeTypes}
-            onNodesChange={onNodesChange}
-            onEdgesChange={onEdgesChange}
-            onConnect={onConnect}
-            isValidConnection={isValidConnection}
-            connectionRadius={48}
-            onNodeDoubleClick={onNodeDoubleClick}
-            onNodeContextMenu={(event, node) => openMenu(event, node.id)}
-            onSelectionContextMenu={(event) => openMenu(event)}
-            onPaneContextMenu={(event) => openMenu(event)}
-            onPaneClick={onPaneClick}
-            selectionOnDrag
-            panOnDrag={[1, 2]}
-            deleteKeyCode={['Delete']}
-            defaultViewport={initialViewport ?? undefined}
-            fitView={initialViewport === null}
-            onMove={(_, viewport) => saveViewport(viewport)}
-          >
-            <Background />
-            <Controls />
-            <HoldTracker isCandidate={isHoldCandidate} latest={holdLatest} />
-          </ReactFlow>
+          <ProjectContext.Provider value={projectView}>
+            <ReactFlow
+              nodes={nodes}
+              edges={edges}
+              nodeTypes={nodeTypes}
+              onNodesChange={onNodesChange}
+              onEdgesChange={onEdgesChange}
+              onConnect={onConnect}
+              isValidConnection={isValidConnection}
+              connectionRadius={48}
+              onNodeDoubleClick={onNodeDoubleClick}
+              onNodeContextMenu={(event, node) => openMenu(event, node.id)}
+              onSelectionContextMenu={(event) => openMenu(event)}
+              onPaneContextMenu={(event) => openMenu(event)}
+              onPaneClick={onPaneClick}
+              selectionOnDrag
+              panOnDrag={[1, 2]}
+              deleteKeyCode={['Delete']}
+              defaultViewport={initialViewport ?? undefined}
+              fitView={initialViewport === null}
+              onMove={(_, viewport) => saveViewport(viewport)}
+            >
+              <Background />
+              <Controls />
+              <HoldTracker isCandidate={isHoldCandidate} latest={holdLatest} />
+            </ReactFlow>
+          </ProjectContext.Provider>
         </main>
         {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={closeMenu} />}
+        {projectDialog && (
+          <ProjectDialog
+            initialPath={project.path}
+            onBrowse={project.pick}
+            onOpen={openProjectFolder}
+            onClose={() => setProjectDialog(false)}
+          />
+        )}
         {openClusterId && (
           <ClusterDialog doc={doc} clusterId={openClusterId} onClose={() => setOpenClusterId(null)} />
         )}

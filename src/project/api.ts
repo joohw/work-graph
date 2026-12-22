@@ -1,0 +1,67 @@
+import type { GraphDocument } from '../graph/store';
+
+// Project folder state as owned by the local backend: a folder with many graph files.
+export interface ProjectState {
+  path: string | null;
+  graphs: string[];
+}
+
+export interface GraphFile {
+  path: string;
+  document: unknown;
+}
+
+export interface GraphPort {
+  id: string;
+  label: string;
+}
+
+// Inputs and outputs of one graph, derived from its 入口/出口 nodes.
+export interface GraphInterface {
+  path: string;
+  inputs: GraphPort[];
+  outputs: GraphPort[];
+}
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, init);
+  const body: unknown = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message =
+      typeof body === 'object' && body !== null && 'error' in body
+        ? String((body as { error: unknown }).error)
+        : `HTTP ${response.status}`;
+    throw new Error(message);
+  }
+  return body as T;
+}
+
+function postJson(url: string, payload: unknown): RequestInit {
+  return {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  };
+}
+
+export const getProject = () => request<ProjectState>('/api/project');
+
+export const openProject = (path: string) =>
+  request<ProjectState>('/api/project/open', postJson('/api/project/open', { path }));
+
+export const closeProject = () => request<ProjectState>('/api/project/close', { method: 'POST' });
+
+export const pickFolder = () => request<{ path: string | null }>('/api/project/pick', { method: 'POST' });
+
+export const readGraph = (path: string) =>
+  request<GraphFile>(`/api/project/graph?path=${encodeURIComponent(path)}`);
+
+export const saveGraph = (path: string, document: GraphDocument) =>
+  request<{ saved: boolean }>('/api/project/graph', postJson('/api/project/graph', { path, document }));
+
+export const deleteGraph = (path: string) =>
+  request<{ deleted: boolean }>(`/api/project/graph?path=${encodeURIComponent(path)}`, {
+    method: 'DELETE',
+  });
+
+export const getInterfaces = () => request<{ graphs: GraphInterface[] }>('/api/project/interfaces');
