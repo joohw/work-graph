@@ -199,7 +199,7 @@ Responsibilities:
 
 Rules remain as in `AGENTS.md` and `protocol/model.md`:
 
-- Plain JSON, canonical form where practical, `.wg.json` files.
+- Plain JSON, canonical form where practical, `.wg.json` files. Node positions are layout: they live in the `.layout.json` beside the graph, so moving nodes does not change the graph file.
 - Unknown node kinds and unknown data fields are preserved and written back unchanged.
 - Unknown document `format`/`version` is refused.
 - Node/edge ids are stable and unique.
@@ -736,14 +736,15 @@ Workers never send directly to the canvas.
 
 Current interactions to preserve:
 
-- drag to move nodes, drag between handles to connect;
+- drag to move nodes, drag between handles to connect; a dragged node pushes the nodes it lands on out of the way, so nodes do not overlap;
+- right-click 排布 lays out the selection (or the whole open graph) as layers, left to right by data flow, or as a grid;
 - select and delete;
 - mouse wheel/pinch zoom, drag empty canvas to pan;
 - controls, fit view, minimap;
 - Ctrl+C/Ctrl+V copy/paste nodes and internal edges;
 - grouping into compact clusters and dissolving; cluster internals visible only when opened;
 - subgraph nodes referencing project graphs; test inputs bound to boundary inputs;
-- import/export `.wg.json`, examples, project folder with `main.wg.json`;
+- import/export `.wg.json`, examples, project folder with `main.wg.json` and its `main.layout.json`;
 - run/play/reset and timeline reveal of results.
 
 Target additions:

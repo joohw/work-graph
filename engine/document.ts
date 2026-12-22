@@ -72,8 +72,9 @@ function checkNode(item: unknown, seen: Set<string>): NodeRecord | Fault {
   }
   if (seen.has(item.id)) return invalid(`节点 id 重复：${item.id}`);
   seen.add(item.id);
+  // A graph file does not store positions (they live in the layout file), so a node may have none.
   const position = item.position;
-  if (!isObject(position) || !isFiniteNumber(position.x) || !isFiniteNumber(position.y)) {
+  if (position !== undefined && (!isObject(position) || !isFiniteNumber(position.x) || !isFiniteNumber(position.y))) {
     return invalid(`节点的位置无效：${item.id}`);
   }
   const data = item.data === undefined ? {} : item.data;

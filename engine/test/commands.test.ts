@@ -219,3 +219,10 @@ test('a document of another version is refused, and duplicate ids are refused', 
   const ok = apply(empty(), { name: 'doc.replace', payload: { document: { ...dup, nodes: [dup.nodes[0]] } } });
   assert.equal(ok.graph.nodes.length, 1);
 });
+
+test('a document needs no node positions, but a position that is not a number is refused', () => {
+  const bare = { format: 'work-graph', version: 1, nodes: [{ id: 'a', type: 'calcNumber', data: {} }], edges: [] };
+  assert.equal(apply(empty(), { name: 'doc.replace', payload: { document: bare } }).graph.nodes.length, 1);
+  const bad = { ...bare, nodes: [{ id: 'a', type: 'calcNumber', position: { x: 'left', y: 0 }, data: {} }] };
+  assert.equal(refusal(empty(), { name: 'doc.replace', payload: { document: bad } }), 'document.invalid');
+});

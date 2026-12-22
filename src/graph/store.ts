@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Edge, Node } from '@xyflow/react';
+import { applyLayout, readLayout, serializeLayout } from './layoutFile';
 
 // File identity and the current document version. A change to the format bumps the version.
 export const FORMAT_NAME = 'work-graph';
@@ -14,8 +15,9 @@ export interface GraphDocument {
 
 const STORAGE_KEY = 'work-graph:document';
 
-// Only these fields are saved. Selection, measured sizes, and drag state are runtime state.
-const NODE_FIELDS = ['id', 'type', 'position', 'data', 'sourcePosition', 'targetPosition'];
+// Only these fields are saved. Selection, measured sizes, and drag state are runtime state. Positions are not saved here:
+// they are the layout, saved to their own file (see layoutFile.ts).
+const NODE_FIELDS = ['id', 'type', 'data', 'sourcePosition', 'targetPosition'];
 const EDGE_FIELDS = ['id', 'source', 'target', 'sourceHandle', 'targetHandle', 'animated', 'data'];
 
 export const initialDocument: GraphDocument = {
@@ -82,7 +84,7 @@ export function parseDocument(text: string): GraphDocument {
   } catch {
     throw new Error('文件不是有效的 JSON');
   }
-  return readDocument(raw);
+  return applyLayout(readDocument(raw), new Map());
 }
 
 // Saves the document as a .wg.json file download.
@@ -96,10 +98,22 @@ export function downloadDocument(doc: GraphDocument, name = 'work-graph.wg.json'
   window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
+// The local copy keeps the graph and its layout together, so a reload shows the same canvas.
+function snapshotText(doc: GraphDocument): string {
+  return JSON.stringify({ document: serializeDocument(doc), layout: serializeLayout(doc) });
+}
+
+function readSnapshot(text: string): GraphDocument {
+  const raw = JSON.parse(text) as { document?: unknown; layout?: unknown };
+  // A copy saved before the layout had its own file carries the positions inline.
+  if (raw.document === undefined) return applyLayout(readDocument(raw), new Map());
+  return applyLayout(readDocument(raw.document), readLayout(raw.layout));
+}
+
 function loadAutosave(): GraphDocument | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? readDocument(JSON.parse(raw)) : null;
+    return raw ? readSnapshot(raw) : null;
   } catch {
     return null;
   }
@@ -115,7 +129,7 @@ export function useSharedDocument(fallback: GraphDocument) {
     const onStorage = (event: StorageEvent) => {
       if (event.key !== STORAGE_KEY || !event.newValue) return;
       try {
-        const next = readDocument(JSON.parse(event.newValue));
+        const next = readSnapshot(event.newValue);
         skipWrite.current = true;
         setDoc(next);
       } catch {
@@ -131,7 +145,7 @@ export function useSharedDocument(fallback: GraphDocument) {
       skipWrite.current = false;
       return;
     }
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(serializeDocument(doc)));
+    localStorage.setItem(STORAGE_KEY, snapshotText(doc));
   }, [doc]);
 
   return [doc, setDoc] as const;

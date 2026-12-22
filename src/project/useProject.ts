@@ -6,6 +6,7 @@ import {
   serializeDocument,
   type GraphDocument,
 } from '../graph/store';
+import { applyLayout, readLayout, serializeLayout, type LayoutDocument } from '../graph/layoutFile';
 import * as api from './api';
 import type { GraphInterface } from './api';
 
@@ -49,8 +50,18 @@ function message(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+// A graph is two files: the graph itself and its layout. Both are saved together; the backend writes only the one that changed.
+interface Snapshot {
+  document: GraphDocument;
+  layout: LayoutDocument;
+}
+
+function snapshotOf(doc: GraphDocument): Snapshot {
+  return { document: serializeDocument(doc), layout: serializeLayout(doc) };
+}
+
 function textOf(doc: GraphDocument): string {
-  return JSON.stringify(serializeDocument(doc));
+  return JSON.stringify(snapshotOf(doc));
 }
 
 // Binds the editor document to a project folder on the backend: every graph is one file under the
@@ -95,11 +106,11 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
   const saveNow = useCallback(async () => {
     const target = activeRef.current;
     if (!target || savedPath.current !== target) return;
-    const snapshot = serializeDocument(docRef.current);
+    const snapshot = snapshotOf(docRef.current);
     const text = JSON.stringify(snapshot);
     if (text === savedText.current) return;
     cancelSave();
-    await api.saveGraph(target, snapshot);
+    await api.saveGraph(target, snapshot.document, snapshot.layout);
     if (savedPath.current === target) savedText.current = text;
   }, []);
 
@@ -107,7 +118,7 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
   const loadGraph = useCallback(
     async (graphPath: string, force: boolean) => {
       const state = await api.readGraph(graphPath);
-      const incoming = readDocument(state.document);
+      const incoming = applyLayout(readDocument(state.document), readLayout(state.layout));
       const incomingText = textOf(incoming);
       if (!force) {
         if (incomingText === savedText.current) return;
@@ -132,12 +143,12 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
 
         if (state.graphs.length === 0) {
           // Empty project: the current graph becomes main.wg.json.
-          const document = serializeDocument(docRef.current);
-          await api.saveGraph(DEFAULT_GRAPH, document);
+          const snapshot = snapshotOf(docRef.current);
+          await api.saveGraph(DEFAULT_GRAPH, snapshot.document, snapshot.layout);
           const refreshed = await api.getProject();
           setGraphs(refreshed.graphs);
           savedPath.current = DEFAULT_GRAPH;
-          savedText.current = JSON.stringify(document);
+          savedText.current = JSON.stringify(snapshot);
           setActive(DEFAULT_GRAPH);
           await refreshInterfaces();
           return;
@@ -243,18 +254,18 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
 
   const clearError = useCallback(() => setError(null), []);
 
-  // Autosave: debounced write of the document to the active file. The file and the content are taken from
+  // Autosave: debounced write of the graph and its layout to the active file. The file and the content are taken from
   // the same render, and only when the document was loaded from that file.
   useEffect(() => {
     if (!path || !active || savedPath.current !== active) return;
-    const snapshot = serializeDocument(doc);
+    const snapshot = snapshotOf(doc);
     const text = JSON.stringify(snapshot);
     if (text === savedText.current) return;
     cancelSave();
     saveTimer.current = window.setTimeout(() => {
       saveTimer.current = null;
       api
-        .saveGraph(active, snapshot)
+        .saveGraph(active, snapshot.document, snapshot.layout)
         .then(() => {
           if (savedPath.current === active) savedText.current = text;
           setError(null);

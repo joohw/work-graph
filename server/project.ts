@@ -5,6 +5,9 @@ import { execFile } from 'node:child_process';
 // A project folder holds many graph documents. Any *.wg.json file is a graph; the
 // single-document work-graph.json from the first version is still accepted as one.
 export const GRAPH_SUFFIX = '.wg.json';
+// A graph's layout is a sibling file: main.wg.json has main.layout.json.
+export const LAYOUT_SUFFIX = '.layout.json';
+const GRAPH_TAIL = /(\.wg)?\.json$/i;
 const LEGACY_GRAPH_FILE = 'work-graph.json';
 
 const JSON_NAME = /\.json$/i;
@@ -136,6 +139,18 @@ export function readGraph(relative: string): unknown {
   return JSON.parse(text) as unknown;
 }
 
+export function layoutPathOf(graphRelative: string): string {
+  return graphRelative.replace(GRAPH_TAIL, LAYOUT_SUFFIX);
+}
+
+// The layout of a graph, or null when the graph has none yet.
+export function readLayout(graphRelative: string): unknown {
+  const file = resolveProjectFile(layoutPathOf(graphRelative));
+  if (!fs.existsSync(file)) return null;
+  const text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+  return JSON.parse(text) as unknown;
+}
+
 // The interface of a graph: its 入口/出口 placeholder nodes become input/output ports.
 function graphInterfaceOf(document: unknown, graphPath: string): GraphInterface {
   const ports = (type: string, fallback: string): GraphPort[] => {
@@ -168,9 +183,15 @@ export function listInterfaces(): GraphInterface[] {
   return out;
 }
 
-export function saveGraph(relative: string, document: unknown): void {
-  const file = resolveGraphFile(relative);
-  const text = `${JSON.stringify(document, null, 2)}\n`;
+// Writes a graph and, when given, its layout. A file whose content is unchanged is not written, so a layout-only
+// change leaves the graph file alone.
+export function saveGraph(relative: string, document: unknown, layout?: unknown): void {
+  writeJson(resolveGraphFile(relative), document);
+  if (layout !== undefined) writeJson(resolveProjectFile(layoutPathOf(relative)), layout);
+}
+
+function writeJson(file: string, value: unknown): void {
+  const text = `${JSON.stringify(value, null, 2)}\n`;
 
   let existing: string | null = null;
   try {
@@ -194,6 +215,7 @@ export function saveGraph(relative: string, document: unknown): void {
 
 export function deleteGraph(relative: string): void {
   fs.unlinkSync(resolveGraphFile(relative));
+  fs.rmSync(resolveProjectFile(layoutPathOf(relative)), { force: true });
 }
 
 // Subscribes to graph file changes (used by the SSE endpoint). Returns an unsubscribe function.
@@ -224,19 +246,23 @@ function readText(rel: string): string | null {
   }
 }
 
+// A layout change is announced as a change of its graph, so the view reloads the graph together with its layout.
+function announce(rel: string): void {
+  const graph = rel.endsWith(LAYOUT_SUFFIX) ? `${rel.slice(0, -LAYOUT_SUFFIX.length)}${GRAPH_SUFFIX}` : rel;
+  for (const listener of listeners) listener(graph);
+}
+
 function checkChanged(rel: string): void {
   const text = readText(rel);
   const known = knownText.get(rel) ?? null;
   if (text === null) {
     if (!knownText.has(rel) || known === null) return;
     knownText.delete(rel);
-    for (const listener of listeners) listener(rel);
+    announce(rel);
     return;
   }
   knownText.set(rel, text);
-  if (text !== known) {
-    for (const listener of listeners) listener(rel);
-  }
+  if (text !== known) announce(rel);
 }
 
 function startWatching(): void {

@@ -1,4 +1,5 @@
 import type { GraphDocument } from '../graph/store';
+import type { LayoutDocument } from '../graph/layoutFile';
 
 // Project folder state as owned by the local backend: a folder with many graph files.
 export interface ProjectState {
@@ -9,6 +10,8 @@ export interface ProjectState {
 export interface GraphFile {
   path: string;
   document: unknown;
+  // The graph's layout file, or null when it has none yet.
+  layout: unknown;
 }
 
 export interface GraphPort {
@@ -59,8 +62,8 @@ export const pickFolder = () => request<{ path: string | null }>('/api/project/p
 export const readGraph = (path: string) =>
   request<GraphFile>(`/api/project/graph?path=${encodeURIComponent(path)}`);
 
-export const saveGraph = (path: string, document: GraphDocument) =>
-  request<{ saved: boolean }>('/api/project/graph', postJson('/api/project/graph', { path, document }));
+export const saveGraph = (path: string, document: GraphDocument, layout?: LayoutDocument) =>
+  request<{ saved: boolean }>('/api/project/graph', postJson('/api/project/graph', { path, document, layout }));
 
 export const deleteGraph = (path: string) =>
   request<{ deleted: boolean }>(`/api/project/graph?path=${encodeURIComponent(path)}`, {

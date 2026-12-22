@@ -10,6 +10,7 @@ import {
 } from 'react';
 import {
   Background,
+  ControlButton,
   Controls,
   Position,
   ReactFlow,
@@ -34,6 +35,7 @@ import { runGraph, testGraph } from './calc/api';
 import { CalcContext } from './calc/context';
 import { newId } from '../engine/document';
 import { BOUNDARY_IN, BOUNDARY_OUT, CLUSTER } from './graph/boundary';
+import { arrange, keepApart, type ArrangeKind } from './graph/arrange';
 import {
   docAt,
   groupDocument,
@@ -687,8 +689,14 @@ function Editor() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // A dragged node keeps its space: the nodes it lands on are pushed out of the way, so nothing ends up overlapping.
   const onNodesChange = useCallback(
-    (changes: NodeChange[]) => setDoc((d) => ({ ...d, nodes: applyNodeChanges(changes, d.nodes) })),
+    (changes: NodeChange[]) =>
+      setDoc((d) => {
+        const nodes = applyNodeChanges(changes, d.nodes);
+        const moved = new Set(changes.flatMap((c) => (c.type === 'position' && c.position ? [c.id] : [])));
+        return { ...d, nodes: moved.size > 0 ? keepApart(nodes, moved) : nodes };
+      }),
     [setDoc],
   );
 
@@ -747,6 +755,22 @@ function Editor() {
     setDoc(next);
   }, [doc, setDoc]);
 
+  // 排布: lays out the selected nodes, or every node of the open graph when fewer than two are selected.
+  const arrangeNodes = useCallback(
+    (kind: ArrangeKind) => {
+      const selected = doc.nodes.filter((n) => n.selected);
+      const subset = selected.length > 1 ? selected : doc.nodes;
+      const ids = new Set(subset.map((n) => n.id));
+      const arranged = arrange(subset, doc.edges.filter((e) => ids.has(e.source) && ids.has(e.target)), kind);
+      const positions = new Map(arranged.map((n) => [n.id, n.position] as const));
+      setDoc((d) => ({
+        ...d,
+        nodes: d.nodes.map((n) => (positions.has(n.id) ? { ...n, position: positions.get(n.id)! } : n)),
+      }));
+    },
+    [doc, setDoc],
+  );
+
   // Copies the given nodes, with the edges between them, into the window clipboard.
   const copyNodeList = useCallback(
     (nodes: Node[]) => {
@@ -792,13 +816,22 @@ function Editor() {
         { label: '复制', hint: 'Ctrl+C', disabled: selected.length === 0, onSelect: () => copyNodeList(selected) },
         { label: '粘贴', hint: 'Ctrl+V', disabled: !clipboard.current, onSelect: paste },
       );
+      items.push({
+        label: '排布',
+        disabled: doc.nodes.length < 2,
+        onSelect: () => {},
+        children: [
+          { label: '按层排布', onSelect: () => arrangeNodes('layered') },
+          { label: '网格排布', onSelect: () => arrangeNodes('grid') },
+        ],
+      });
       if (clicked?.type === CALC_EXEC) {
         const execId = clicked.id;
         items.push({ label: '编辑代码', onSelect: () => setCodeNodeId(execId) });
       }
       setMenu({ x: event.clientX, y: event.clientY, items });
     },
-    [doc, setDoc, cluster, uncluster, copyNodeList, paste],
+    [doc, setDoc, cluster, uncluster, copyNodeList, paste, arrangeNodes],
   );
 
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -1012,7 +1045,34 @@ function Editor() {
               }}
             >
               <Background />
-              <Controls />
+              <Controls>
+                <ControlButton
+                  title="按层排布：选中两个及以上节点时只排布选中的，否则排布全图"
+                  aria-label="按层排布"
+                  onClick={() => arrangeNodes('layered')}
+                  disabled={doc.nodes.length < 2}
+                >
+                  <svg viewBox="0 0 12 12" aria-hidden="true">
+                    <rect x="0" y="4.5" width="3" height="3" />
+                    <rect x="4.5" y="1" width="3" height="3" />
+                    <rect x="4.5" y="8" width="3" height="3" />
+                    <rect x="9" y="4.5" width="3" height="3" />
+                  </svg>
+                </ControlButton>
+                <ControlButton
+                  title="网格排布：选中两个及以上节点时只排布选中的，否则排布全图"
+                  aria-label="网格排布"
+                  onClick={() => arrangeNodes('grid')}
+                  disabled={doc.nodes.length < 2}
+                >
+                  <svg viewBox="0 0 12 12" aria-hidden="true">
+                    <rect x="0" y="0" width="5" height="5" />
+                    <rect x="7" y="0" width="5" height="5" />
+                    <rect x="0" y="7" width="5" height="5" />
+                    <rect x="7" y="7" width="5" height="5" />
+                  </svg>
+                </ControlButton>
+              </Controls>
               <HoldTracker isCandidate={isHoldCandidate} latest={holdLatest} />
             </ReactFlow>
           </ProjectContext.Provider>
