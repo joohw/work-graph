@@ -143,7 +143,7 @@ button:disabled {
 .react-flow {
   --xy-background-color: var(--canvas-background);
   --xy-background-pattern-dots-color-default: var(--muted-foreground);
-  --xy-edge-stroke-default: var(--muted-foreground);
+  --xy-edge-stroke-default: color-mix(in srgb, var(--muted-foreground) 70%, var(--card));
   --xy-edge-stroke-width-default: 3px;
   --xy-edge-stroke-selected-default: var(--foreground);
   --xy-handle-background-color-default: var(--card);
