@@ -4,6 +4,7 @@ import {
   Fault,
   LocalStateStore,
   MemoryRunStore,
+  RUN_STORE_FAILED,
   RunManager,
   type EdgeRecord,
   type GraphRecord,
@@ -119,7 +120,8 @@ test('an event log that cannot be written still saves the final run state', asyn
   const graph: GraphRecord = { nodes: [node('n', 'calcNumber', { value: 2 })], edges: [] };
   const done = await runs.wait((await runs.start('play', graph)).id);
   assert.equal(done?.status, 'failed');
-  assert.equal(done?.error?.message, 'disk full');
+  assert.equal(done?.error?.code, RUN_STORE_FAILED);
+  assert.equal(done?.error?.message, '运行记录无法写入：disk full');
   assert.equal(done?.report?.nodes.n?.state, 'done');
   assert.equal(runs.isActive(done?.id ?? ''), false);
 });

@@ -20,14 +20,15 @@ This page tracks what is actually implemented in the repository and where the co
   - a node is reported `running` from its start until it settles;
   - pause/resume/step/layer/stop/retry;
   - ordered persisted events: `run.state`, `node.state`, `port.state`, `checkpoint.saved`, `run.finished`;
-  - if the event log cannot be written, the final record is still saved as `failed`;
+  - if the event log cannot be written, the final record is still saved as `failed` with code `run.store.failed`;
   - recovery marks interrupted active runs `stopped` with `run.interrupted`;
   - `addCheckpoint` / `listCheckpoints`.
 - `server/runStore.ts`: `FileRunStore` under `data/runs` (JSON records, JSONL event logs, checkpoint files). Replacing a
   record retries Windows lock errors (`EPERM`, `EBUSY`, `EACCES`) that occur while it is being read.
 - `server/index.ts` run API:
   - `POST /api/runs` (optional `paused`), `GET /api/runs`, `GET /api/runs/:id`;
-  - `GET /api/runs/:id/result`: `{ run, running, result, error? }`, the settled results and the nodes running now;
+  - `GET /api/runs/:id/result`: `{ run, running, result, error? }`, the settled results and the nodes running now; an
+    active run is read from memory, not from its record file;
   - `GET /api/runs/:id/events?after=N`, SSE with `follow=1`;
   - `GET /api/runs/:id/checkpoints`;
   - `POST /api/runs/:id/{pause,resume,step,layer,stop,retry}`;

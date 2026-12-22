@@ -12,6 +12,7 @@ import {
 import { examplePath } from './examples';
 import { ProcessConnectorRuntime } from './connector';
 import { toRunResult } from './evaluate';
+import { runProgress } from './progress';
 import { host, listWeightFiles } from './host';
 import { FileRunStore } from './runStore';
 import {
@@ -220,30 +221,14 @@ const server = createServer(async (req, res) => {
         send(res, 200, { checkpoints: await runs.listCheckpoints(id) });
         return;
       }
-      // The result settled so far, and the nodes executing now. A run that is still active has no error; a stopped run,
-      // or a failed run that settled no node, carries one instead of a usable result.
+      // The result settled so far, and the nodes executing now. See runProgress for when a run carries an error instead.
       if (req.method === 'GET' && action === 'result') {
-        // Activity is read before the record: a run leaves the active set only after its final record is saved, so a
-        // run that is no longer active has its final status on disk.
-        const active = runs.isActive(id);
-        const running = runs.running(id);
-        const run = await runs.get(id);
-        if (!run) {
+        const progress = await runProgress(runs, id);
+        if (!progress) {
           send(res, 404, { error: `不存在运行：${id}` });
           return;
         }
-        const result = toRunResult(run.report ?? { nodes: {}, ports: {} });
-        const hasNodes = Object.keys(result.timing).length > 0;
-        const ended = run.status === 'succeeded' || run.status === 'failed' || run.status === 'stopped';
-        if (!ended && !active) {
-          send(res, 200, { run, running, result, error: '运行已中断，服务端不再执行它' });
-          return;
-        }
-        if (run.status === 'stopped' || (run.status === 'failed' && !hasNodes)) {
-          send(res, 200, { run, running, result, error: run.error?.message ?? (run.status === 'stopped' ? '运行已停止' : '运行失败') });
-          return;
-        }
-        send(res, 200, { run, running, result });
+        send(res, 200, progress);
         return;
       }
       if (req.method === 'GET' && action === 'events') {

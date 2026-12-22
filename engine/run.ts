@@ -274,6 +274,13 @@ function faultInfo(err: unknown): FaultInfo {
   return { code: 'run.failed', message: messageOf(err) };
 }
 
+// The error of a run whose event log could not be written. Its settled results are still saved in the record.
+export const RUN_STORE_FAILED = 'run.store.failed';
+
+function storeFailure(err: unknown): FaultInfo {
+  return { code: RUN_STORE_FAILED, message: `运行记录无法写入：${messageOf(err)}` };
+}
+
 function summaryOf(value: Value): number | string {
   if (typeof value === 'number' || typeof value === 'string') return value;
   return `${value.length}×${value[0]?.length ?? 0}`;
@@ -348,7 +355,11 @@ export class RunManager {
     return clone(record);
   }
 
+  // The current record of a run. An active run is read from memory, so polling it does not read the record file that the
+  // run is writing.
   async get(id: string): Promise<RunRecord | undefined> {
+    const active = this.active.get(id);
+    if (active) return clone(active.record);
     return this.store.load(id);
   }
 
@@ -643,10 +654,6 @@ export class RunManager {
     }
 
     await active.chain;
-    if (active.storeError) {
-      status = 'failed';
-      error = faultInfo(active.storeError);
-    }
     record.report ??= { nodes: {}, ports: {} };
     if (error) record.error = error;
     record.endedAt = this.now();
@@ -665,8 +672,10 @@ export class RunManager {
     if (active.storeError) {
       // The event log could not be written, so the events after the failure are dropped. The final record is still
       // saved, so the run does not stay running on disk.
-      record.status = 'failed';
-      record.error = faultInfo(active.storeError);
+      status = 'failed';
+      error = storeFailure(active.storeError);
+      record.status = status;
+      record.error = error;
       await this.store.save(record).catch(() => undefined);
     }
 
