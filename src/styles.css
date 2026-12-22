@@ -310,9 +310,23 @@ button:disabled {
   gap: 4px;
 }
 
-.boundary-value {
+/* Output ports that display a value get enough width for a readable line. */
+.boundary-node.has-value {
+  width: 220px;
+  max-width: 220px;
+}
+
+.calc-output.boundary-value {
+  width: 100%;
+  max-width: 100%;
   font-size: var(--type-caption);
+  font-weight: 500;
+  line-height: 1.4;
   text-align: center;
+  white-space: pre-wrap;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
 }
 
 /* Dialogs: same card language as the rest. */

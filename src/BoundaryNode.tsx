@@ -33,9 +33,11 @@ export function BoundaryNode({ id, type, data }: NodeProps) {
     if (next !== label) updateNode(id, { label: next });
   };
 
+  const hasValue = !isEntry && out !== undefined;
+
   return (
     <div
-      className={`boundary-node boundary-placeholder${editing ? ' editing' : ''}`}
+      className={`boundary-node boundary-placeholder${editing ? ' editing' : ''}${hasValue ? ' has-value' : ''}`}
       onDoubleClick={(event) => {
         event.stopPropagation();
         if (editing) return;
