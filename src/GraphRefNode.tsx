@@ -51,11 +51,6 @@ export function GraphRefNode({ id, data }: NodeProps) {
           </option>
         ))}
       </select>
-      <span className="graph-ref-ports">
-        {inputs.length === 0 && outputs.length === 0
-          ? '未定义入口/出口'
-          : `${inputs.length} 入口 · ${outputs.length} 出口`}
-      </span>
       {inputs.map((port, i) => (
         <Handle
           key={port.id}
