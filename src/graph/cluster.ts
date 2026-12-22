@@ -1,8 +1,8 @@
 import type { Edge, Node } from '@xyflow/react';
 import type { GraphDocument } from './store';
+import { BOUNDARY_IN, BOUNDARY_OUT } from './boundary';
 
-export const BOUNDARY_IN = 'boundaryIn';
-export const BOUNDARY_OUT = 'boundaryOut';
+export { BOUNDARY_IN, BOUNDARY_OUT };
 
 // One handle on the cluster node per boundary edge. The inner endpoint is where the edge lands inside.
 export interface ClusterPort {
