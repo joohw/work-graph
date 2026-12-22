@@ -1,4 +1,4 @@
-import { useContext } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { BOUNDARY_IN } from './graph/boundary';
 import { PixelIcon } from './calc/PixelIcon';
@@ -9,17 +9,64 @@ import { TEST_HANDLE, displayValue } from './calc/calc';
 // 入口 (entry) or 出口 (exit), as a placeholder where it sits in its graph. An entry has only an output handle, plus a
 // hidden handle where a test input's dashed binding lands. An exit has only an input handle and shows the value it got
 // in the last run. Inside a cluster, the boundary nodes are the cluster's ports.
+// Double-click the label to rename it; right-click offers rename and port type in the canvas menu.
 export function BoundaryNode({ id, type, data }: NodeProps) {
-  const { values } = useContext(CalcContext);
+  const { values, updateNode } = useContext(CalcContext);
   const isEntry = type === BOUNDARY_IN;
-  const label = (data as { label?: string }).label || (isEntry ? '入口' : '出口');
+  const fallback = isEntry ? '入口' : '出口';
+  const label = (data as { label?: string }).label || fallback;
   const out = values[id];
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(label);
+  const field = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!editing) return;
+    field.current?.focus();
+    field.current?.select();
+  }, [editing]);
+
+  const finish = (save: boolean) => {
+    setEditing(false);
+    if (!save) return;
+    const next = draft.trim() || fallback;
+    if (next !== label) updateNode(id, { label: next });
+  };
 
   return (
-    <div className="boundary-node boundary-placeholder">
-      <span className="boundary-label">
+    <div
+      className={`boundary-node boundary-placeholder${editing ? ' editing' : ''}`}
+      onDoubleClick={(event) => {
+        event.stopPropagation();
+        if (editing) return;
+        setDraft(label);
+        setEditing(true);
+      }}
+    >
+      <span className="boundary-label" title={editing ? undefined : '双击编辑名称'}>
         <PixelIcon kind={type} />
-        {label}
+        {editing ? (
+          <input
+            ref={field}
+            className="nodrag boundary-input"
+            value={draft}
+            aria-label="端口名称"
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={() => finish(true)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                finish(true);
+              } else if (event.key === 'Escape') {
+                event.preventDefault();
+                finish(false);
+              }
+            }}
+            onClick={(event) => event.stopPropagation()}
+          />
+        ) : (
+          label
+        )}
       </span>
       {isEntry ? (
         <>

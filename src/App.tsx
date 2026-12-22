@@ -829,9 +829,35 @@ function Editor() {
         const execId = clicked.id;
         items.push({ label: '编辑代码', onSelect: () => setCodeNodeId(execId) });
       }
+      if (clicked && (clicked.type === BOUNDARY_IN || clicked.type === BOUNDARY_OUT)) {
+        const boundaryId = clicked.id;
+        const boundaryData = clicked.data as { label?: string; type?: string };
+        const isEntry = clicked.type === BOUNDARY_IN;
+        const currentLabel = boundaryData.label || (isEntry ? '入口' : '出口');
+        const currentType = boundaryData.type ?? 'any';
+        items.push({
+          label: '编辑端口',
+          onSelect: () => {},
+          children: [
+            {
+              label: '重命名…',
+              onSelect: () => {
+                const next = window.prompt('端口名称', currentLabel);
+                if (next === null) return;
+                updateNode(boundaryId, { label: next.trim() || currentLabel });
+              },
+            },
+            ...(['any', 'number', 'text', 'matrix'] as const).map((value) => ({
+              label: `类型：${{ any: '任意', number: '数字', text: '文本', matrix: '矩阵' }[value]}`,
+              hint: value === currentType ? '当前' : undefined,
+              onSelect: () => updateNode(boundaryId, { type: value }),
+            })),
+          ],
+        });
+      }
       setMenu({ x: event.clientX, y: event.clientY, items });
     },
-    [doc, setDoc, cluster, uncluster, copyNodeList, paste, arrangeNodes],
+    [doc, setDoc, cluster, uncluster, copyNodeList, paste, arrangeNodes, updateNode],
   );
 
   const closeMenu = useCallback(() => setMenu(null), []);
