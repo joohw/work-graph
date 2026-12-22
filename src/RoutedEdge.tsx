@@ -1,18 +1,8 @@
-import { BaseEdge, useNodes, type EdgeProps } from '@xyflow/react';
-import { useMemo } from 'react';
-import { routeWire, wirePath, type Box } from './graph/route';
+import { BaseEdge, type EdgeProps } from '@xyflow/react';
+import { routeWire, wirePath } from './graph/route';
 
-// A wire that goes around the other nodes at 0°, 45° and 90°. The route is computed from the node boxes, so it is not saved.
+// A wire between its two ports, at 0°, 45° and 90°. It does not avoid the other nodes.
 export function RoutedEdge({ id, sourceX, sourceY, targetX, targetY, style, markerEnd }: EdgeProps) {
-  const nodes = useNodes();
-  const path = useMemo(() => {
-    const boxes: Box[] = nodes.map((n) => ({
-      x: n.position.x,
-      y: n.position.y,
-      width: n.measured?.width ?? n.width ?? 0,
-      height: n.measured?.height ?? n.height ?? 0,
-    }));
-    return wirePath(routeWire({ x: sourceX, y: sourceY }, { x: targetX, y: targetY }, boxes));
-  }, [nodes, sourceX, sourceY, targetX, targetY]);
+  const path = wirePath(routeWire({ x: sourceX, y: sourceY }, { x: targetX, y: targetY }));
   return <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} />;
 }
