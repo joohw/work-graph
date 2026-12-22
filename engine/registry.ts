@@ -17,11 +17,28 @@ export type Data = Record<string, unknown>;
 
 // What a kind does in a run. Compute kinds have ports and a compute function. The other roles are handled by the
 // graph runner: a load node has one output per key, a block runs an inner graph, boundary nodes are its ports.
-export type Role = 'compute' | 'load' | 'block' | 'boundaryIn' | 'boundaryOut' | 'testInput' | 'note';
+export type Role = 'compute' | 'connector' | 'load' | 'block' | 'boundaryIn' | 'boundaryOut' | 'testInput' | 'note';
 
 export interface InputSpec {
   id: string;
   type: PortType;
+}
+
+export interface ConnectorRetry {
+  maxAttempts: number;
+  backoffMs: number;
+}
+
+// Capability metadata for a connector kind. The authoring surface is still a normal node; the metadata is used by
+// runtimes/workers and future UI configuration.
+export interface ConnectorSpec {
+  driver: string;
+  operation?: string;
+  effects: boolean;
+  idempotency?: 'none' | 'key' | 'natural';
+  timeoutMs?: number;
+  retry?: ConnectorRetry;
+  secretRefs?: string[];
 }
 
 export interface KindSpec {
@@ -37,6 +54,8 @@ export interface KindSpec {
   compute?: (data: Data, inputs: Value[], ctx: Context) => Value | Promise<Value>;
   // Time the node takes on the run timeline, in milliseconds. The engine does not wait for it.
   wait?: (data: Data) => number;
+  // Connector capability metadata for role='connector'.
+  connector?: ConnectorSpec;
 }
 
 const DRAW_PIXELS = 28 * 28;
@@ -175,6 +194,34 @@ export const KINDS: KindSpec[] = [
     defaultData: { code: 'return inputs.reduce((sum, v) => sum + Number(v), 0);', timeoutMs: 10000 },
     compute: (data, inputs, ctx) =>
       ctx.runExec(typeof data.code === 'string' ? data.code : '', inputs, numberOf(data, 'timeoutMs', 10000)),
+  },
+  {
+    type: 'httpRequest',
+    role: 'connector',
+    inputs: [],
+    variadic: 'text',
+    output: 'text',
+    defaultData: { label: 'HTTP 请求', method: 'GET', url: '', headers: {}, body: '', timeoutMs: 10000 },
+    connector: {
+      driver: 'http',
+      operation: 'request',
+      effects: true,
+      idempotency: 'key',
+      timeoutMs: 10000,
+      retry: { maxAttempts: 3, backoffMs: 250 },
+    },
+    compute: (data, inputs, ctx) => {
+      const timeoutMs = Math.max(1, Math.round(numberOf(data, 'timeoutMs', 10000)));
+      return ctx.runConnector({
+        kind: 'httpRequest',
+        driver: 'http',
+        operation: 'request',
+        data,
+        inputs,
+        timeoutMs,
+        ...(ctx.control?.signal ? { signal: ctx.control.signal } : {}),
+      });
+    },
   },
   {
     type: 'cluster',

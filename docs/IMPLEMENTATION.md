@@ -1,0 +1,107 @@
+# work-graph Implementation Status
+
+This page tracks what is actually implemented in the repository and where the contract lives. Design intent and target architecture are in [DESIGN.md](DESIGN.md).
+
+## Implemented
+
+### Graph engine and protocol
+
+- Graph document validation, typed ports, fixed/variadic/named inputs, clusters/blocks, module references, test inputs.
+- In-process evaluation with deterministic order, error root causes, blocked propagation.
+- `engine/exec.ts`: `calcExec` child process with timeout and cancellation.
+- Protocol draft and conformance cases in `protocol/`.
+
+### Persistent runs and control
+
+- `engine/run.ts` (`RunManager`, `RunStore`, `MemoryRunStore`):
+  - statuses `pending / running / paused / stopping / stopped / succeeded / failed`;
+  - pause/resume/step/stop/retry;
+  - ordered persisted events: `run.state`, `node.state`, `port.state`, `checkpoint.saved`, `run.finished`;
+  - recovery marks interrupted active runs `stopped` with `run.interrupted`;
+  - `addCheckpoint` / `listCheckpoints`.
+- `server/runStore.ts`: `FileRunStore` under `data/runs` (JSON records, JSONL event logs, checkpoint files).
+- `server/index.ts` run API:
+  - `POST /api/runs`, `GET /api/runs`, `GET /api/runs/:id`;
+  - `GET /api/runs/:id/events?after=N`, SSE with `follow=1`;
+  - `GET /api/runs/:id/checkpoints`;
+  - `POST /api/runs/:id/{pause,resume,step,stop,retry}`;
+  - legacy `POST /api/run` and `POST /api/test` wrappers.
+- Data directory can be changed with `WORK_GRAPH_DATA_DIR`; default is `./data`.
+
+### State store and checkpoints
+
+- `engine/state.ts` (`LocalStateStore`):
+  - scopes `run / graph / node`;
+  - leases with key allowlists, TTL, renew, revoke;
+  - atomic `stateOps`: `set`, `delete`, `compareAndSet`, `ifVersion`;
+  - namespace revision and key versions;
+  - JSON value validation;
+  - persist callback with rollback on failure.
+- `server/stateStore.ts`: `FileStateStore` atomic JSON persistence (leases intentionally in-memory).
+- Checkpoints store state references (`scope`, `namespace`, `revision`) and metadata, not state copies.
+- Docs: [protocol/state.md](../protocol/state.md).
+
+### Flow
+
+- `engine/flow.ts`:
+  - `Flow<T>` envelope (`value`, `traceId`, `eventId`, `ts`, `partitionKey`, `schemaVersion`);
+  - `ArtifactRef`, `flowOf`, `checkFlow`, validation;
+  - `FlowChannel`: bounded FIFO, `block / drop / fail` overflow, `push / tryPush / pull / drain / close / stats`, `onChange`;
+  - `MemoryArtifactStore`.
+- Docs: [protocol/flow.md](../protocol/flow.md).
+- Not wired into graph execution yet; current node execution is still value-mode.
+
+### Connector kind and HTTP connector
+
+- `engine/registry.ts`:
+  - `Role` includes `connector`;
+  - `ConnectorSpec` metadata (driver, operation, effects, idempotency, timeout, retry, secretRefs);
+  - `httpRequest` kind: variadic text inputs, text output, default data, `http` driver metadata.
+- `engine/context.ts`:
+  - `Context.runConnector`;
+  - `contextFor(host, control, { connector })`; without a runtime, connector nodes fail `connector.unavailable`.
+- `engine/run.ts`: `RunManagerOptions.connector` passes the runtime into graph execution.
+- `server/connector.ts`: `ProcessConnectorRuntime` executes connector requests through local process workers, validates outputs, maps errors to `connector.*` faults.
+- `server/index.ts` wires `ProcessConnectorRuntime` into `RunManager`.
+- Docs: [protocol/connector.md](../protocol/connector.md).
+
+### Local process worker (`wg-worker/0`)
+
+- `engine/worker.ts`: `runWorkerTask` client over stdio JSON Lines:
+  - validates task;
+  - spawns `engine/worker-host.mjs` per task;
+  - parses JSONL envelopes, collects logs/metrics/result;
+  - timeout and `AbortSignal` cancellation kill the worker;
+  - maps failures to `worker.*`, `exec.timeout`, `run.cancelled`.
+- `engine/worker-host.mjs`:
+  - sequential task loop; captures console output as `task.log`;
+  - runtime adapters implemented: `http`, `node`, `cli`;
+  - unknown runtime -> `runtime.unsupported`.
+- No worker pool yet: one child process per task.
+- Docs: [protocol/worker.md](../protocol/worker.md).
+
+## Tests and commands
+
+- `npm test` — engine, protocol conformance, layout, server store/connector tests.
+- `npm run check` — client and server TypeScript checks.
+- `npm run build` — type-check and production build.
+- `npm run server` — local API on port 8787.
+- `npm run dev` — Vite client on port 55555 (proxies `/api`).
+
+## Not implemented yet
+
+- Connector automatic retries/backoff, idempotency enforcement, secret providers/references, batch/stream connector lifecycle (`poll`, `ack`, checkpoint-bound offsets`).
+- Worker pools, long-lived workers, registration/heartbeat/drain, concurrency limits, container/Kubernetes and cloud-function backends, Python runtime.
+- FlowChannel integration into engine execution; streaming credits/acks, watermarks, dead-letter, order by partition.
+- File/object artifact store (only in-memory artifact store exists).
+- Checkpoint restore/rollback, node-level retry in place, effectful replay confirmation.
+- Operator console UI for runs/events/checkpoints; existing UI still uses legacy run endpoints.
+- Auth, multi-user, RBAC, remote deployment.
+
+## Suggested next slices
+
+1. Connector runtime features: retry/backoff policy wiring, idempotency key generation, secretRef resolution, error classification verification.
+2. Worker pooling/profile registry while keeping `runWorkerTask` as the single-task interface; add Python/container adapter behind the same protocol.
+3. State-bound connector lifecycle: lease in task assignment, stateOps/checkpoint messages, resume support.
+4. Flow integration: batch mode node execution, channel wiring/stats in run events, artifact file store.
+5. UI: run control/history/trace/checkpoint views using `/api/runs*`.

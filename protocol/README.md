@@ -27,6 +27,8 @@ Rules:
 - [lifecycle.md](lifecycle.md): run states, stepping, error tracing.
 - [state.md](state.md): state scopes, leases, stateOps, checkpoints.
 - [flow.md](flow.md): envelopes, artifact refs, channels, backpressure.
+- [connector.md](connector.md): connector kind metadata, `httpRequest`, connector runtime contract.
+- [worker.md](worker.md): `wg-worker/0`, local process worker, http/node/cli adapters.
 - [conformance/](conformance/README.md): cases every implementation must pass.
 
 ## Versioning

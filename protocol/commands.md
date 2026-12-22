@@ -22,7 +22,7 @@ Every document command takes an optional `scope`: the ids of the clusters it act
 | `doc.get` (query) | none | `{ document }` |
 | `doc.replace` | `{ document }` | `{}`. The document is validated first. |
 | `node.add` | `{ kind, position, data? }` | `{ id }`. The data is the kind's defaults with `data` merged over them. A cluster is not added this way; it is made by `block.group`. |
-| `node.move` | `{ moves: [{ id, position }] }` | `{}`. Sent in batches at the end of a drag. |
+| `node.move` | `{ moves: [{ id, position }] }` | `{}`. Sent in batches at the end of a drag. Changes the layout only; the graph file is not written. |
 | `node.setData` | `{ id, patch }` | `{}`. `patch` is merged into `data` shallowly. |
 | `node.remove` | `{ ids }` | `{}`. Edges touching the nodes are removed too. Removing a cluster removes its inner graph. |
 | `node.paste` | `{ nodes, edges, anchor? }` | `{ ids }`. Every node and edge gets a new id, including nodes inside clusters, and a cluster's port handles follow their boundary nodes. Edges that leave the pasted set are dropped. With `anchor`, the top-left corner of the pasted nodes moves there; without it they keep their positions. |
@@ -109,3 +109,6 @@ Choosing a folder in a system dialog is the view's job. The command receives a p
 | `run.state` | The command is not valid in the run's current state (for example, stepping a running run). |
 | `run.cancelled` | A node was aborted because the run was stopped. |
 | `run.interrupted` | A run was left active by a previous process and marked stopped on recovery. |
+| `connector.*` | Connector runtime failures such as `connector.unavailable`, `connector.config`, `connector.network`, `connector.http_status`, `connector.rate_limited`, `connector.bad_output`. See [connector.md](connector.md). |
+| `worker.*` | Worker client failures such as `worker.invalid`, `worker.unavailable`, `worker.crashed`, `worker.bad_output`, `worker.failed`. See [worker.md](worker.md). |
+| `runtime.unsupported` | A worker host does not implement the requested runtime kind. See [worker.md](worker.md). |

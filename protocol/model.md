@@ -16,15 +16,14 @@ A graph is one JSON document, saved as a `.wg.json` file:
 ### Node
 
 ```json
-{ "id": "num-k3j9a2", "type": "calcNumber", "position": { "x": 120, "y": 80 }, "data": { "value": 2, "initial": 2 } }
+{ "id": "num-k3j9a2", "type": "calcNumber", "data": { "value": 2, "initial": 2 } }
 ```
 
 - `id`: unique across the whole document, including nodes inside blocks. Stable. The engine generates it as a kind prefix and a random string. Never a timestamp.
 - `type`: the node kind (see [Kinds](#kinds)). A node whose kind is unknown is kept on load and written back unchanged. It fails on run with `node.unknown_kind`.
-- `position`: integer canvas coordinates.
 - `data`: a JSON object with the kind's settings. Each field has a default in the kind's definition, so a missing field is not an error.
 
-These fields are view state and are not stored: `hidden`, `sourcePosition`, `targetPosition`, `selected`, measured sizes, drag state.
+These fields are view state and are not stored: `hidden`, `position`, `sourcePosition`, `targetPosition`, `selected`, measured sizes, drag state. The position is kept in the [layout](#layout).
 
 ### Edge
 
@@ -42,10 +41,28 @@ The engine writes every document in one canonical form, so that files diff clean
 
 - nodes sorted by `id`, edges sorted by `id`;
 - keys in the order shown above;
-- positions rounded to integers;
 - two-space indentation, LF line endings, a final newline.
 
 The same graph always produces the same bytes.
+
+### Layout
+
+Where nodes sit on the canvas is kept in a layout file beside the graph: `main.wg.json` has `main.layout.json`. Moving or arranging nodes changes only the layout file, so the graph file, its diffs, and its run results are unaffected.
+
+```json
+{
+  "format": "work-graph-layout",
+  "version": 1,
+  "positions": {
+    "num-k3j9a2": { "x": 120, "y": 80 }
+  }
+}
+```
+
+- `positions`: keyed by node id, at every level, nodes inside blocks included.
+- Coordinates are integers. Entries are sorted by id, in the same canonical form as the graph.
+- A node with no entry is placed by the editor in a grid beside the placed nodes of its level. A graph file from an older version may still carry `position` on a node: it is used when the layout has no entry for that node, and is not written back into the graph file.
+- A layout of another format or version is refused, as a document is.
 
 ## Types
 
@@ -99,6 +116,12 @@ Computing kinds (v0):
 | `calcFormat` | `in`: number | `out`: text | `precision`, `grouping` |
 | `calcDelay` | `in`: any | `out`: any | `ms` |
 | `calcExec` | variadic `any` | `out`: any | `code`, `timeoutMs` |
+
+Connector kinds (role `connector`, see [connector.md](connector.md)):
+
+| Kind (`type`) | Inputs | Output | Data |
+| --- | --- | --- | --- |
+| `httpRequest` | variadic `text` | `out`: text | `label`, `method`, `url`, `headers`, `body`, `timeoutMs` |
 
 Non-computing kinds, such as notes, are not listed here.
 

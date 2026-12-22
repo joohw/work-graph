@@ -5,6 +5,7 @@ import type { StateScope, StateValue } from './state';
 import {
   Fault,
   messageOf,
+  type ConnectorRuntime,
   type Context,
   type FaultInfo,
   type GraphRecord,
@@ -98,6 +99,7 @@ export type RunListener = (event: RunEvent) => void;
 export interface RunManagerOptions {
   store: RunStore;
   host: Host;
+  connector?: ConnectorRuntime;
   now?: () => number;
 }
 
@@ -275,6 +277,7 @@ function summaryOfRun(run: RunRecord): RunSummary {
 export class RunManager {
   private readonly store: RunStore;
   private readonly host: Host;
+  private readonly connector?: ConnectorRuntime;
   private readonly now: () => number;
   private readonly active = new Map<string, ActiveRun>();
   private readonly listeners = new Map<string, Set<RunListener>>();
@@ -282,6 +285,7 @@ export class RunManager {
   constructor(options: RunManagerOptions) {
     this.store = options.store;
     this.host = options.host;
+    this.connector = options.connector;
     this.now = options.now ?? (() => Date.now());
   }
 
@@ -543,7 +547,7 @@ export class RunManager {
       onNode: (key, result) => this.onResult(active, 'nodes', key, result),
       onPort: (key, result) => this.onResult(active, 'ports', key, result),
     };
-    const ctx: Context = contextFor(this.host, control);
+    const ctx: Context = contextFor(this.host, control, { ...(this.connector ? { connector: this.connector } : {}) });
     let status: RunStatus = 'succeeded';
     let error: FaultInfo | undefined;
 

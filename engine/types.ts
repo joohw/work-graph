@@ -7,6 +7,7 @@ export type Value = number | string | Matrix;
 export interface NodeRecord {
   id: string;
   type?: string;
+  // Canvas position: view state. It is kept in the layout file, not in the graph file.
   position?: { x: number; y: number };
   data?: Record<string, unknown>;
 }
@@ -85,6 +86,22 @@ export interface Host {
 
 export type RunMode = 'play' | 'test';
 
+// What a connector node asks a runtime to execute. The engine does not know drivers or transports; it only passes
+// validated configuration and input values through the context.
+export interface ConnectorRequest {
+  kind: string;
+  driver: string;
+  operation?: string;
+  data: Record<string, unknown>;
+  inputs: Value[];
+  timeoutMs: number;
+  signal?: AbortSignal;
+}
+
+export interface ConnectorRuntime {
+  run(request: ConnectorRequest): Promise<Value>;
+}
+
 // Hooks a run controller can attach to an evaluation. The engine calls beforeNode before each node starts and
 // afterNode once its result is recorded. Throwing from beforeNode aborts the run.
 export interface RunControl {
@@ -98,7 +115,9 @@ export interface RunControl {
 export interface Context {
   host: Host;
   control?: RunControl;
+  connector?: ConnectorRuntime;
   runExec(code: string, inputs: Value[], timeoutMs: number): Promise<Value>;
+  runConnector(request: ConnectorRequest): Promise<Value>;
 }
 
 export function messageOf(err: unknown): string {

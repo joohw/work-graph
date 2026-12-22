@@ -10,6 +10,7 @@ import {
   type RunMode,
 } from '../engine';
 import { examplePath } from './examples';
+import { ProcessConnectorRuntime } from './connector';
 import { toRunResult } from './evaluate';
 import { host, listWeightFiles } from './host';
 import { FileRunStore } from './runStore';
@@ -22,6 +23,7 @@ import {
   pickFolder,
   projectState,
   readGraph,
+  readLayout,
   saveGraph,
 } from './project';
 
@@ -36,6 +38,7 @@ const DATA_DIR = process.env.WORK_GRAPH_DATA_DIR
 const runs = new RunManager({
   store: new FileRunStore(path.join(DATA_DIR, 'runs')),
   host,
+  connector: new ProcessConnectorRuntime(),
 });
 
 function send(res: ServerResponse, status: number, body: unknown) {
@@ -302,7 +305,7 @@ const server = createServer(async (req, res) => {
 
     if (req.method === 'GET' && route === '/api/project/graph') {
       const graphPath = requireGraphPath(url);
-      send(res, 200, { path: graphPath, document: readGraph(graphPath) });
+      send(res, 200, { path: graphPath, document: readGraph(graphPath), layout: readLayout(graphPath) });
       return;
     }
 
@@ -312,7 +315,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && route === '/api/project/graph') {
-      const body = (await readJson(req)) as { path?: unknown; document?: unknown } | null;
+      const body = (await readJson(req)) as { path?: unknown; document?: unknown; layout?: unknown } | null;
       if (typeof body?.path !== 'string' || !body.path) {
         send(res, 400, { error: '缺少图文件路径' });
         return;
@@ -321,7 +324,7 @@ const server = createServer(async (req, res) => {
         send(res, 400, { error: '缺少 document' });
         return;
       }
-      saveGraph(body.path, body.document);
+      saveGraph(body.path, body.document, body.layout);
       send(res, 200, { saved: true, path: body.path });
       return;
     }
