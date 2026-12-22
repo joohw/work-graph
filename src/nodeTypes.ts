@@ -6,7 +6,7 @@ import { BOUNDARY_IN, BOUNDARY_OUT, CLUSTER } from './graph/boundary';
 import { GRAPH_REF } from './graphRef';
 import { NOTE, NoteNode } from './NoteNode';
 import { PreviewNode } from './PreviewNode';
-import { PREVIEW } from './calc/calc';
+import { PREVIEW, HTTP_REQUEST } from './calc/calc';
 import { CALC_ACTIVATE, CALC_ARGMAX, CALC_DRAW, CALC_LOAD, CALC_TEST_INPUT, CALC_ADD, CALC_DELAY, CALC_EXEC, CALC_FORMAT, CALC_MATADD, CALC_MATMUL, CALC_MATRIX, CALC_NUMBER, CALC_TRANSPOSE } from './calc/calc';
 import {
   CalcActivateNode,
@@ -17,6 +17,7 @@ import {
   CalcDelayNode,
   CalcExecNode,
   CalcFormatNode,
+  CalcHttpRequestNode,
   CalcMatAddNode,
   CalcMatMulNode,
   CalcMatrixNode,
@@ -30,6 +31,7 @@ export const nodeTypes: NodeTypes = {
   [CLUSTER]: ClusterNode,
   [BOUNDARY_IN]: BoundaryNode,
   [BOUNDARY_OUT]: BoundaryNode,
+  [HTTP_REQUEST]: CalcHttpRequestNode,
   [CALC_NUMBER]: CalcNumberNode,
   [CALC_ADD]: CalcAddNode,
   [CALC_FORMAT]: CalcFormatNode,

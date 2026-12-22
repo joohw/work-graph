@@ -355,6 +355,14 @@ button:disabled {
   font-size: var(--type-caption);
 }
 
+.calc-http {
+  min-width: 260px;
+}
+
+.calc-input.calc-http-method {
+  width: 84px;
+}
+
 .preview-frame {
   display: block;
   width: 100%;

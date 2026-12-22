@@ -78,7 +78,7 @@ export function BoundaryNode({ id, type, data }: NodeProps) {
           <Handle id={TEST_HANDLE} type="target" position={Position.Left} isConnectable={false} className="test-handle" />
         </>
       ) : (
-        <Handle type="target" position={Position.Left} />
+        <Handle id="in" type="target" position={Position.Left} />
       )}
       {!isEntry && out !== undefined && <output className="calc-output boundary-value">{displayValue(out)}</output>}
       <NodeError id={id} />

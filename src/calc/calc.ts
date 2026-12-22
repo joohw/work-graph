@@ -10,6 +10,7 @@ export const CALC_ADD = 'calcAdd';
 export const CALC_FORMAT = 'calcFormat';
 export const CALC_DELAY = 'calcDelay';
 export const CALC_EXEC = 'calcExec';
+export const HTTP_REQUEST = 'httpRequest';
 export const CALC_MATRIX = 'calcMatrix';
 export const CALC_TRANSPOSE = 'calcTranspose';
 export const CALC_MATMUL = 'calcMatMul';
@@ -58,6 +59,15 @@ export interface ExecData {
   label?: string;
   // Body of a function that receives the input values as `inputs` and returns the output.
   code: string;
+}
+
+export interface HttpRequestData {
+  label?: string;
+  method?: string;
+  url?: string;
+  headers?: Record<string, string>;
+  body?: string;
+  timeoutMs?: number;
 }
 
 export interface MatrixData {
@@ -193,6 +203,20 @@ export const NODE_KINDS: NodeKind[] = [
     inputs: 'multi',
     palette: true,
     defaultData: { label: '执行', code: 'return inputs.reduce((sum, v) => sum + Number(v), 0);' },
+  },
+  {
+    type: HTTP_REQUEST,
+    label: 'HTTP 请求',
+    inputs: 'multi',
+    palette: true,
+    defaultData: {
+      label: 'HTTP 请求',
+      method: 'GET',
+      url: '',
+      headers: {},
+      body: '',
+      timeoutMs: 10000,
+    },
   },
   { type: CALC_MATRIX, label: '矩阵', inputs: 'none', palette: true, defaultData: { label: '矩阵', text: '1 0; 0 1' } },
   { type: CALC_TRANSPOSE, label: '转置', inputs: 'single', palette: true, defaultData: {} },
