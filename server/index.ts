@@ -22,6 +22,7 @@ import {
   onProjectChange,
   openProject,
   pickFolder,
+  projectDir,
   projectState,
   readGraph,
   readLayout,
@@ -336,13 +337,18 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && route === '/api/project/graph') {
-      const body = (await readJson(req)) as { path?: unknown; document?: unknown; layout?: unknown } | null;
+      const body = (await readJson(req)) as { project?: unknown; path?: unknown; document?: unknown; layout?: unknown } | null;
       if (typeof body?.path !== 'string' || !body.path) {
         send(res, 400, { error: '缺少图文件路径' });
         return;
       }
       if (typeof body.document !== 'object' || body.document === null) {
         send(res, 400, { error: '缺少 document' });
+        return;
+      }
+      // Another window may have opened another folder since this graph was loaded. Its graph must not land there.
+      if (body.project !== projectDir()) {
+        send(res, 409, { error: '项目已在别处切换，这次修改没有保存' });
         return;
       }
       saveGraph(body.path, body.document, body.layout);

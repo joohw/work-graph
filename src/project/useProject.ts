@@ -80,6 +80,8 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
   docRef.current = doc;
   const activeRef = useRef(active);
   activeRef.current = active;
+  const pathRef = useRef(path);
+  pathRef.current = path;
   // The file that savedText describes: the document was loaded from it or last written to it.
   // Only this file may receive the document, so a graph switch in progress cannot write one graph into another.
   const savedPath = useRef<string | null>(null);
@@ -114,7 +116,7 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
     const text = JSON.stringify(snapshot);
     if (text === savedText.current) return;
     cancelSave();
-    await api.saveGraph(target, snapshot.document, snapshot.layout);
+    await api.saveGraph(pathRef.current ?? '', target, snapshot.document, snapshot.layout);
     if (savedPath.current === target) savedText.current = text;
   }, []);
 
@@ -149,7 +151,7 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
         if (state.graphs.length === 0) {
           // Empty project: the current graph becomes main.wg.json.
           const snapshot = snapshotOf(docRef.current);
-          await api.saveGraph(DEFAULT_GRAPH, snapshot.document, snapshot.layout);
+          await api.saveGraph(state.path, DEFAULT_GRAPH, snapshot.document, snapshot.layout);
           const refreshed = await api.getProject();
           setGraphs(refreshed.graphs);
           savedPath.current = DEFAULT_GRAPH;
@@ -172,7 +174,7 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
         throw err;
       }
     },
-    [loadGraph, refreshInterfaces],
+    [loadGraph, refreshInterfaces, saveNow],
   );
 
   const close = useCallback(async () => {
@@ -218,7 +220,7 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
       const graphPath = clean.endsWith('.wg.json') ? clean : `${clean}.wg.json`;
       try {
         await saveNow();
-        await api.saveGraph(graphPath, EMPTY_DOCUMENT);
+        await api.saveGraph(pathRef.current ?? '', graphPath, EMPTY_DOCUMENT);
         const state = await api.getProject();
         setGraphs(state.graphs);
         await loadGraph(graphPath, true);
@@ -269,10 +271,11 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
     const text = JSON.stringify(snapshot);
     if (text === savedText.current) return;
     cancelSave();
+    const project = path;
     saveTimer.current = window.setTimeout(() => {
       saveTimer.current = null;
       api
-        .saveGraph(active, snapshot.document, snapshot.layout)
+        .saveGraph(project, active, snapshot.document, snapshot.layout)
         .then(() => {
           if (savedPath.current === active) savedText.current = text;
           setError(null);

@@ -64,8 +64,9 @@ export const pickFolder = () => request<{ path: string | null }>('/api/project/p
 export const readGraph = (path: string) =>
   request<GraphFile>(`/api/project/graph?path=${encodeURIComponent(path)}`);
 
-export const saveGraph = (path: string, document: GraphDocument, layout?: LayoutDocument) =>
-  request<{ saved: boolean }>('/api/project/graph', postJson('/api/project/graph', { path, document, layout }));
+// `project` is the folder the graph belongs to. The backend writes only while that folder is still the open one.
+export const saveGraph = (project: string, path: string, document: GraphDocument, layout?: LayoutDocument) =>
+  request<{ saved: boolean }>('/api/project/graph', postJson('/api/project/graph', { project, path, document, layout }));
 
 export const deleteGraph = (path: string) =>
   request<{ deleted: boolean }>(`/api/project/graph?path=${encodeURIComponent(path)}`, {
