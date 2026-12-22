@@ -71,21 +71,37 @@ test('FileRunStore saves, loads, lists and reads events after a sequence number'
   }
 });
 
-test('FileRunStore keeps saving a record while it is being read', async () => {
+// A move over the record that Windows reports as locked for the first `times` calls, then succeeds.
+function lockedReplace(times: number): (from: string, to: string) => Promise<void> {
+  let left = times;
+  return async (from, to) => {
+    if (left > 0) {
+      left -= 1;
+      throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+    }
+    await fs.rename(from, to);
+  };
+}
+
+test('FileRunStore waits out a record replace that Windows reports as locked', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'work-graph-run-store-'));
   try {
-    const store = new FileRunStore(dir);
-    await store.save(record('run-busy', 1));
-    let reading = true;
-    const reader = (async () => {
-      while (reading) await store.load('run-busy');
-    })();
-    for (let i = 0; i < 100; i += 1) {
-      await store.save({ ...record('run-busy', 1), seq: i });
-    }
-    reading = false;
-    await reader;
-    assert.equal((await store.load('run-busy'))?.seq, 99);
+    const store = new FileRunStore(dir, lockedReplace(3));
+    await store.save(record('run-locked', 1));
+    await store.save({ ...record('run-locked', 1), status: 'failed' });
+    assert.equal((await store.load('run-locked'))?.status, 'failed');
+    assert.deepEqual((await fs.readdir(dir)).filter((name) => name.endsWith('.tmp')), []);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('FileRunStore gives up on a record replace that stays locked and removes its temporary file', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'work-graph-run-store-'));
+  try {
+    const store = new FileRunStore(dir, lockedReplace(Infinity));
+    await assert.rejects(store.save(record('run-stuck', 1)), { code: 'EPERM' });
+    assert.deepEqual((await fs.readdir(dir)).filter((name) => name.endsWith('.tmp')), []);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }

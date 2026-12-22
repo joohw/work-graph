@@ -9,7 +9,21 @@ const RUN_ID = /^[A-Za-z0-9_-]+$/;
 // Records are replaced atomically; event logs are append-only. The store is intentionally simple; a database-backed
 // RunStore can implement the same interface later.
 export class FileRunStore implements RunStore {
-  constructor(private readonly dir: string) {}
+  constructor(
+    private readonly dir: string,
+    // Moves a written temporary file over its target. Tests replace it to simulate a file that Windows reports as locked.
+    private readonly replace: (from: string, to: string) => Promise<void> = (from, to) => fs.rename(from, to),
+  ) {}
+
+  // Moves a fully written temporary file over the target. A temporary file left by a move that gives up is removed.
+  private async replaceFile(tmp: string, file: string): Promise<void> {
+    try {
+      await retryLocked(() => this.replace(tmp, file));
+    } catch (err) {
+      await fs.rm(tmp, { force: true });
+      throw err;
+    }
+  }
 
   private idOf(id: string): string {
     if (!RUN_ID.test(id)) throw new Error(`无效的运行 id：${id}`);
@@ -37,7 +51,7 @@ export class FileRunStore implements RunStore {
     const file = this.recordPath(run.id);
     const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
     await fs.writeFile(tmp, `${JSON.stringify(run, null, 2)}\n`, 'utf8');
-    await retryLocked(() => fs.rename(tmp, file));
+    await this.replaceFile(tmp, file);
   }
 
   async load(id: string): Promise<RunRecord | undefined> {
@@ -93,7 +107,7 @@ export class FileRunStore implements RunStore {
     await fs.mkdir(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
     await fs.writeFile(tmp, `${JSON.stringify(checkpoint, null, 2)}\n`, 'utf8');
-    await retryLocked(() => fs.rename(tmp, file));
+    await this.replaceFile(tmp, file);
   }
 
   async listCheckpoints(runId: string): Promise<RunCheckpoint[]> {
