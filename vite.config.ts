@@ -6,6 +6,6 @@ const backend = { '/api': 'http://127.0.0.1:8787' };
 
 export default defineConfig({
   plugins: [react()],
-  server: { proxy: backend },
-  preview: { proxy: backend },
+  server: { port: 55555, proxy: backend },
+  preview: { port: 55555, proxy: backend },
 });
