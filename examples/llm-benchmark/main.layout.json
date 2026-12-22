@@ -4,7 +4,7 @@
   "positions": {
     "benchBalanced": {
       "x": -226,
-      "y": -42
+      "y": -63
     },
     "benchFast": {
       "x": -226,
@@ -12,27 +12,35 @@
     },
     "benchReasoning": {
       "x": -226,
-      "y": 90
+      "y": 48
     },
     "expected": {
       "x": -582,
-      "y": 338
+      "y": 128
     },
     "leaderboard": {
-      "x": 239,
-      "y": 15
+      "x": 80,
+      "y": -174
     },
     "modelBalanced": {
       "x": -582,
-      "y": 489
+      "y": 279
     },
     "modelFast": {
       "x": -582,
-      "y": 36
+      "y": -174
     },
     "modelReasoning": {
       "x": -582,
-      "y": 640
+      "y": 430
+    },
+    "previewReport": {
+      "x": 436,
+      "y": -174
+    },
+    "prompt": {
+      "x": -582,
+      "y": -23
     },
     "note-goal": {
       "x": -582,
@@ -41,14 +49,6 @@
     "note-report": {
       "x": -582,
       "y": 791
-    },
-    "prompt": {
-      "x": -582,
-      "y": 187
-    },
-    "previewReport": {
-      "x": 420,
-      "y": -62
     }
   }
 }
