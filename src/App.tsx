@@ -10,6 +10,7 @@ import {
 } from 'react';
 import {
   Background,
+  ConnectionLineType,
   ControlButton,
   Controls,
   Position,
@@ -33,8 +34,6 @@ import type { HoldLatest } from './useHoldToReplace';
 import { NOTE } from './NoteNode';
 import { CALC_DELAY, CALC_EXEC, CALC_TEST_INPUT, NODE_KINDS, canConnect, hasNamedInputs, isOccupiedSingle, kindOf, nextInputHandle, replaceInput, testBindingEdges, testEntries, type CalcValue, type ExecData } from './calc/calc';
 import {
-  getRunResult,
-  isRunEnded,
   pauseRun,
   resumeRun,
   startRun,
@@ -43,6 +42,7 @@ import {
   stopRun,
   type RunProgress,
 } from './calc/api';
+import { followRun, type RunFollow } from './calc/follow';
 import { CalcContext } from './calc/context';
 import { newId } from '../engine/document';
 import { BOUNDARY_IN, BOUNDARY_OUT, CLUSTER } from './graph/boundary';
@@ -88,6 +88,9 @@ type PaletteKind = string;
 type RunMode = 'play' | 'test';
 
 const NO_IDS: ReadonlySet<string> = new Set<string>();
+
+// Wires run at right angles with rounded corners.
+const WIRE_SHAPE = { type: 'smoothstep', pathOptions: { borderRadius: 8 } } as const;
 
 // Data a new node starts with. Calculator kinds come from their NODE_KINDS entry.
 const placedData: Record<string, Record<string, unknown>> = {
@@ -169,6 +172,8 @@ function Editor() {
   // The persistent backend run currently executing, so the play button can pause/resume it.
   const [activeRun, setActiveRun] = useState<ActiveRunState | null>(null);
   const activeRunRef = useRef<ActiveRunState | null>(null);
+  // The event stream of the run on screen. Closing it stops asking for its results.
+  const followRef = useRef<RunFollow | null>(null);
   const [controlBusy, setControlBusy] = useState(false);
   // Delay nodes counting down their wait right now.
   const [counting, setCounting] = useState<ReadonlySet<string>>(NO_IDS);
@@ -226,8 +231,8 @@ function Editor() {
     return {
       nodes: doc.nodes,
       edges: [
-        ...doc.edges.map((e) => ({ ...e, className: running.has(e.source) ? 'transmitting' : undefined })),
-        ...(at.length === 0 ? testBindingEdges(root.nodes) : []),
+        ...doc.edges.map((e) => ({ ...e, ...WIRE_SHAPE, className: running.has(e.source) ? 'transmitting' : undefined })),
+        ...(at.length === 0 ? testBindingEdges(root.nodes) : []).map((e) => ({ ...e, ...WIRE_SHAPE })),
       ],
     };
   }, [doc, root.nodes, counting, at]);
@@ -241,6 +246,8 @@ function Editor() {
   const clearRun = useCallback(() => {
     runSeq.current += 1;
     clearTimers();
+    followRef.current?.close();
+    followRef.current = null;
     const active = activeRunRef.current;
     if (active) void stopRun(active.id).catch(() => {});
     activeRunRef.current = null;
@@ -297,6 +304,8 @@ function Editor() {
   const run = useCallback(async (mode: RunMode, first?: StepUnit) => {
     clearTimers();
     const seq = ++runSeq.current;
+    followRef.current?.close();
+    followRef.current = null;
     const previous = activeRunRef.current;
     if (previous) void stopRun(previous.id).catch(() => {});
     activeRunRef.current = null;
@@ -349,21 +358,19 @@ function Editor() {
         }
         track(stepped.status === 'paused' ? 'paused' : 'running');
       }
-      for (;;) {
-        progress = await getRunResult(started.id);
-        if (seq !== runSeq.current) {
-          void stopRun(started.id).catch(() => {});
-          return;
-        }
-        show(progress);
-        if (isRunEnded(progress.run.status) || progress.error) break;
-        track(progress.run.status === 'paused' ? 'paused' : 'running');
-        await new Promise<void>((resolve) => window.setTimeout(resolve, 120));
-        if (seq !== runSeq.current) {
-          void stopRun(started.id).catch(() => {});
-          return;
-        }
+      const follow = followRun(started.id, (next) => {
+        if (seq !== runSeq.current) return;
+        show(next);
+        track(next.run.status === 'paused' ? 'paused' : 'running');
+      });
+      followRef.current = follow;
+      const settled = await follow.done;
+      if (followRef.current === follow) followRef.current = null;
+      if (!settled || seq !== runSeq.current) {
+        if (seq !== runSeq.current) void stopRun(started.id).catch(() => {});
+        return;
       }
+      progress = settled;
       activeRunRef.current = null;
       setActiveRun(null);
       setControlBusy(false);
@@ -1061,6 +1068,7 @@ function Editor() {
               onConnect={onConnect}
               isValidConnection={isValidConnection}
               connectionRadius={48}
+              connectionLineType={ConnectionLineType.SmoothStep}
               onNodeDoubleClick={onNodeDoubleClick}
               onNodeContextMenu={(event, node) => openMenu(event, node.id)}
               onSelectionContextMenu={(event) => openMenu(event)}

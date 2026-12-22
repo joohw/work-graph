@@ -119,11 +119,14 @@ async function followRunEvents(req: IncomingMessage, res: ServerResponse, id: st
     'cache-control': 'no-cache',
     connection: 'keep-alive',
   });
-  const write = (event: unknown) => res.write(`data: ${JSON.stringify(event)}\n\n`);
   let lastSeq = after;
   let ready = false;
   let ended = false;
   const buffered: RunEvent[] = [];
+  // The event id lets a reconnecting EventSource resume after the last event it received.
+  const write = (event: RunEvent) => {
+    if (!ended) res.write(`id: ${event.seq}\ndata: ${JSON.stringify(event)}\n\n`);
+  };
   const finish = () => {
     if (ended) return;
     ended = true;
@@ -150,6 +153,8 @@ async function followRunEvents(req: IncomingMessage, res: ServerResponse, id: st
     ended = true;
     cleanup();
   });
+  // The run's completion ends the stream even when its final event could not be written to the log.
+  if (runs.isActive(id)) void runs.wait(id).then(finish, finish);
 
   for (const event of await runs.events(id, after)) {
     if (event.seq <= lastSeq) continue;
@@ -163,8 +168,7 @@ async function followRunEvents(req: IncomingMessage, res: ServerResponse, id: st
     lastSeq = event.seq;
     write(event);
   }
-  const latest = await runs.get(id);
-  if (!latest || latest.status === 'stopped' || latest.status === 'succeeded' || latest.status === 'failed') {
+  if (!runs.isActive(id)) {
     finish();
     return;
   }
@@ -232,7 +236,9 @@ const server = createServer(async (req, res) => {
         return;
       }
       if (req.method === 'GET' && action === 'events') {
-        const after = Math.max(0, Number(url.searchParams.get('after') ?? '0') || 0);
+        // A reconnecting EventSource sends the last id it received; it resumes after that event.
+        const resumeAfter = Number(req.headers['last-event-id'] ?? 0) || 0;
+        const after = Math.max(0, Number(url.searchParams.get('after') ?? '0') || 0, resumeAfter);
         if (url.searchParams.get('follow') === '1') {
           await followRunEvents(req, res, id, after);
           return;
