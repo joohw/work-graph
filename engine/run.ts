@@ -298,7 +298,7 @@ function nodeEventData(result: Result): Record<string, unknown> {
   };
 }
 
-function summaryOfRun(run: RunRecord): RunSummary {
+export function summaryOfRun(run: RunRecord): RunSummary {
   return {
     id: run.id,
     mode: run.mode,
@@ -471,8 +471,9 @@ export class RunManager {
       // A persisted active run with no live runner was interrupted (for example, the server restarted).
       run.status = 'stopped';
       run.endedAt = this.now();
-      const stateSeq = run.seq + 1;
-      const finishSeq = stateSeq + 1;
+      const base = await this.lastSeq(run);
+      const stateSeq = base + 1;
+      const finishSeq = base + 2;
       run.seq = finishSeq;
       await this.store.append({ seq: stateSeq, runId: id, type: 'run.state', at: this.now(), data: { state: 'stopped' } });
       await this.store.append({
@@ -498,6 +499,12 @@ export class RunManager {
     return this.start(source.mode, source.graph, { retryOf: id });
   }
 
+  // The record's seq can trail the log: the record is saved at state changes, the log on every event.
+  private async lastSeq(run: RunRecord): Promise<number> {
+    const logged = await this.store.events(run.id);
+    return Math.max(run.seq, logged.at(-1)?.seq ?? 0);
+  }
+
   // Marks runs that were active when the previous process died as stopped. Called once on server start.
   async recover(): Promise<void> {
     const runs = await this.store.list();
@@ -507,8 +514,9 @@ export class RunManager {
       run.status = 'stopped';
       run.endedAt = at;
       run.error = { code: 'run.interrupted', message: '服务重启，运行已中断' };
-      const stateSeq = run.seq + 1;
-      const finishSeq = run.seq + 2;
+      const base = await this.lastSeq(run);
+      const stateSeq = base + 1;
+      const finishSeq = base + 2;
       run.seq = finishSeq;
       await this.store.append({ seq: stateSeq, runId: run.id, type: 'run.state', at, data: { state: 'stopped' } });
       await this.store.append({
@@ -571,7 +579,6 @@ export class RunManager {
       if (active.storeError) return;
       try {
         await this.store.append(event);
-        await this.store.save(active.record);
         this.notify(event);
       } catch (err) {
         active.storeError ??= err;
@@ -584,6 +591,21 @@ export class RunManager {
     active.record.status = status;
     if (TERMINAL.has(status) && active.record.endedAt === undefined) active.record.endedAt = this.now();
     await this.enqueue(active, 'run.state', { state: status });
+    await this.saveRecord(active);
+  }
+
+  // Saves the whole record after the events written so far. It happens at state changes only: the record carries the
+  // report, so saving it on every event would rewrite every value of the run each time.
+  private saveRecord(active: ActiveRun): Promise<void> {
+    active.chain = active.chain.then(async () => {
+      if (active.storeError) return;
+      try {
+        await this.store.save(active.record);
+      } catch (err) {
+        active.storeError ??= err;
+      }
+    });
+    return active.chain;
   }
 
   private notify(event: RunEvent): void {
@@ -600,10 +622,11 @@ export class RunManager {
 
   // A node starts executing once the gate lets it run. The start is an event, not a report entry: the node's settled
   // result replaces it in the report.
-  private async begin(active: ActiveRun, id: string, path: readonly string[]): Promise<void> {
+  // The start is written behind the log, not waited for: the node runs as soon as the gate lets it.
+  private begin(active: ActiveRun, id: string, path: readonly string[]): void {
     const key = keyOf(path, id);
     active.running.add(key);
-    await this.enqueue(active, 'node.state', { key, nodeId: id, path: [...path], state: 'running' });
+    void this.enqueue(active, 'node.state', { key, nodeId: id, path: [...path], state: 'running' });
   }
 
   private onResult(active: ActiveRun, bucket: 'nodes' | 'ports', key: string, result: Result): void {
@@ -619,7 +642,7 @@ export class RunManager {
       signal: gate.controller.signal,
       beforeNode: async (id, path) => {
         await gate.beforeNode(id, path);
-        await this.begin(active, id, path);
+        this.begin(active, id, path);
       },
       afterNode: (id, path) => {
         active.running.delete(keyOf(path, id));

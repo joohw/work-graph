@@ -41,6 +41,73 @@ async function poll(check: () => Promise<boolean>, timeoutMs = 3000): Promise<vo
   }
 }
 
+test('a node runs without waiting for its start event to be written', async () => {
+  class SlowNodeEvents extends MemoryRunStore {
+    private release!: () => void;
+    private gate = new Promise<void>((resolve) => {
+      this.release = resolve;
+    });
+
+    open(): void {
+      this.release();
+    }
+
+    override async append(event: RunEvent): Promise<void> {
+      if (event.type === 'node.state') await this.gate;
+      return super.append(event);
+    }
+  }
+  const store = new SlowNodeEvents();
+  const runs = new RunManager({ store, host });
+  const graph: GraphRecord = { nodes: [node('n', 'calcNumber', { value: 2 })], edges: [] };
+  const started = await runs.start('play', graph);
+  // The node's events are not written yet, but the node has already run.
+  await poll(async () => (await runs.get(started.id))?.report?.nodes.n?.state === 'done');
+  assert.equal((await store.events(started.id)).some((e) => e.type === 'node.state'), false);
+  store.open();
+  assert.equal((await runs.wait(started.id))?.status, 'succeeded');
+});
+
+test('the record is saved at state changes, not on every event', async () => {
+  class CountingStore extends MemoryRunStore {
+    saves = 0;
+
+    override async save(run: RunRecord): Promise<void> {
+      this.saves += 1;
+      return super.save(run);
+    }
+  }
+  const store = new CountingStore();
+  const runs = new RunManager({ store, host });
+  const graph: GraphRecord = {
+    nodes: ['a', 'b', 'c', 'd'].map((id, i) => node(id, 'calcNumber', { value: i + 1 })),
+    edges: [],
+  };
+  const started = await runs.start('play', graph);
+  await runs.wait(started.id);
+  const events = await store.events(started.id);
+  assert.ok(events.length >= 10);
+  assert.ok(store.saves <= 3, `saved ${store.saves} times for ${events.length} events`);
+});
+
+test('recovery continues the event sequence from the log, not from a record that trails it', async () => {
+  const store = new MemoryRunStore();
+  const trailing: RunRecord = {
+    id: 'run-trail',
+    mode: 'play',
+    status: 'running',
+    graph: { nodes: [], edges: [] },
+    createdAt: 1,
+    seq: 2,
+  };
+  await store.save(trailing);
+  for (let seq = 1; seq <= 4; seq += 1) {
+    await store.append({ seq, runId: 'run-trail', type: 'node.state', at: seq, data: {} });
+  }
+  await new RunManager({ store, host }).recover();
+  assert.deepEqual((await store.events('run-trail')).map((e) => e.seq), [1, 2, 3, 4, 5, 6]);
+});
+
 test('a run persists node and run events in sequence and ends succeeded', async () => {
   const store = new MemoryRunStore();
   let clock = 100;
