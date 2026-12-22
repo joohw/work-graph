@@ -1,13 +1,12 @@
 import { useContext } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
-import { displayValue, trimFloat, type ExecData } from '../../src/calc/calc';
+import { trimFloat } from '../../src/calc/calc';
 import { CalcContext } from '../../src/calc/context';
 import { PixelArt } from '../../src/calc/PixelIcon';
 import { InputHandles, NodeError, RunningBadge } from '../../src/calc/CalcNodes';
 
 const ICON_ADD = ['.......', '...#...', '...#...', '#######', '...#...', '...#...', '.......'];
 const ICON_FORMAT = ['##....#', '##...#.', '....#..', '...#...', '..#....', '.#...##', '#....##'];
-const ICON_EXEC = ['#......', '.#.....', '..#....', '.#.....', '#......', '.......', '#####..'];
 
 // 格式化 settings: the number of decimals and whether thousands are grouped.
 interface FormatData {
@@ -81,33 +80,7 @@ export function CalcFormatNode({ id, data }: NodeProps) {
   );
 }
 
-// 执行: runs the code written in the node. `inputs` holds the connected values; `return` sets the output.
-// The node shows a read-only preview; the code is edited in a dialog opened from the context menu.
-export function CalcExecNode({ id, data }: NodeProps) {
-  const { values, running } = useContext(CalcContext);
-  const d = data as Partial<ExecData>;
-  const out = values[id];
-  const isRunning = running.has(id);
-  return (
-    <div className={`calc-node${isRunning ? ' running' : ''}`} aria-busy={isRunning}>
-      <InputHandles id={id} nodeType="calcExec" />
-      <span className="calc-title">
-        <PixelArt rows={ICON_EXEC} />
-        执行
-        <RunningBadge running={isRunning} />
-      </span>
-      <pre className="calc-code-preview" title="右键可编辑代码">
-        {d.code ? d.code : '（空）'}
-      </pre>
-      <output className="calc-output">{displayValue(out)}</output>
-      <Handle type="source" position={Position.Right} />
-      <NodeError id={id} />
-    </div>
-  );
-}
-
 export const NODE_COMPONENTS = {
   calcAdd: CalcAddNode,
   calcFormat: CalcFormatNode,
-  calcExec: CalcExecNode,
 };

@@ -35,6 +35,23 @@ test('a preview node passes its input text through and has no output port', asyn
   assert.equal(Object.keys(report.ports).filter((key) => key.startsWith('preview')).length, 0);
 });
 
+test('a text node gives its value as text to a preview', async () => {
+  const raw = {
+    format: 'work-graph',
+    version: 1,
+    nodes: [
+      { id: 't', type: 'calcText', data: { value: 'hello', initial: '' } },
+      { id: 'preview', type: 'preview', data: { label: '预览', format: 'text' } },
+    ],
+    edges: [{ id: 'e1', source: 't', target: 'preview', targetHandle: 'in' }],
+  };
+  const graph = readGraph(raw);
+  assert.ok(!(graph instanceof Error));
+  const report = await runGraph(graph as never, contextFor(host), { mode: 'play' });
+  assert.equal(report.nodes.t?.value, 'hello');
+  assert.equal(report.nodes.preview?.value, 'hello');
+});
+
 test('a preview node without an input waits', async () => {
   const raw = {
     format: 'work-graph',

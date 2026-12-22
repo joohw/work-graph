@@ -7,8 +7,8 @@ import { GRAPH_REF } from './graphRef';
 import { NOTE, NoteNode } from './NoteNode';
 import { PreviewNode } from './PreviewNode';
 import { UnknownNode } from './UnknownNode';
-import { CALC_DELAY, CALC_NUMBER, CALC_TEST_INPUT, PREVIEW } from './calc/calc';
-import { CalcDelayNode, CalcNumberNode, CalcTestInputNode } from './calc/CalcNodes';
+import { CALC_DELAY, CALC_EXEC, CALC_NUMBER, CALC_TEST_INPUT, CALC_TEXT, PREVIEW } from './calc/calc';
+import { CalcDelayNode, CalcExecNode, CalcNumberNode, CalcTestInputNode, CalcTextNode } from './calc/CalcNodes';
 import { USECASE_COMPONENTS } from '../examples/components';
 
 // The components of the system kinds, which every project has.
@@ -17,7 +17,9 @@ const SYSTEM_NODES: NodeTypes = {
   [BOUNDARY_IN]: BoundaryNode,
   [BOUNDARY_OUT]: BoundaryNode,
   [CALC_NUMBER]: CalcNumberNode,
+  [CALC_TEXT]: CalcTextNode,
   [CALC_DELAY]: CalcDelayNode,
+  [CALC_EXEC]: CalcExecNode,
   [CALC_TEST_INPUT]: CalcTestInputNode,
   [NOTE]: NoteNode,
   [PREVIEW]: PreviewNode,

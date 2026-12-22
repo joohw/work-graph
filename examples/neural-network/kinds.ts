@@ -23,15 +23,4 @@ export const KINDS: KindSpec[] = [
     compute: (data, [v]) =>
       formatNumber(asNumber(v, '格式化'), numberOf(data, 'precision', 2), flagOf(data, 'grouping', true)),
   },
-  {
-    type: 'calcExec',
-    label: '执行',
-    role: 'compute',
-    inputs: [],
-    variadic: 'any',
-    output: 'any',
-    defaultData: { label: '执行', code: 'return inputs.reduce((sum, v) => sum + Number(v), 0);', timeoutMs: 10000 },
-    compute: (data, inputs, ctx) =>
-      ctx.runExec(typeof data.code === 'string' ? data.code : '', inputs, numberOf(data, 'timeoutMs', 10000)),
-  },
 ];

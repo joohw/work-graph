@@ -106,7 +106,9 @@ System kinds (built in):
 | Kind (`type`) | Inputs | Output | Data |
 | --- | --- | --- | --- |
 | `calcNumber` | none | `out`: number | `value`, `initial` |
+| `calcText` | none | `out`: text | `value`, `initial` |
 | `calcDelay` | `in`: any | `out`: any | `ms` |
+| `calcExec` | variadic `any` | `out`: any | `code`, `timeoutMs` |
 | `preview` | `in`: text | none (sink) | `label`, `format` (`markdown` \| `text` \| `html`) |
 
 Use-case kinds. A kind that several use cases share is kept as a separate copy in each:
@@ -123,7 +125,6 @@ Use-case kinds. A kind that several use cases share is kept as a separate copy i
 | `calcArgmax` | mnist | `in`: any | `out`: number | none |
 | `calcAdd` | neural-network | variadic `number` | `out`: number | none |
 | `calcFormat` | neural-network | `in`: number | `out`: text | `precision`, `grouping` |
-| `calcExec` | neural-network, llm-benchmark | variadic `any` | `out`: any | `code`, `timeoutMs` |
 | `httpRequest` | llm-benchmark (connector, see [connector.md](connector.md)) | variadic `text` | `out`: text | `label`, `method`, `url`, `headers`, `body`, `timeoutMs` |
 
 Non-computing kinds, such as notes, are not listed here.

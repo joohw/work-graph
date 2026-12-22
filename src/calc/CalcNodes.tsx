@@ -2,14 +2,18 @@ import { useContext, useEffect } from 'react';
 import { Handle, Position, useEdges, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
 import {
   CALC_DELAY,
+  CALC_EXEC,
   CALC_NUMBER,
   CALC_TEST_INPUT,
+  CALC_TEXT,
   TEST_HANDLE,
   displayValue,
   inputHandleIds,
   type DelayData,
+  type ExecData,
   type NumberData,
   type TestInputData,
+  type TextData,
 } from './calc';
 import { CalcContext } from './context';
 import { PixelIcon } from './PixelIcon';
@@ -84,6 +88,30 @@ export function CalcNumberNode({ id, data }: NodeProps) {
           if (e.target.value === '') return;
           updateNode(id, { value: Number(e.target.value) });
         }}
+      />
+      <Handle type="source" position={Position.Right} />
+      <NodeError id={id} />
+    </div>
+  );
+}
+
+// 文本: a text field with one output.
+export function CalcTextNode({ id, data }: NodeProps) {
+  const { running, updateNode } = useContext(CalcContext);
+  const d = data as Partial<TextData>;
+  const isRunning = running.has(id);
+  return (
+    <div className={`calc-node${isRunning ? ' running' : ''}`} aria-busy={isRunning}>
+      <span className="calc-title">
+        <PixelIcon kind={CALC_TEXT} />
+        {d.label ?? '文本'}
+        <RunningBadge running={isRunning} />
+      </span>
+      <input
+        className="nodrag calc-input"
+        type="text"
+        value={d.value ?? ''}
+        onChange={(e) => updateNode(id, { value: e.target.value })}
       />
       <Handle type="source" position={Position.Right} />
       <NodeError id={id} />
@@ -166,6 +194,31 @@ export function CalcDelayNode({ id, data }: NodeProps) {
           />
         </label>
       </div>
+      <Handle type="source" position={Position.Right} />
+      <NodeError id={id} />
+    </div>
+  );
+}
+
+// 执行: runs the code written in the node. `inputs` holds the connected values; `return` sets the output.
+// The node shows a read-only preview; the code is edited in a dialog opened from the context menu.
+export function CalcExecNode({ id, data }: NodeProps) {
+  const { values, running } = useContext(CalcContext);
+  const d = data as Partial<ExecData>;
+  const out = values[id];
+  const isRunning = running.has(id);
+  return (
+    <div className={`calc-node${isRunning ? ' running' : ''}`} aria-busy={isRunning}>
+      <InputHandles id={id} nodeType={CALC_EXEC} />
+      <span className="calc-title">
+        <PixelIcon kind={CALC_EXEC} />
+        执行
+        <RunningBadge running={isRunning} />
+      </span>
+      <pre className="calc-code-preview" title="右键可编辑代码">
+        {d.code ? d.code : '（空）'}
+      </pre>
+      <output className="calc-output">{displayValue(out)}</output>
       <Handle type="source" position={Position.Right} />
       <NodeError id={id} />
     </div>

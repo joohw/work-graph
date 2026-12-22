@@ -1,12 +1,14 @@
 import { BOUNDARY_IN, BOUNDARY_OUT } from '../graph/boundary';
 import { GRAPH_REF } from '../graphRef';
-import { CALC_DELAY, CALC_NUMBER, CALC_TEST_INPUT, PREVIEW } from './calc';
+import { CALC_DELAY, CALC_EXEC, CALC_NUMBER, CALC_TEST_INPUT, CALC_TEXT, PREVIEW } from './calc';
 
 // Each icon is a 7×7 grid; '#' is a lit pixel. Every node kind has its own pattern. These are the system kinds' icons;
 // a use case's icons are defined with its nodes.
 const ICON_ROWS: Record<string, string[]> = {
   [CALC_NUMBER]: ['...#...', '..##...', '...#...', '...#...', '...#...', '...#...', '..###..'],
+  [CALC_TEXT]: ['#######', '...#...', '...#...', '...#...', '...#...', '...#...', '...#...'],
   [CALC_DELAY]: ['#######', '.#####.', '..###..', '...#...', '..###..', '.#####.', '#######'],
+  [CALC_EXEC]: ['#......', '.#.....', '..#....', '.#.....', '#......', '.......', '#####..'],
   [CALC_TEST_INPUT]: ['..###..', '...#...', '...#...', '..#.#..', '.#...#.', '#.....#', '#######'],
   [BOUNDARY_IN]: ['#......', '#....#.', '#...##.', '#######', '#...##.', '#....#.', '#......'],
   [BOUNDARY_OUT]: ['......#', '.#....#', '.##...#', '#######', '.##...#', '.#....#', '......#'],

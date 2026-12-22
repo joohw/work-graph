@@ -87,6 +87,15 @@ export const SYSTEM_KINDS: KindSpec[] = [
     compute: (data) => numberOf(data, 'value', 0),
   },
   {
+    type: 'calcText',
+    label: '文本',
+    role: 'compute',
+    inputs: [],
+    output: 'text',
+    defaultData: { label: '文本', value: '', initial: '' },
+    compute: (data) => (typeof data.value === 'string' ? data.value : ''),
+  },
+  {
     type: 'calcDelay',
     label: '延迟',
     role: 'compute',
@@ -95,6 +104,17 @@ export const SYSTEM_KINDS: KindSpec[] = [
     defaultData: { label: '延迟', ms: 1000 },
     compute: (_data, [v]) => v,
     wait: (data) => clampDelay(numberOf(data, 'ms', 0)),
+  },
+  {
+    type: 'calcExec',
+    label: '执行',
+    role: 'compute',
+    inputs: [],
+    variadic: 'any',
+    output: 'any',
+    defaultData: { label: '执行', code: 'return inputs.reduce((sum, v) => sum + Number(v), 0);', timeoutMs: 10000 },
+    compute: (data, inputs, ctx) =>
+      ctx.runExec(typeof data.code === 'string' ? data.code : '', inputs, numberOf(data, 'timeoutMs', 10000)),
   },
   {
     type: 'preview',

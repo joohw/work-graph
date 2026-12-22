@@ -145,7 +145,7 @@ This page tracks what is actually implemented in the repository and where the co
 
 ## Node kinds per use case
 
-- System kinds are built in: `calcNumber`, `calcDelay`, `preview`, `note`, `boundaryIn`, `boundaryOut`, `graphRef`, `calcTestInput`, `cluster`. They are `SYSTEM_KINDS` in `engine/registry.ts`, and their components are in `src/nodeTypes.ts`.
+- System kinds are built in: `calcNumber`, `calcText`, `calcDelay`, `calcExec`, `preview`, `note`, `boundaryIn`, `boundaryOut`, `graphRef`, `calcTestInput`, `cluster`. They are `SYSTEM_KINDS` in `engine/registry.ts`, and their components are in `src/nodeTypes.ts`.
 - Every other kind belongs to a use case, the example folder it is used in: `examples/<name>/kinds.ts` (engine side: ports, data, compute) and `examples/<name>/nodes.tsx` (canvas components and icons). A kind shared by use cases is copied into each of them.
 - `examples/kinds.ts` lists the use cases. A project gets the system kinds plus its use case's; the server sets this from the project folder (`usecaseOf`, `host.kinds`), and the browser gets `usecase` in the project state.
 - A node of a kind the project does not have draws as an unknown node, and the run reports `node.unknown_kind`.

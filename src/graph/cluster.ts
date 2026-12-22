@@ -2,7 +2,7 @@ import type { Edge, Node } from '@xyflow/react';
 import { newId } from '../../engine/document';
 import { groupNodes, ungroupNode } from '../../engine/structure';
 import { Fault } from '../../engine/types';
-import { resetNumbers } from '../calc/calc';
+import { resetInputs } from '../calc/calc';
 import { CLUSTER, clusterPorts, type ClusterPort } from './boundary';
 import type { GraphDocument } from './store';
 
@@ -147,17 +147,17 @@ function pathsIn(nodes: Node[], prefix: string): { key: string; node: Node }[] {
   });
 }
 
-// Resets every number node, including those inside clusters.
+// Resets every input node (数字, 文本), including those inside clusters.
 export function resetDocument(doc: GraphDocument): GraphDocument {
-  return { ...doc, nodes: resetLevelNumbers(doc.nodes) };
+  return { ...doc, nodes: resetLevelInputs(doc.nodes) };
 }
 
-function resetLevelNumbers(nodes: Node[]): Node[] {
-  return resetNumbers(
+function resetLevelInputs(nodes: Node[]): Node[] {
+  return resetInputs(
     nodes.map((n): Node => {
       const inside = graphOf(n.data);
       if (n.type !== CLUSTER || !inside) return n;
-      return { ...n, data: { ...n.data, graph: { ...inside, nodes: resetLevelNumbers(inside.nodes) } } };
+      return { ...n, data: { ...n.data, graph: { ...inside, nodes: resetLevelInputs(inside.nodes) } } };
     }),
   );
 }

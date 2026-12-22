@@ -8,7 +8,9 @@ import { GRAPH_REF } from '../graphRef';
 // They are ordinary React Flow nodes, so they save and load with the graph. Values are computed by the engine
 // (engine/) behind the local backend; this file holds the shared constants and types.
 export const CALC_NUMBER = 'calcNumber';
+export const CALC_TEXT = 'calcText';
 export const CALC_DELAY = 'calcDelay';
+export const CALC_EXEC = 'calcExec';
 export const CALC_TEST_INPUT = 'calcTestInput';
 export const PREVIEW = 'preview';
 
@@ -17,6 +19,13 @@ export interface NumberData {
   value: number;
   // Default value. Reset restores the node to this value; it never changes on its own.
   initial: number;
+}
+
+export interface TextData {
+  label?: string;
+  value: string;
+  // Default value. Reset restores the node to this value; it never changes on its own.
+  initial: string;
 }
 
 export interface TestInputData {
@@ -103,12 +112,18 @@ export function formatNumber(value: number, precision: number, grouping: boolean
   }).format(value);
 }
 
-// Reset: every number node returns to its initial value.
-export function resetNumbers(nodes: Node[]): Node[] {
+// Reset: every number and text node returns to its initial value.
+export function resetInputs(nodes: Node[]): Node[] {
   return nodes.map((n) => {
-    if (n.type !== CALC_NUMBER) return n;
-    const d = n.data as Partial<NumberData>;
-    return { ...n, data: { ...n.data, value: d.initial ?? 0 } };
+    if (n.type === CALC_NUMBER) {
+      const d = n.data as Partial<NumberData>;
+      return { ...n, data: { ...n.data, value: d.initial ?? 0 } };
+    }
+    if (n.type === CALC_TEXT) {
+      const d = n.data as Partial<TextData>;
+      return { ...n, data: { ...n.data, value: d.initial ?? '' } };
+    }
+    return n;
   });
 }
 

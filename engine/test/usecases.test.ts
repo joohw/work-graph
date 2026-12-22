@@ -38,6 +38,8 @@ test('each example uses only the kinds of its own use case', () => {
 test('a folder that is not a use case has only the system kinds', () => {
   const types = kindsOf(null).map((k) => k.type);
   assert.ok(types.includes('calcNumber'));
+  assert.ok(types.includes('calcText'));
+  assert.ok(types.includes('calcExec'));
   assert.ok(types.includes('cluster'));
   assert.ok(!types.includes('calcMatMul'));
 });
