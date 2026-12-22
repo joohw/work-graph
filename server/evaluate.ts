@@ -1,14 +1,13 @@
-import { contextFor, runGraph, type GraphRecord, type RunReport, type Value } from '../engine';
-import { displayValue, type CalcTiming, type CalcValue, type RunResult } from '../src/calc/calc';
-import { host } from './host';
+import type { RunReport, Value } from '../engine';
+import type { CalcTiming, CalcValue, RunResult } from '../src/calc/calc';
 
 // The browser sees numbers and text as they are, and a matrix as its shape only: it never shows elements.
 function summary(v: Value): CalcValue {
-  return typeof v === 'number' || typeof v === 'string' ? v : displayValue(v);
+  return typeof v === 'number' || typeof v === 'string' ? v : `${v.length}×${v[0]?.length ?? 0}`;
 }
 
 // Keys are paths: "c1/f" is node f inside cluster c1. The view shows the scope that is open.
-function toRunResult(report: RunReport): RunResult {
+export function toRunResult(report: RunReport): RunResult {
   const values: Record<string, CalcValue> = {};
   const timing: Record<string, CalcTiming> = {};
   const errors: Record<string, string> = {};
@@ -25,13 +24,4 @@ function toRunResult(report: RunReport): RunResult {
     if (result.state === 'blocked') errors[key] = '上游节点出错，未运行';
   }
   return { values, timing, errors, failed };
-}
-
-export async function evaluateGraph(graph: GraphRecord): Promise<RunResult> {
-  return toRunResult(await runGraph(graph, contextFor(host), { mode: 'play' }));
-}
-
-// A test run binds each test input of the graph to its boundary input.
-export async function evaluateTest(graph: GraphRecord): Promise<RunResult> {
-  return toRunResult(await runGraph(graph, contextFor(host), { mode: 'test' }));
 }

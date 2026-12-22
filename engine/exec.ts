@@ -14,11 +14,22 @@ interface Reply {
   line?: number;
 }
 
-export function runExec(code: string, inputs: Value[], timeoutMs: number): Promise<Value> {
+export function runExec(code: string, inputs: Value[], timeoutMs: number, signal?: AbortSignal): Promise<Value> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Fault('run.cancelled', '运行已停止'));
+      return;
+    }
     const child = spawn(process.execPath, [CHILD], { stdio: ['pipe', 'pipe', 'ignore'] });
     let stdout = '';
     let timedOut = false;
+    let cancelled = false;
+    const stop = () => {
+      cancelled = true;
+      child.kill();
+    };
+    signal?.addEventListener('abort', stop, { once: true });
+    const cleanup = () => signal?.removeEventListener('abort', stop);
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill();
@@ -31,10 +42,16 @@ export function runExec(code: string, inputs: Value[], timeoutMs: number): Promi
     child.stdin.on('error', () => {});
     child.on('error', (err) => {
       clearTimeout(timer);
-      reject(new Fault('exec.error', err.message));
+      cleanup();
+      reject(new Fault(cancelled ? 'run.cancelled' : 'exec.error', cancelled ? '运行已停止' : err.message));
     });
     child.on('close', () => {
       clearTimeout(timer);
+      cleanup();
+      if (cancelled) {
+        reject(new Fault('run.cancelled', '运行已停止'));
+        return;
+      }
       if (timedOut) {
         reject(new Fault('exec.timeout', `执行超过 ${timeoutMs} 毫秒，已停止`));
         return;

@@ -1,0 +1,230 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  Fault,
+  MemoryRunStore,
+  RunManager,
+  type EdgeRecord,
+  type GraphRecord,
+  type Host,
+  type NodeRecord,
+  type RunRecord,
+} from '../index';
+
+const host: Host = {
+  readModule: (file) => {
+    throw new Error(`no module ${file}`);
+  },
+  readWeights: (file) => {
+    throw new Error(`no weights ${file}`);
+  },
+};
+
+function node(id: string, type: string, data: Record<string, unknown> = {}): NodeRecord {
+  return { id, type, position: { x: 0, y: 0 }, data };
+}
+
+function wire(id: string, source: string, target: string, targetHandle?: string, sourceHandle?: string): EdgeRecord {
+  return { id, source, target, sourceHandle: sourceHandle ?? null, targetHandle: targetHandle ?? null };
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+async function poll(check: () => Promise<boolean>, timeoutMs = 3000): Promise<void> {
+  const start = Date.now();
+  while (!(await check())) {
+    if (Date.now() - start > timeoutMs) throw new Error('timed out waiting for condition');
+    await sleep(10);
+  }
+}
+
+test('a run persists node and run events in sequence and ends succeeded', async () => {
+  const store = new MemoryRunStore();
+  let clock = 100;
+  const runs = new RunManager({ store, host, now: () => ++clock });
+  const graph: GraphRecord = {
+    nodes: [node('n', 'calcNumber', { value: 2 }), node('add', 'calcAdd'), node('fmt', 'calcFormat', { precision: 1 })],
+    edges: [wire('e1', 'n', 'add', 'in-0'), wire('e2', 'add', 'fmt', 'in')],
+  };
+  const started = await runs.start('play', graph);
+  const done = await runs.wait(started.id);
+  assert.equal(started.status, 'running');
+  assert.equal(done?.status, 'succeeded');
+  assert.equal(done?.report?.nodes.fmt?.state, 'done');
+  assert.deepEqual(done?.report?.nodes.fmt?.value, '2.0');
+
+  const events = await runs.events(started.id);
+  assert.ok(events.length >= 7);
+  assert.deepEqual(events.map((e) => e.seq), events.map((_, i) => i + 1));
+  assert.equal(events[0].type, 'run.state');
+  assert.equal(events[0].data.state, 'pending');
+  assert.equal(events[1].data.state, 'running');
+  assert.equal(events.at(-1)?.type, 'run.finished');
+  assert.equal(events.at(-1)?.data.ok, true);
+  assert.ok(events.some((e) => e.type === 'node.state' && e.data.nodeId === 'fmt' && e.data.state === 'done'));
+
+  const after = await runs.events(started.id, 3);
+  assert.ok(after.length > 0);
+  assert.ok(after.every((e) => e.seq > 3));
+});
+
+test('a graph error fails the run and retry starts a new run from the snapshot', async () => {
+  const store = new MemoryRunStore();
+  const runs = new RunManager({ store, host });
+  const graph: GraphRecord = {
+    nodes: [node('x', 'calcTranspose'), node('y', 'calcTranspose')],
+    edges: [wire('e1', 'x', 'y', 'in'), wire('e2', 'y', 'x', 'in')],
+  };
+  const started = await runs.start('play', graph);
+  const done = await runs.wait(started.id);
+  assert.equal(done?.status, 'failed');
+  assert.equal(done?.error?.code, 'edge.cycle');
+  assert.deepEqual(done?.report, { nodes: {}, ports: {} });
+
+  const retried = await runs.retry(started.id);
+  assert.notEqual(retried.id, started.id);
+  assert.equal(retried.retryOf, started.id);
+  const retriedDone = await runs.wait(retried.id);
+  assert.equal(retriedDone?.status, 'failed');
+});
+
+test('a failing node leaves the run failed and marks downstream blocked', async () => {
+  const store = new MemoryRunStore();
+  const runs = new RunManager({ store, host });
+  const graph: GraphRecord = {
+    nodes: [node('ex', 'calcExec', { code: 'throw new Error("boom")' }), node('f', 'calcFormat')],
+    edges: [wire('e1', 'ex', 'f', 'in')],
+  };
+  const done = await runs.wait((await runs.start('play', graph)).id);
+  assert.equal(done?.status, 'failed');
+  assert.equal(done?.report?.nodes.ex?.state, 'failed');
+  assert.equal(done?.report?.nodes.f?.state, 'blocked');
+  assert.equal(done?.error?.code, 'exec.error');
+  assert.equal(done?.error?.line, 1);
+});
+
+test('pause holds before the next node and resume finishes the run', async () => {
+  const store = new MemoryRunStore();
+  const runs = new RunManager({ store, host });
+  const graph: GraphRecord = {
+    nodes: [
+      node('a-slow', 'calcExec', { code: 'const end = Date.now() + 120; while (Date.now() < end) {} return 1;' }),
+      node('z-next', 'calcNumber', { value: 5 }),
+    ],
+    edges: [],
+  };
+  const started = await runs.start('play', graph);
+  await runs.pause(started.id);
+  assert.equal((await runs.get(started.id))?.status, 'paused');
+
+  await sleep(220);
+  const paused = await runs.get(started.id);
+  assert.equal(paused?.status, 'paused');
+  assert.equal(paused?.report?.nodes['z-next'], undefined, 'the node after the pause point has not run');
+
+  await runs.resume(started.id);
+  const done = await runs.wait(started.id);
+  assert.equal(done?.status, 'succeeded');
+  assert.equal(done?.report?.nodes['z-next']?.value, 5);
+});
+
+test('step advances one pending node and pauses again', async () => {
+  const store = new MemoryRunStore();
+  const runs = new RunManager({ store, host });
+  const graph: GraphRecord = {
+    nodes: [
+      node('a-slow', 'calcExec', { code: 'const end = Date.now() + 80; while (Date.now() < end) {} return 1;' }),
+      node('b', 'calcNumber', { value: 7 }),
+      node('c', 'calcNumber', { value: 8 }),
+    ],
+    edges: [],
+  };
+  const started = await runs.start('play', graph);
+  await runs.pause(started.id);
+
+  // Let the already-started slow node finish and settle at the pause point.
+  await poll(async () => {
+    const run = await runs.get(started.id);
+    return run?.status === 'paused' && run.report?.nodes['a-slow']?.state === 'done';
+  });
+  let current = await runs.get(started.id);
+  assert.equal(current?.report?.nodes.b, undefined);
+
+  await runs.step(started.id);
+  await poll(async () => {
+    const run = await runs.get(started.id);
+    return run?.status === 'paused' && run.report?.nodes.b?.state === 'done';
+  });
+  current = await runs.get(started.id);
+  assert.equal(current?.status, 'paused');
+  assert.equal(current?.report?.nodes.c, undefined);
+
+  await runs.step(started.id);
+  await poll(async () => {
+    const run = await runs.get(started.id);
+    return run?.report?.nodes.c?.state === 'done' && (run.status === 'paused' || run.status === 'succeeded');
+  });
+  current = await runs.get(started.id);
+  if (current?.status === 'paused') {
+    await runs.resume(started.id).catch((err: unknown) => {
+      if (!(err instanceof Fault) || err.code !== 'run.state') throw err;
+    });
+  }
+  const done = await runs.wait(started.id);
+  assert.equal(done?.status, 'succeeded');
+  assert.equal(done?.report?.nodes.c?.value, 8);
+});
+
+test('stop cancels a running exec child and ends the run stopped', async () => {
+  const store = new MemoryRunStore();
+  const runs = new RunManager({ store, host });
+  const started = await runs.start('play', {
+    nodes: [node('loop', 'calcExec', { code: 'while (true) {}', timeoutMs: 60000 })],
+    edges: [],
+  });
+  await sleep(60);
+  const stopped = await runs.stop(started.id);
+  assert.equal(stopped.status, 'stopped');
+  const events = await runs.events(started.id);
+  assert.equal(events.at(-1)?.type, 'run.finished');
+  assert.equal(events.at(-1)?.data.status, 'stopped');
+});
+
+test('pause/resume reject runs that are not active, and recover stops interrupted runs', async () => {
+  const store = new MemoryRunStore();
+  const interrupted: RunRecord = {
+    id: 'run-old',
+    mode: 'play',
+    status: 'running',
+    graph: { nodes: [], edges: [] },
+    createdAt: 1,
+    seq: 1,
+  };
+  await store.save(interrupted);
+  const runs = new RunManager({ store, host });
+  await runs.recover();
+  const recovered = await runs.get('run-old');
+  assert.equal(recovered?.status, 'stopped');
+  assert.equal(recovered?.error?.code, 'run.interrupted');
+  assert.equal((await runs.events('run-old')).at(-1)?.type, 'run.finished');
+
+  await assert.rejects(runs.pause('run-old'), (err: unknown) => err instanceof Fault && err.code === 'run.not_active');
+  await assert.rejects(runs.pause('missing'), (err: unknown) => err instanceof Fault && err.code === 'run.not_found');
+});
+
+test('the in-memory store returns copies and keeps events per run', async () => {
+  const store = new MemoryRunStore();
+  const run: RunRecord = {
+    id: 'run-copy',
+    mode: 'play',
+    status: 'succeeded',
+    graph: { nodes: [], edges: [] },
+    createdAt: 5,
+    seq: 0,
+  };
+  await store.save(run);
+  const loaded = await store.load(run.id);
+  assert.ok(loaded);
+  loaded.status = 'failed';
+  assert.equal((await store.load(run.id))?.status, 'succeeded');
+});

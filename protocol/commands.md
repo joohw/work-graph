@@ -11,7 +11,7 @@ Clients change the model only through commands. A command either succeeds, or fa
 - If `baseRevision` is given and differs from the current revision, the command fails with `revision.conflict`. This is how two clients find out that they were editing different versions.
 - Events are streamed on `GET /api/events` (see [events.md](events.md)).
 
-Queries use the same endpoint. They never change `revision`.
+This unified command envelope is the target for document commands. The local server currently exposes the project routes and the run routes listed below directly. Queries never change `revision`.
 
 ## Document commands
 
@@ -35,13 +35,33 @@ For `edge.connect`, when the target port is occupied and `replace` is `true`, th
 
 ## Run commands
 
-| Command | Payload | Result |
-| --- | --- | --- |
-| `run.start` | `{ mode: "play" \| "test" }` | `{ runId }` |
-| `run.stop` | `{ runId }` | `{}` |
-| `run.value` (query) | `{ runId, nodeId, port? }` | `{ value }`. The full value, not a display summary. |
+Runs are persistent: `server/` snapshots the graph, stores the run record and an append-only event log, and evaluates the snapshot. Editing the document afterwards does not change a run.
 
-Step commands (`run.step`, `run.continue`, `run.pause`, `run.back`) belong to step 5 and are specified in [lifecycle.md](lifecycle.md).
+Implemented local HTTP routes:
+
+| Method and path | Body / query | Result |
+| --- | --- | --- |
+| `POST /api/runs` | `{ graph: { nodes, edges }, mode?: "play" \| "test" }` | `{ run }`. Starts a run and returns immediately with status `running`. |
+| `GET /api/runs` | none | `{ runs }`: summaries, newest first. |
+| `GET /api/runs/:id` | none | `{ run }`: status, snapshot, partial/final report, error. |
+| `GET /api/runs/:id/events` | `after=<seq>` | `{ run, events }`: events with sequence number greater than `after`. |
+| `GET /api/runs/:id/events?follow=1` | `after=<seq>` | Server-sent events: replay after `after`, then live events until `run.finished`. |
+| `POST /api/runs/:id/pause` | none | `{ run }`. Holds before the next node. |
+| `POST /api/runs/:id/resume` | none | `{ run }`. Continues a paused run. |
+| `POST /api/runs/:id/step` | none | `{ run }`. Runs one node, then pauses again (paused runs only). |
+| `POST /api/runs/:id/stop` | none | `{ run }`. Cancels; aborts a running exec child. |
+| `POST /api/runs/:id/retry` | none | `{ run }`. Starts a new run from the finished run's snapshot with `retryOf` set. |
+
+The legacy endpoints `POST /api/run` and `POST /api/test` remain compatibility wrappers: they start and await a run, then return the display `RunResult` (`values`, `timing`, `errors`, `failed`). They do not expose the event stream.
+
+Target commands not implemented yet: `run.back`, node-level retry from a checkpoint, `run.value` full-value query. `run.continue` is currently `run.resume`.
+
+Control timing:
+
+- `pause` takes effect before the next node starts; a node already running is allowed to finish.
+- `stop` aborts the control signal; `calcExec` kills its child process. A cancelled node records `run.cancelled` and the run ends `stopped`.
+- `step` requires a paused run, runs one node, then pauses again.
+- When the server starts, `RunManager.recover()` marks runs left in `pending`, `running`, `paused`, or `stopping` as `stopped` with `run.interrupted`.
 
 ## Project commands
 
@@ -82,3 +102,9 @@ Choosing a folder in a system dialog is the view's job. The command receives a p
 | `project.not_open` | No project folder is open. |
 | `graph.not_found` | The path is not a graph in the project. |
 | `revision.conflict` | `baseRevision` does not match the current revision. |
+| `run.not_found` | No run has that id. |
+| `run.exists` | A run with that id already exists. |
+| `run.not_active` | The run is not executing in this process (finished or recovered). |
+| `run.state` | The command is not valid in the run's current state (for example, stepping a running run). |
+| `run.cancelled` | A node was aborted because the run was stopped. |
+| `run.interrupted` | A run was left active by a previous process and marked stopped on recovery. |

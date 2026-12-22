@@ -1,0 +1,86 @@
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import type { RunEvent, RunRecord, RunStore } from '../engine';
+
+const RUN_ID = /^[A-Za-z0-9_-]+$/;
+
+// Local persistent run store: one JSON record and one JSONL event log per run under the data directory.
+// Records are replaced atomically; event logs are append-only. The store is intentionally simple; a database-backed
+// RunStore can implement the same interface later.
+export class FileRunStore implements RunStore {
+  constructor(private readonly dir: string) {}
+
+  private idOf(id: string): string {
+    if (!RUN_ID.test(id)) throw new Error(`无效的运行 id：${id}`);
+    return id;
+  }
+
+  private recordPath(id: string): string {
+    return path.join(this.dir, `${this.idOf(id)}.json`);
+  }
+
+  private eventsPath(id: string): string {
+    return path.join(this.dir, `${this.idOf(id)}.events.jsonl`);
+  }
+
+  async save(run: RunRecord): Promise<void> {
+    await fs.mkdir(this.dir, { recursive: true });
+    const file = this.recordPath(run.id);
+    const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
+    await fs.writeFile(tmp, `${JSON.stringify(run, null, 2)}\n`, 'utf8');
+    await fs.rename(tmp, file);
+  }
+
+  async load(id: string): Promise<RunRecord | undefined> {
+    try {
+      const text = await fs.readFile(this.recordPath(id), 'utf8');
+      return JSON.parse(text) as RunRecord;
+    } catch (err) {
+      if (isNotFound(err)) return undefined;
+      throw err;
+    }
+  }
+
+  async list(): Promise<RunRecord[]> {
+    let names: string[];
+    try {
+      names = await fs.readdir(this.dir);
+    } catch (err) {
+      if (isNotFound(err)) return [];
+      throw err;
+    }
+    const ids = names
+      .filter((name) => name.endsWith('.json') && !name.endsWith('.events.jsonl'))
+      .map((name) => name.slice(0, -'.json'.length))
+      .filter((id) => RUN_ID.test(id));
+    const runs = await Promise.all(ids.map((id) => this.load(id)));
+    return runs.filter((run): run is RunRecord => run !== undefined);
+  }
+
+  async append(event: RunEvent): Promise<void> {
+    await fs.mkdir(this.dir, { recursive: true });
+    await fs.appendFile(this.eventsPath(event.runId), `${JSON.stringify(event)}\n`, 'utf8');
+  }
+
+  async events(runId: string, afterSeq = 0): Promise<RunEvent[]> {
+    let text: string;
+    try {
+      text = await fs.readFile(this.eventsPath(runId), 'utf8');
+    } catch (err) {
+      if (isNotFound(err)) return [];
+      throw err;
+    }
+    const events: RunEvent[] = [];
+    for (const line of text.split('\n')) {
+      if (!line.trim()) continue;
+      const event = JSON.parse(line) as RunEvent;
+      if (event.seq > afterSeq) events.push(event);
+    }
+    return events.sort((a, b) => a.seq - b.seq);
+  }
+}
+
+function isNotFound(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && (err as NodeJS.ErrnoException).code === 'ENOENT';
+}

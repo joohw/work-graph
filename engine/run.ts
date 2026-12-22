@@ -1,0 +1,518 @@
+import { contextFor } from './context';
+import { newId } from './document';
+import { runGraph } from './graph';
+import {
+  Fault,
+  messageOf,
+  type Context,
+  type FaultInfo,
+  type GraphRecord,
+  type Host,
+  type Result,
+  type RunControl,
+  type RunMode,
+  type RunReport,
+  type Value,
+} from './types';
+
+export type RunStatus = 'pending' | 'running' | 'paused' | 'stopping' | 'stopped' | 'succeeded' | 'failed';
+
+export type RunEventType = 'run.state' | 'node.state' | 'port.state' | 'run.finished';
+
+export interface RunEvent {
+  seq: number;
+  runId: string;
+  type: RunEventType;
+  at: number;
+  data: Record<string, unknown>;
+}
+
+// The persisted form of one run. `graph` is a snapshot taken when the run was created: later edits to the document
+// do not change a run, and a retry can reuse the snapshot.
+export interface RunRecord {
+  id: string;
+  mode: RunMode;
+  status: RunStatus;
+  graph: GraphRecord;
+  createdAt: number;
+  startedAt?: number;
+  endedAt?: number;
+  error?: FaultInfo;
+  report?: RunReport;
+  seq: number;
+  retryOf?: string;
+}
+
+export interface RunSummary {
+  id: string;
+  mode: RunMode;
+  status: RunStatus;
+  createdAt: number;
+  startedAt?: number;
+  endedAt?: number;
+  seq: number;
+  error?: FaultInfo;
+  retryOf?: string;
+}
+
+export interface RunStore {
+  save(run: RunRecord): Promise<void>;
+  load(id: string): Promise<RunRecord | undefined>;
+  list(): Promise<RunRecord[]>;
+  append(event: RunEvent): Promise<void>;
+  events(runId: string, afterSeq?: number): Promise<RunEvent[]>;
+}
+
+export type RunListener = (event: RunEvent) => void;
+
+export interface RunManagerOptions {
+  store: RunStore;
+  host: Host;
+  now?: () => number;
+}
+
+export interface StartOptions {
+  runId?: string;
+  retryOf?: string;
+}
+
+const TERMINAL: ReadonlySet<RunStatus> = new Set<RunStatus>(['stopped', 'succeeded', 'failed']);
+const ACTIVE: ReadonlySet<RunStatus> = new Set<RunStatus>(['pending', 'running', 'paused', 'stopping']);
+
+export function isTerminalRun(status: RunStatus): boolean {
+  return TERMINAL.has(status);
+}
+
+// A simple in-memory store, useful for tests and for callers that do not need persistence.
+export class MemoryRunStore implements RunStore {
+  private readonly runs = new Map<string, RunRecord>();
+  private readonly logs = new Map<string, RunEvent[]>();
+
+  async save(run: RunRecord): Promise<void> {
+    this.runs.set(run.id, structuredClone(run));
+  }
+
+  async load(id: string): Promise<RunRecord | undefined> {
+    const run = this.runs.get(id);
+    return run ? structuredClone(run) : undefined;
+  }
+
+  async list(): Promise<RunRecord[]> {
+    return [...this.runs.values()].map((run) => structuredClone(run));
+  }
+
+  async append(event: RunEvent): Promise<void> {
+    const log = this.logs.get(event.runId) ?? [];
+    log.push(structuredClone(event));
+    this.logs.set(event.runId, log);
+  }
+
+  async events(runId: string, afterSeq = 0): Promise<RunEvent[]> {
+    return (this.logs.get(runId) ?? []).filter((e) => e.seq > afterSeq).map((e) => structuredClone(e));
+  }
+}
+
+// Gates node starts. Pausing waits before the next node; step lets exactly one more node run; cancel aborts the
+// current signal and wakes any waiter so it can throw run.cancelled.
+class RunGate {
+  readonly controller = new AbortController();
+  private paused = false;
+  private budget = Number.POSITIVE_INFINITY;
+  private waiters: Array<() => void> = [];
+
+  constructor(private readonly onAutoPause: () => void) {}
+
+  pause(): void {
+    this.paused = true;
+  }
+
+  resume(): void {
+    this.paused = false;
+    this.budget = Number.POSITIVE_INFINITY;
+    this.release();
+  }
+
+  step(): void {
+    this.paused = false;
+    this.budget = 1;
+    this.release();
+  }
+
+  cancel(): void {
+    this.paused = false;
+    this.budget = Number.POSITIVE_INFINITY;
+    this.controller.abort();
+    this.release();
+  }
+
+  async beforeNode(): Promise<void> {
+    for (;;) {
+      if (this.controller.signal.aborted) throw new Fault('run.cancelled', '运行已停止');
+      if (!this.paused && this.budget > 0) {
+        if (this.budget !== Number.POSITIVE_INFINITY) this.budget -= 1;
+        return;
+      }
+      await new Promise<void>((resolve) => {
+        this.waiters.push(resolve);
+      });
+    }
+  }
+
+  afterNode(): void {
+    if (this.budget === 0) {
+      this.paused = true;
+      this.onAutoPause();
+    }
+  }
+
+  private release(): void {
+    const waiting = this.waiters;
+    this.waiters = [];
+    for (const resolve of waiting) resolve();
+  }
+}
+
+interface ActiveRun {
+  record: RunRecord;
+  gate: RunGate;
+  chain: Promise<void>;
+  done: Promise<void>;
+  resolveDone: () => void;
+  finished: boolean;
+  storeError?: unknown;
+}
+
+function clone<T>(value: T): T {
+  return structuredClone(value);
+}
+
+function faultInfo(err: unknown): FaultInfo {
+  if (err instanceof Fault) {
+    return {
+      code: err.code,
+      message: err.message,
+      ...(err.line !== undefined ? { line: err.line } : {}),
+    };
+  }
+  return { code: 'run.failed', message: messageOf(err) };
+}
+
+function summaryOf(value: Value): number | string {
+  if (typeof value === 'number' || typeof value === 'string') return value;
+  return `${value.length}×${value[0]?.length ?? 0}`;
+}
+
+function nodeEventData(result: Result): Record<string, unknown> {
+  return {
+    nodeId: result.ref.nodeId,
+    path: result.ref.path,
+    state: result.state,
+    ...(result.value !== undefined ? { value: summaryOf(result.value) } : {}),
+    ...(result.error ? { error: result.error } : {}),
+    ...(result.rootCause ? { rootCause: result.rootCause } : {}),
+    ...(result.blockedBy ? { blockedBy: result.blockedBy } : {}),
+  };
+}
+
+function summaryOfRun(run: RunRecord): RunSummary {
+  return {
+    id: run.id,
+    mode: run.mode,
+    status: run.status,
+    createdAt: run.createdAt,
+    ...(run.startedAt !== undefined ? { startedAt: run.startedAt } : {}),
+    ...(run.endedAt !== undefined ? { endedAt: run.endedAt } : {}),
+    seq: run.seq,
+    ...(run.error ? { error: run.error } : {}),
+    ...(run.retryOf ? { retryOf: run.retryOf } : {}),
+  };
+}
+
+// Owns the live lifecycle of runs and persists their records and events. The engine stays stateless; this class is
+// the runtime layer around it. Control methods (pause/resume/step/stop) only apply to runs still active in this
+// process. A run interrupted by a process restart is marked stopped by `recover`.
+export class RunManager {
+  private readonly store: RunStore;
+  private readonly host: Host;
+  private readonly now: () => number;
+  private readonly active = new Map<string, ActiveRun>();
+  private readonly listeners = new Map<string, Set<RunListener>>();
+
+  constructor(options: RunManagerOptions) {
+    this.store = options.store;
+    this.host = options.host;
+    this.now = options.now ?? (() => Date.now());
+  }
+
+  async start(mode: RunMode, graph: GraphRecord, options: StartOptions = {}): Promise<RunRecord> {
+    const id = options.runId ?? newId('run');
+    if (this.active.has(id) || (await this.store.load(id))) {
+      throw new Fault('run.exists', `运行已存在：${id}`);
+    }
+    const record: RunRecord = {
+      id,
+      mode,
+      status: 'pending',
+      graph: clone(graph),
+      createdAt: this.now(),
+      seq: 0,
+      ...(options.retryOf ? { retryOf: options.retryOf } : {}),
+    };
+    await this.store.save(record);
+    const active = this.createActive(record);
+    this.active.set(id, active);
+    await this.enqueue(active, 'run.state', { state: 'pending' });
+    record.startedAt = this.now();
+    await this.setStatus(active, 'running');
+    void this.execute(active);
+    return clone(record);
+  }
+
+  async get(id: string): Promise<RunRecord | undefined> {
+    return this.store.load(id);
+  }
+
+  async list(): Promise<RunSummary[]> {
+    const runs = await this.store.list();
+    return runs.sort((a, b) => b.createdAt - a.createdAt).map(summaryOfRun);
+  }
+
+  async events(id: string, afterSeq = 0): Promise<RunEvent[]> {
+    return this.store.events(id, afterSeq);
+  }
+
+  async wait(id: string): Promise<RunRecord | undefined> {
+    const active = this.active.get(id);
+    if (active) await active.done;
+    return this.store.load(id);
+  }
+
+  async pause(id: string): Promise<RunRecord> {
+    const active = await this.requireActive(id);
+    if (active.record.status !== 'running' && active.record.status !== 'paused') {
+      throw new Fault('run.state', `当前状态不能暂停：${active.record.status}`);
+    }
+    active.gate.pause();
+    if (active.record.status !== 'paused') await this.setStatus(active, 'paused');
+    return clone(active.record);
+  }
+
+  async resume(id: string): Promise<RunRecord> {
+    const active = await this.requireActive(id);
+    if (active.record.status !== 'paused') {
+      throw new Fault('run.state', `当前状态不能继续：${active.record.status}`);
+    }
+    active.gate.resume();
+    await this.setStatus(active, 'running');
+    return clone(active.record);
+  }
+
+  async step(id: string): Promise<RunRecord> {
+    const active = await this.requireActive(id);
+    if (active.record.status !== 'paused') {
+      throw new Fault('run.state', `当前状态不能单步：${active.record.status}`);
+    }
+    active.gate.step();
+    await this.setStatus(active, 'running');
+    return clone(active.record);
+  }
+
+  async stop(id: string): Promise<RunRecord> {
+    const active = this.active.get(id);
+    if (!active) {
+      const run = await this.store.load(id);
+      if (!run) throw new Fault('run.not_found', `不存在运行：${id}`);
+      if (isTerminalRun(run.status)) return run;
+      // A persisted active run with no live runner was interrupted (for example, the server restarted).
+      run.status = 'stopped';
+      run.endedAt = this.now();
+      const stateSeq = run.seq + 1;
+      const finishSeq = stateSeq + 1;
+      run.seq = finishSeq;
+      await this.store.append({ seq: stateSeq, runId: id, type: 'run.state', at: this.now(), data: { state: 'stopped' } });
+      await this.store.append({
+        seq: finishSeq,
+        runId: id,
+        type: 'run.finished',
+        at: this.now(),
+        data: { ok: false, status: 'stopped' },
+      });
+      await this.store.save(run);
+      return run;
+    }
+    if (active.record.status !== 'stopping') await this.setStatus(active, 'stopping');
+    active.gate.cancel();
+    await active.done;
+    return (await this.store.load(id)) as RunRecord;
+  }
+
+  async retry(id: string): Promise<RunRecord> {
+    const source = await this.store.load(id);
+    if (!source) throw new Fault('run.not_found', `不存在运行：${id}`);
+    if (!isTerminalRun(source.status)) throw new Fault('run.state', '运行尚未结束，不能重试');
+    return this.start(source.mode, source.graph, { retryOf: id });
+  }
+
+  // Marks runs that were active when the previous process died as stopped. Called once on server start.
+  async recover(): Promise<void> {
+    const runs = await this.store.list();
+    for (const run of runs) {
+      if (!ACTIVE.has(run.status)) continue;
+      const at = this.now();
+      run.status = 'stopped';
+      run.endedAt = at;
+      run.error = { code: 'run.interrupted', message: '服务重启，运行已中断' };
+      const stateSeq = run.seq + 1;
+      const finishSeq = run.seq + 2;
+      run.seq = finishSeq;
+      await this.store.append({ seq: stateSeq, runId: run.id, type: 'run.state', at, data: { state: 'stopped' } });
+      await this.store.append({
+        seq: finishSeq,
+        runId: run.id,
+        type: 'run.finished',
+        at,
+        data: { ok: false, status: 'stopped', error: run.error },
+      });
+      await this.store.save(run);
+    }
+  }
+
+  subscribe(id: string, listener: RunListener): () => void {
+    let set = this.listeners.get(id);
+    if (!set) {
+      set = new Set();
+      this.listeners.set(id, set);
+    }
+    set.add(listener);
+    return () => {
+      set?.delete(listener);
+      if (set && set.size === 0) this.listeners.delete(id);
+    };
+  }
+
+  private createActive(record: RunRecord): ActiveRun {
+    let resolveDone!: () => void;
+    const done = new Promise<void>((resolve) => {
+      resolveDone = resolve;
+    });
+    let active!: ActiveRun;
+    const gate = new RunGate(() => {
+      if (active.finished || active.record.status !== 'running') return;
+      void this.setStatus(active, 'paused');
+    });
+    active = { record, gate, chain: Promise.resolve(), done, resolveDone, finished: false };
+    return active;
+  }
+
+  private async requireActive(id: string): Promise<ActiveRun> {
+    const active = this.active.get(id);
+    if (active) return active;
+    const run = await this.store.load(id);
+    if (!run) throw new Fault('run.not_found', `不存在运行：${id}`);
+    throw new Fault('run.not_active', `运行不在执行中：${id}`);
+  }
+
+  // Events are serialized through the chain so their persisted sequence matches the emitted order.
+  private enqueue(active: ActiveRun, type: RunEventType, data: Record<string, unknown>): Promise<void> {
+    const event: RunEvent = {
+      seq: active.record.seq + 1,
+      runId: active.record.id,
+      type,
+      at: this.now(),
+      data,
+    };
+    active.record.seq = event.seq;
+    active.chain = active.chain.then(async () => {
+      if (active.storeError) return;
+      try {
+        await this.store.append(event);
+        await this.store.save(active.record);
+        this.notify(event);
+      } catch (err) {
+        active.storeError ??= err;
+      }
+    });
+    return active.chain;
+  }
+
+  private async setStatus(active: ActiveRun, status: RunStatus): Promise<void> {
+    active.record.status = status;
+    if (TERMINAL.has(status) && active.record.endedAt === undefined) active.record.endedAt = this.now();
+    await this.enqueue(active, 'run.state', { state: status });
+  }
+
+  private notify(event: RunEvent): void {
+    const listeners = this.listeners.get(event.runId);
+    if (!listeners) return;
+    for (const listener of [...listeners]) {
+      try {
+        listener(event);
+      } catch {
+        // A faulty subscriber (for example a closed SSE client) must not break the run or other subscribers.
+      }
+    }
+  }
+
+  private onResult(active: ActiveRun, bucket: 'nodes' | 'ports', key: string, result: Result): void {
+    const report = (active.record.report ??= { nodes: {}, ports: {} });
+    report[bucket][key] = result;
+    const type: RunEventType = bucket === 'nodes' ? 'node.state' : 'port.state';
+    void this.enqueue(active, type, { key, ...nodeEventData(result) });
+  }
+
+  private async execute(active: ActiveRun): Promise<void> {
+    const { record, gate } = active;
+    const control: RunControl = {
+      signal: gate.controller.signal,
+      beforeNode: () => gate.beforeNode(),
+      afterNode: () => gate.afterNode(),
+      onNode: (key, result) => this.onResult(active, 'nodes', key, result),
+      onPort: (key, result) => this.onResult(active, 'ports', key, result),
+    };
+    const ctx: Context = contextFor(this.host, control);
+    let status: RunStatus = 'succeeded';
+    let error: FaultInfo | undefined;
+
+    try {
+      const report = await runGraph(record.graph, ctx, { mode: record.mode });
+      record.report = report;
+      if (gate.controller.signal.aborted) {
+        status = 'stopped';
+      } else {
+        const failed = Object.values(report.nodes).find((r) => r.state === 'failed');
+        if (failed) {
+          status = 'failed';
+          error = failed.error;
+        }
+      }
+    } catch (err) {
+      if (gate.controller.signal.aborted || (err instanceof Fault && err.code === 'run.cancelled')) {
+        status = 'stopped';
+      } else {
+        status = 'failed';
+        error = faultInfo(err);
+      }
+    }
+
+    await active.chain;
+    if (active.storeError) {
+      status = 'failed';
+      error = faultInfo(active.storeError);
+    }
+    record.report ??= { nodes: {}, ports: {} };
+    if (error) record.error = error;
+    record.endedAt = this.now();
+    active.finished = true;
+
+    await this.setStatus(active, status);
+    await this.enqueue(active, 'run.finished', {
+      ok: status === 'succeeded',
+      status,
+      ...(error ? { error } : {}),
+    });
+    await active.chain;
+
+    this.active.delete(record.id);
+    active.resolveDone();
+  }
+}

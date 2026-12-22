@@ -1,20 +1,44 @@
 # Events
 
-The engine sends events on `GET /api/events` as server-sent events. Each event has a `type` and a JSON `data`. Events are not replayed. A client that reconnects calls `doc.get` and `project.state` to catch up.
+## Run events (implemented)
+
+Runs persist an append-only event log. Events are available on:
+
+- `GET /api/runs/:id/events?after=<seq>` -> `{ run, events }` for polling or reconnect replay.
+- `GET /api/runs/:id/events?after=<seq>&follow=1` -> server-sent events: existing events after `seq` are replayed, then live events are delivered until `run.finished`.
+
+Each event has:
+
+```json
+{
+  "seq": 4,
+  "runId": "run-...",
+  "type": "node.state",
+  "at": 1760000000000,
+  "data": {}
+}
+```
 
 | Event | Data | When |
 | --- | --- | --- |
-| `doc.changed` | `{ revision, document }` | after every command that changes the document |
-| `project.changed` | `{ state }` | a project was opened or closed, a graph was selected, or a graph file changed on disk |
-| `registry.changed` | `{ kinds }` | plugins were loaded or unloaded (later) |
-| `run.started` | `{ runId, mode }` | a run begins |
-| `node.state` | `{ runId, seq, nodeId, path, state, value?, error?, rootCause? }` | a node changed state (see [lifecycle.md](lifecycle.md)) |
-| `run.finished` | `{ runId, ok }` | the run completed, failed, or was stopped |
-| `error` | `{ code, message }` | an asynchronous failure that no command is waiting for |
+| `run.state` | `{ state }` | A run changes status: `pending`, `running`, `paused`, `stopping`, `stopped`, `succeeded`, `failed`. |
+| `node.state` | `{ key, nodeId, path, state, value?, error?, rootCause?, blockedBy? }` | A node result is recorded in the partial report. |
+| `port.state` | `{ key, nodeId, path, state, value?, error?, rootCause?, blockedBy? }` | A port result is recorded (load keys, block outputs). `key` is `<nodeKey>:<portKey>`. |
+| `run.finished` | `{ ok, status, error? }` | The run reached a terminal status. Last event of a run. |
 
 Rules:
 
-- Within a run, `seq` goes up by one for every `node.state` event.
-- `path` is the list of block ids from the top graph down to the node. It is `[]` at top level.
-- `value` in `node.state` is a summary for display. A matrix is sent as its shape, for example `"2×3"`. The full value comes from `run.value`.
-- A view applies `doc.changed` by replacing its copy with the snapshot. In v0 every event carries the whole document. Patches can come later if documents grow.
+- `seq` starts at 1 and increases by one for every event of that run. `(runId, seq)` is the idempotency key for clients.
+- `path` is the list of block ids from the top graph down to the node; `[]` at top level. `key` is the path-qualified node key used in run reports, for example `c1/f` or `c1/f:port`.
+- `value` is a display summary: numbers and text are sent as-is; a matrix is sent as its shape, for example `"2×3"`. Full values remain in the stored run report.
+- Events are persisted before they are emitted. A client can reload the current run with `GET /api/runs/:id` and ask for events after its last seen `seq`.
+- A run that is stopped or interrupted still emits `run.state` and `run.finished`.
+- `node.state` / `port.state` are emitted as each result settles. A paused run can be inspected from its stored partial report even while a node is running.
+
+## Project events (implemented)
+
+`GET /api/project/events` is a server-sent event stream. Its `data` is the changed graph path; the client refreshes the project state/interfaces as needed. This is separate from run events.
+
+## Document events (target)
+
+The unified document command stream (`doc.changed`, `project.changed`, `registry.changed`) on `GET /api/events` is planned with the command transport. In v0, document and project state are fetched through the project routes.

@@ -194,7 +194,11 @@ async function runLevel(graph: GraphRecord, frame: Frame): Promise<Scope> {
   const plans = planLevel(graph, frame.ctx.host, frame.modules);
   const order = orderOf(plans, graph.edges);
   const scope: Scope = { ...frame, plans, nodes: new Map(), ports: new Map() };
-  for (const id of order) await settle(plans.get(id) as Plan, scope);
+  for (const id of order) {
+    await scope.ctx.control?.beforeNode?.(id, scope.path);
+    await settle(plans.get(id) as Plan, scope);
+    await scope.ctx.control?.afterNode?.(id, scope.path);
+  }
   return scope;
 }
 
@@ -413,9 +417,11 @@ function faultOf(err: unknown): Fault {
 function record(scope: Scope, id: string, result: Result): void {
   scope.nodes.set(id, result);
   scope.report.nodes[keyOf(scope.path, id)] = result;
+  scope.ctx.control?.onNode?.(keyOf(scope.path, id), result);
 }
 
 function recordPort(scope: Scope, id: string, key: string, result: Result): void {
   scope.ports.set(`${id}:${key}`, result);
   scope.report.ports[`${keyOf(scope.path, id)}:${key}`] = result;
+  scope.ctx.control?.onPort?.(`${keyOf(scope.path, id)}:${key}`, result);
 }

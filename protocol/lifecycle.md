@@ -1,45 +1,69 @@
 # Run lifecycle
 
-A run evaluates one graph. The engine holds the run state, and clients observe it through events.
+A run evaluates one graph. A run is persisted as a record with an event log; the engine evaluates the graph snapshot, and clients observe node results through run events.
 
-## States
+## Run states
+
+```text
+pending -> running -> paused -> running -> succeeded
+                  |              |
+                  |              v
+                  |           stopping -> stopped
+                  v
+                failed
+```
+
+| Run state | Meaning |
+| --- | --- |
+| `pending` | Run record created; evaluation has not started. |
+| `running` | Evaluation is executing nodes. |
+| `paused` | The gate is holding before the next node; an already running node may still finish. |
+| `stopping` | Stop was requested and the control signal is aborting work. |
+| `stopped` | The run was stopped or was interrupted by a process restart (`run.interrupted`). |
+| `succeeded` | All nodes settled without a failed node. |
+| `failed` | A node failed or the graph could not be planned/run; `error` carries the cause. |
+
+A run that was `pending`, `running`, `paused`, or `stopping` in a previous process is marked `stopped` with `error.code = "run.interrupted"` when the server starts (`RunManager.recover()`).
+
+## Node result states
+
+The engine reports these node result states today:
 
 | State | Meaning |
 | --- | --- |
-| `idle` | Not part of the current run yet. |
-| `waiting` | An input has no value yet: a fixed input has no wire, or its wire comes from a node that is waiting. |
-| `ready` | All inputs have values, so the node can run. A node with no inputs starts here. |
-| `running` | Computing: exec code, or a block whose inner graph is running. |
+| `waiting` | An input has no value: a fixed input has no wire, or its wire comes from a node that is waiting. |
 | `done` | Has an output value. |
 | `failed` | Its own computation raised an error. |
 | `blocked` | An upstream node failed or is blocked, so it did not run. |
 
-Transitions:
-
-```text
-idle -> waiting -> ready -> running -> done
-                              |
-                              v
-                           failed
-
-waiting -> blocked      (an upstream node failed or is blocked)
-```
+The target lifecycle adds explicit `ready`, `running`, `retrying`, `succeeded`, `skipped`, and `cancelled` states for worker-driven execution. The current local engine emits a node result once it settles; a live run shows partial results in its stored `report` while other nodes are still pending.
 
 A node with any upstream input that failed or is blocked is `blocked`. Otherwise, a node with any missing or waiting input is `waiting`.
 
-A run refuses a graph that contains a loop: `run.start` fails with `edge.cycle` and no node runs.
+A run refuses a graph that contains a loop: the run ends `failed` with `edge.cycle` before any node runs.
 
 ## Order
 
-When several nodes are `ready`, the engine runs them by rank, then by `id`. A node's rank is the length of the longest path from a node with no inputs. The order is the same on every run, so a step sequence can be reproduced.
+When several nodes are ready, the engine runs them by rank, then by `id`. A node's rank is the length of the longest path from a node with no inputs. The order is the same on every run, so a step sequence is reproducible.
 
-## Stepping (step 5)
+## Run control (implemented)
 
-- `run.step` runs the first `ready` node in that order, then stops. It emits the `node.state` events of that step.
-- `run.continue` runs until the run finishes or `run.pause` is sent.
-- `run.back` restores the state from before the last step. Values are kept as snapshots, so going back is a restore, not a re-run.
+- `run.start` creates a persistent run from a snapshot of the graph and starts it. `POST /api/runs` returns the `running` record; `POST /api/run` and `/api/test` await completion for compatibility.
+- `pause` puts the gate in the paused state. Every top-level node start checks the gate before running; a node already running is allowed to finish. `pause` can be called on a `running` or `paused` run.
+- `resume` releases the gate and returns a paused run to `running`.
+- `step` requires a paused run. It releases the gate for exactly one node, then pauses before the next node. If the stepped node was the last node, the run finishes `succeeded` or `failed`.
+- `stop` sets `stopping`, aborts the run signal, and kills a running `calcExec` child. A node aborted this way records `run.cancelled`; the run ends `stopped` rather than `failed`.
+- `retry` creates a new run from the finished run's stored graph snapshot and sets `retryOf`. It does not mutate the old run.
+- Run events (`run.state`, `node.state`, `port.state`, `run.finished`) are persisted in sequence order. See [events.md](events.md).
 
-Side effects cannot be undone. A kind that has side effects declares `"effects": true`. `run.back` is refused when the step to undo ran such a node. Restarting the run is the only way back past it.
+Not implemented yet:
+
+- `run.back` / snapshot restore beyond the saved graph snapshot;
+- resuming a recovered run from a checkpoint;
+- node-level retry in place (current retry re-runs the whole snapshot);
+- pausing inside a single long-running node (pause applies between nodes; stop aborts `calcExec`).
+
+Side effects cannot be undone. A kind that has side effects will declare `"effects": true`; checkpoint/replay rules must refuse or require confirmation when replaying across effectful nodes.
 
 ## Errors and tracing
 
@@ -51,6 +75,7 @@ Every `failed` or `blocked` node carries what is needed to trace the failure.
   - `exec.timeout`: the exec code exceeded `timeoutMs`.
   - `exec.no_return`: the exec code returned nothing.
   - `exec.bad_value`: the exec code returned something that is not a number, text or matrix.
+  - `run.cancelled`: the node was aborted because the run was stopped.
   - `load.unreadable`, `load.missing`: a weight file or matrix key cannot be read.
   - `node.unknown_kind`, `port.not_found`, `port.occupied`, `port.type_mismatch`: the document does not describe a valid wire. These are checked again when the run starts, so an edited file cannot run an invalid wire.
   - `module.missing`, `module.cycle`, `module.depth`, `module.unreadable`: a block cannot load its graph.

@@ -85,8 +85,19 @@ export interface Host {
 
 export type RunMode = 'play' | 'test';
 
+// Hooks a run controller can attach to an evaluation. The engine calls beforeNode before each node starts and
+// afterNode once its result is recorded. Throwing from beforeNode aborts the run.
+export interface RunControl {
+  readonly signal: AbortSignal;
+  beforeNode?(id: string, path: readonly string[]): Promise<void> | void;
+  afterNode?(id: string, path: readonly string[]): Promise<void> | void;
+  onNode?(key: string, result: Result): void;
+  onPort?(key: string, result: Result): void;
+}
+
 export interface Context {
   host: Host;
+  control?: RunControl;
   runExec(code: string, inputs: Value[], timeoutMs: number): Promise<Value>;
 }
 
