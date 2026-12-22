@@ -10,6 +10,12 @@ export interface CalcContextValue {
   running: ReadonlySet<string>;
   // Patch a node's data (for example, when the user edits a number).
   updateNode: (id: string, patch: Record<string, unknown>) => void;
+  // 入口 nodes of the open graph that a test input can be bound to.
+  entries: { id: string; label: string }[];
+  // Tests the open graph: its test inputs feed its 入口 nodes, and the results show on its 出口 nodes.
+  runTest: () => void;
+  // False while a run is in progress.
+  canRun: boolean;
 }
 
 export const CalcContext = createContext<CalcContextValue>({
@@ -17,4 +23,7 @@ export const CalcContext = createContext<CalcContextValue>({
   errors: {},
   running: new Set<string>(),
   updateNode: () => {},
+  entries: [],
+  runTest: () => {},
+  canRun: false,
 });

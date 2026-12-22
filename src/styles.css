@@ -199,6 +199,23 @@ button:disabled {
   }
 }
 
+/* Test binding: a dashed line from a test input to the 入口 it feeds. It is drawn only, so it cannot be picked. */
+.react-flow__edge.test-binding {
+  pointer-events: none;
+}
+
+.react-flow__edge.test-binding .react-flow__edge-path {
+  stroke: var(--muted-foreground);
+  stroke-width: 2px;
+  stroke-dasharray: 6 5;
+}
+
+/* Handles that only anchor a test binding: they let the line be drawn, and are never shown or used. */
+.react-flow__handle.test-handle {
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* Cluster: a larger rounded card with a dashed border to read as a container. */
 .cluster-node {
   position: relative;
@@ -246,6 +263,17 @@ button:disabled {
 .boundary-label {
   font-weight: 600;
   letter-spacing: 0.2px;
+}
+
+/* Placeholder 入口/出口: the label sits above the exit's value. */
+.boundary-placeholder {
+  flex-direction: column;
+  gap: 4px;
+}
+
+.boundary-value {
+  font-size: var(--type-caption);
+  text-align: center;
 }
 
 /* Dialog for opening a cluster: same card language as the rest. */
@@ -421,6 +449,11 @@ button:disabled {
 /* Exec node: wider, with a monospace code field. */
 .calc-exec {
   min-width: 260px;
+}
+
+/* Test input: dashed outline, since it has no wires like the other nodes. */
+.calc-test {
+  border-style: dashed;
 }
 
 /* Node error: full node width, at the bottom, clamped to three lines. The full message is in the tooltip. */

@@ -1,9 +1,11 @@
 import { BOUNDARY_IN, BOUNDARY_OUT } from '../graph/cluster';
+import { GRAPH_REF } from '../graphRef';
 import {
   CALC_ACTIVATE,
   CALC_ARGMAX,
   CALC_DRAW,
   CALC_LOAD,
+  CALC_TEST_INPUT,
   CALC_ADD,
   CALC_DELAY,
   CALC_EXEC,
@@ -30,8 +32,10 @@ const ICON_ROWS: Record<string, string[]> = {
   [CALC_DRAW]: ['......#', '.....#.', '....#..', '...#...', '..#....', '.#.....', '#......'],
   [CALC_LOAD]: ['...#...', '...#...', '...#...', '#.#.#.#', '.#####.', '..###..', '...#...'],
   [CALC_ARGMAX]: ['...#...', '..###..', '.#####.', '#######', '.......', '.......', '.......'],
+  [CALC_TEST_INPUT]: ['..###..', '...#...', '...#...', '..#.#..', '.#...#.', '#.....#', '#######'],
   [BOUNDARY_IN]: ['#......', '#....#.', '#...##.', '#######', '#...##.', '#....#.', '#......'],
   [BOUNDARY_OUT]: ['......#', '.#....#', '.##...#', '#######', '.##...#', '.#....#', '......#'],
+  [GRAPH_REF]: ['#######', '#.....#', '#.###.#', '#.#.#.#', '#.###.#', '#.....#', '#######'],
 };
 
 // Pixel icon for a node kind. Renders nothing for a kind without an icon.

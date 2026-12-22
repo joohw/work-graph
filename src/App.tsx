@@ -21,8 +21,8 @@ import { ContextMenu, type MenuItem } from './ContextMenu';
 import { HoldTracker } from './HoldTracker';
 import type { HoldLatest } from './useHoldToReplace';
 import { NOTE } from './NoteNode';
-import { CALC_DELAY, CALC_EXEC, NODE_KINDS, canConnect, isOccupiedSingle, kindOf, nextInputHandle, replaceInput, resetNumbers, type CalcValue, type ExecData, type RunResult } from './calc/calc';
-import { runGraph } from './calc/api';
+import { CALC_DELAY, CALC_EXEC, CALC_TEST_INPUT, NODE_KINDS, canConnect, isOccupiedSingle, kindOf, nextInputHandle, replaceInput, resetNumbers, testBindingEdges, testEntries, type CalcValue, type ExecData, type RunResult } from './calc/calc';
+import { runGraph, testGraph } from './calc/api';
 import { CalcContext } from './calc/context';
 import {
   BOUNDARY_IN,
@@ -70,6 +70,7 @@ function without(ids: ReadonlySet<string>, id: string): ReadonlySet<string> {
 // Data a new node starts with. Calculator kinds come from their NODE_KINDS entry.
 const placedData: Record<string, Record<string, unknown>> = {
   [NOTE]: { text: '' },
+  [GRAPH_REF]: { path: '' },
   [BOUNDARY_IN]: { label: '入口' },
   [BOUNDARY_OUT]: { label: '出口' },
 };
@@ -197,7 +198,7 @@ function Editor() {
     setErrors({});
     let result: RunResult;
     try {
-      result = await runGraph(doc);
+      result = mode === 'test' ? await testGraph(doc) : await runGraph(doc);
     } catch (err) {
       if (seq === runSeq.current) {
         clearRun();
@@ -214,7 +215,7 @@ function Editor() {
     for (const n of doc.nodes) {
       const id = n.id;
       const { start, end } = timing[id] ?? { start: 0, end: 0 };
-      if (n.type === CALC_DELAY && end > start) {
+      if ((n.type === CALC_DELAY || n.type === GRAPH_REF) && end > start) {
         after(start, () => setCounting((c) => new Set(c).add(id)));
       }
       // A 读取 node also carries one value per key, stored under `${id}:${keyId}`.
@@ -260,9 +261,11 @@ function Editor() {
   );
 
   const busy = useMemo(() => new Set([...counting, ...executing]), [counting, executing]);
+  const runTest = useCallback(() => void run('test'), [run]);
+  const canRun = pending.size === 0;
   const calcContext = useMemo(
-    () => ({ values, errors, running: busy, updateNode }),
-    [values, errors, busy, updateNode],
+    () => ({ values, errors, running: busy, updateNode, entries, runTest, canRun }),
+    [values, errors, busy, updateNode, entries, runTest, canRun],
   );
 
   const reset = useCallback(() => {
@@ -376,7 +379,9 @@ function Editor() {
       if (canConnect(doc.nodes, doc.edges, connection)) {
         setDoc((d) => {
           const type = d.nodes.find((n) => n.id === connection.target)?.type;
-          const targetHandle = nextInputHandle(type, connection.target!, d.edges);
+          // A 子图 input names its 入口 in the handle; calculator inputs take the next free slot.
+          const targetHandle =
+            type === GRAPH_REF ? connection.targetHandle : nextInputHandle(type, connection.target!, d.edges);
           return { ...d, edges: addEdge({ ...connection, targetHandle }, d.edges) };
         });
         return;
@@ -393,7 +398,7 @@ function Editor() {
   // React Flow only fires onConnect for a drop it considers valid. An occupied single-input target is
   // therefore valid here, so the drop reaches onConnect; onConnect then replaces only if the ring is full.
   const isValidConnection = useCallback(
-    (connection: { source: string; target: string }) =>
+    (connection: { source: string; target: string; targetHandle?: string | null }) =>
       canConnect(doc.nodes, doc.edges, connection) ||
       (connection.source !== connection.target && isOccupiedSingle(doc.nodes, doc.edges, connection.target)),
     [doc],
@@ -605,6 +610,8 @@ function Editor() {
             {toolButton(BOUNDARY_OUT, '出口')}
             {NODE_KINDS.filter((k) => k.palette).map((k) => toolButton(k.type, k.label))}
             {toolButton(NOTE, '注释')}
+            {toolButton(GRAPH_REF, '子图')}
+            {toolButton(CALC_TEST_INPUT, '测试输入')}
           </div>
         </header>
         <main

@@ -11,6 +11,7 @@ import {
   CALC_LOAD,
   CALC_DELAY,
   CALC_DRAW,
+  CALC_TEST_INPUT,
   DRAW_PIXELS,
   CALC_EXEC,
   CALC_FORMAT,
@@ -37,6 +38,7 @@ import {
   type FormatData,
   type NumberData,
   type RunResult,
+  type TestInputData,
 } from '../src/calc/calc';
 
 // Runs the user's code as a local program. A thrown error propagates to evaluateCalc, which records it on the node.
@@ -269,7 +271,24 @@ function upstreamOf(nodes: Node[], edges: Edge[]): Map<string, Edge[]> {
 // Evaluate every node from its incoming edges. Values flow along edges from source to target.
 // A cycle is cut where it closes, so evaluation always terminates. A node that throws gets an error and no value.
 // A 读取 node has one output per key; each key's value is stored under `${nodeId}:${keyId}`.
-function evaluateCalc(nodes: Node[], edges: Edge[]): { values: Record<string, CalcValue>; errors: Record<string, string> } {
+interface EvalOptions {
+  // Values arriving at 入口 nodes of this graph, keyed by node id.
+  boundaryInputs?: Map<string, CalcValue>;
+  // Graphs currently being evaluated, to cut reference cycles.
+  graphStack?: ReadonlySet<string>;
+}
+
+const MAX_GRAPH_DEPTH = 8;
+
+// Evaluate every node from its incoming edges. Values flow along edges from source to target.
+// A cycle is cut where it closes, so evaluation always terminates. A node that throws gets an error and no value.
+// A 读取 node has one output per key, stored under `${nodeId}:${keyId}`; a 子图 node has one output per
+// 出口 of the referenced graph, stored under `${nodeId}:${portId}`.
+function evaluateCalc(
+  nodes: Node[],
+  edges: Edge[],
+  options: EvalOptions = {},
+): { values: Record<string, CalcValue>; errors: Record<string, string> } {
   const byId = new Map(nodes.map((n) => [n.id, n] as const));
   const incoming = upstreamOf(nodes, edges);
 
@@ -277,6 +296,9 @@ function evaluateCalc(nodes: Node[], edges: Edge[]): { values: Record<string, Ca
   const keyMemo = new Map<string, CalcValue>();
   const errors = new Map<string, string>();
   const visiting = new Set<string>();
+  // One evaluation per 子图 node: its outputs by 出口 node id.
+  const refMemo = new Map<string, Map<string, CalcValue>>();
+  const graphStack = options.graphStack ?? new Set<string>();
 
   const keyValue = (node: Node, keyId: string): CalcValue => {
     const token = `${node.id}:${keyId}`;
@@ -294,9 +316,71 @@ function evaluateCalc(nodes: Node[], edges: Edge[]): { values: Record<string, Ca
     return value;
   };
 
+  // Evaluates the graph a 子图 node references and returns its outputs by 出口 node id.
+  const refOutputs = (node: Node): Map<string, CalcValue> => {
+    const cached = refMemo.get(node.id);
+    if (cached) return cached;
+    const outputs = new Map<string, CalcValue>();
+    // Cached before computing, so a reference cycle back into this node cannot recurse forever.
+    refMemo.set(node.id, outputs);
+
+    const target = (node.data as { path?: string }).path ?? '';
+    if (!target) {
+      errors.set(node.id, '子图没有选择目标图');
+      return outputs;
+    }
+    if (graphStack.has(target)) {
+      errors.set(node.id, `子图循环引用：${target}`);
+      return outputs;
+    }
+    if (graphStack.size >= MAX_GRAPH_DEPTH) {
+      errors.set(node.id, '子图嵌套太深');
+      return outputs;
+    }
+    let inner: { nodes?: unknown; edges?: unknown };
+    try {
+      inner = (readGraph(target) ?? {}) as { nodes?: unknown; edges?: unknown };
+    } catch (err) {
+      errors.set(node.id, err instanceof Error ? err.message : String(err));
+      return outputs;
+    }
+    if (!Array.isArray(inner.nodes) || !Array.isArray(inner.edges)) {
+      errors.set(node.id, `${target} 不是有效的图`);
+      return outputs;
+    }
+
+    // Values arriving at each 入口, keyed by that node's id.
+    // A wire into a 入口 that was removed from the referenced graph: the subgraph does not run at all,
+    // so downstream nodes do not receive a partial result.
+    const inputPorts = new Set((inner.nodes as Node[]).filter((n) => n.type === BOUNDARY_IN).map((n) => n.id));
+    const wires = incoming.get(node.id) ?? [];
+    const portOf = (edge: Edge) => (edge.targetHandle ?? '').replace(/^in-/, '');
+    if (wires.some((edge) => !inputPorts.has(portOf(edge)))) {
+      errors.set(node.id, `连到了 ${target} 中已不存在的入口，请重新连线`);
+      return outputs;
+    }
+    const boundaryInputs = new Map<string, CalcValue>();
+    for (const edge of wires) boundaryInputs.set(portOf(edge), outputOf(edge));
+
+    const result = evaluateCalc(inner.nodes as Node[], inner.edges as Edge[], {
+      boundaryInputs,
+      graphStack: new Set([...graphStack, target]),
+    });
+    for (const boundary of (inner.nodes as Node[]).filter((n) => n.type === BOUNDARY_OUT)) {
+      outputs.set(boundary.id, result.values[boundary.id]);
+    }
+    const firstError = Object.values(result.errors)[0];
+    if (firstError !== undefined) errors.set(node.id, `${target}: ${firstError}`);
+    return outputs;
+  };
+
   const outputOf = (edge: Edge): CalcValue => {
     const source = byId.get(edge.source);
     if (source?.type === CALC_LOAD) return edge.sourceHandle ? keyValue(source, edge.sourceHandle) : undefined;
+    if (source?.type === GRAPH_REF) {
+      const portId = (edge.sourceHandle ?? '').replace(/^out-/, '');
+      return portId ? refOutputs(source).get(portId) : undefined;
+    }
     return resolve(edge.source);
   };
 
@@ -308,7 +392,9 @@ function evaluateCalc(nodes: Node[], edges: Edge[]): { values: Record<string, Ca
     const inputs = (incoming.get(id) ?? []).map(outputOf);
     let value: CalcValue;
     try {
-      value = node ? compute(node, inputs) : undefined;
+      if (node?.type === BOUNDARY_IN) value = options.boundaryInputs?.get(id);
+      else if (node?.type === BOUNDARY_OUT) value = inputs[0];
+      else value = node ? compute(node, inputs) : undefined;
     } catch (err) {
       errors.set(id, err instanceof Error ? err.message : String(err));
       value = undefined;
@@ -320,18 +406,42 @@ function evaluateCalc(nodes: Node[], edges: Edge[]): { values: Record<string, Ca
 
   for (const n of nodes) resolve(n.id);
   for (const n of nodes) {
-    if (n.type !== CALC_LOAD) continue;
-    for (const k of (n.data as Partial<LoadData>).keys ?? []) keyValue(n, k.id);
+    if (n.type === CALC_LOAD) {
+      for (const k of (n.data as Partial<LoadData>).keys ?? []) keyValue(n, k.id);
+    } else if (n.type === GRAPH_REF) {
+      refOutputs(n);
+    }
   }
+
+  const keyed: Record<string, CalcValue> = Object.fromEntries(keyMemo);
+  for (const [refId, outputs] of refMemo) {
+    for (const [portId, value] of outputs) keyed[`${refId}:${portId}`] = value;
+  }
+
   return {
-    values: { ...Object.fromEntries(memo), ...Object.fromEntries(keyMemo) },
+    values: { ...Object.fromEntries(memo), ...keyed },
     errors: Object.fromEntries(errors),
   };
 }
 
-// Timing of each node in a run. A delay node waits between start and end; every other node is ready as
-// soon as its inputs are. A cycle is cut where it closes.
-function scheduleCalc(nodes: Node[], edges: Edge[]): Record<string, CalcTiming> {
+// How long a 子图 node takes: the time its slowest 出口 is ready inside the referenced graph.
+function graphLatency(target: string, stack: ReadonlySet<string>): number {
+  if (!target || stack.has(target) || stack.size >= MAX_GRAPH_DEPTH) return 0;
+  let inner: { nodes?: unknown; edges?: unknown };
+  try {
+    inner = (readGraph(target) ?? {}) as { nodes?: unknown; edges?: unknown };
+  } catch {
+    return 0;
+  }
+  if (!Array.isArray(inner.nodes) || !Array.isArray(inner.edges)) return 0;
+  const innerNodes = inner.nodes as Node[];
+  const timing = scheduleCalc(innerNodes, inner.edges as Edge[], new Set([...stack, target]));
+  return Math.max(0, ...innerNodes.filter((n) => n.type === BOUNDARY_OUT).map((n) => timing[n.id]?.end ?? 0));
+}
+
+// Timing of each node in a run. A delay node waits between start and end, and a 子图 node takes as long as
+// the referenced graph; every other node is ready as soon as its inputs are. A cycle is cut where it closes.
+function scheduleCalc(nodes: Node[], edges: Edge[], stack: ReadonlySet<string> = new Set()): Record<string, CalcTiming> {
   const byId = new Map(nodes.map((n) => [n.id, n] as const));
   const incoming = upstreamOf(nodes, edges);
 
@@ -344,7 +454,12 @@ function scheduleCalc(nodes: Node[], edges: Edge[]): Record<string, CalcTiming> 
     visiting.add(id);
     const start = Math.max(0, ...(incoming.get(id) ?? []).map((e) => ready(e.source)));
     const node = byId.get(id);
-    const wait = node?.type === CALC_DELAY ? clampDelay((node.data as Partial<DelayData>).ms ?? 0) : 0;
+    const wait =
+      node?.type === CALC_DELAY
+        ? clampDelay((node.data as Partial<DelayData>).ms ?? 0)
+        : node?.type === GRAPH_REF
+          ? graphLatency((node.data as { path?: string }).path ?? '', stack)
+          : 0;
     visiting.delete(id);
     memo.set(id, { start, end: start + wait });
     return start + wait;
@@ -362,4 +477,26 @@ function summarize(values: Record<string, CalcValue>): Record<string, CalcValue>
 export function evaluateGraph(nodes: Node[], edges: Edge[]): RunResult {
   const { values, errors } = evaluateCalc(nodes, edges);
   return { values: summarize(values), errors, timing: scheduleCalc(nodes, edges) };
+}
+
+// Test run: every visible 入口 is fed by exactly one visible 测试输入, and no test input is left unbound.
+// Otherwise the graph is not testable: nothing runs, and each problem is reported on the node that has it.
+export function evaluateTest(nodes: Node[], edges: Edge[]): RunResult {
+  const entries = nodes.filter((n) => n.type === BOUNDARY_IN && n.hidden !== true);
+  const entryIds = new Set(entries.map((n) => n.id));
+  const errors: Record<string, string> = {};
+  const boundaryInputs = new Map<string, CalcValue>();
+  for (const n of nodes.filter((n) => n.type === CALC_TEST_INPUT && n.hidden !== true)) {
+    const { port = '', value = 0 } = n.data as Partial<TestInputData>;
+    if (!port) errors[n.id] = '未绑定入口';
+    else if (!entryIds.has(port)) errors[n.id] = '绑定的入口已不存在';
+    else if (boundaryInputs.has(port)) errors[n.id] = '这个入口已有另一个测试输入';
+    else boundaryInputs.set(port, value);
+  }
+  for (const entry of entries) {
+    if (!boundaryInputs.has(entry.id)) errors[entry.id] = '没有测试输入，不可测';
+  }
+  if (Object.keys(errors).length > 0) return { values: {}, timing: {}, errors };
+  const { values, errors: failures } = evaluateCalc(nodes, edges, { boundaryInputs });
+  return { values: summarize(values), errors: failures, timing: scheduleCalc(nodes, edges) };
 }

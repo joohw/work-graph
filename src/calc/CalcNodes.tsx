@@ -5,6 +5,7 @@ import {
   CALC_ARGMAX,
   CALC_DRAW,
   CALC_LOAD,
+  CALC_TEST_INPUT,
   DRAW_PIXELS,
   DRAW_SIZE,
   CALC_ADD,
@@ -16,6 +17,7 @@ import {
   CALC_MATRIX,
   CALC_NUMBER,
   CALC_TRANSPOSE,
+  TEST_HANDLE,
   displayValue,
   inputHandleIds,
   trimFloat,
@@ -28,6 +30,7 @@ import {
   type FormatData,
   type MatrixData,
   type NumberData,
+  type TestInputData,
 } from './calc';
 import { listWeights } from './api';
 import { CalcContext } from './context';
@@ -43,7 +46,7 @@ function RunningBadge({ running }: { running: boolean }) {
 }
 
 // Error from the last run, shown at the bottom of the node, as wide as the node. Long messages are clamped to three lines.
-function NodeError({ id }: { id: string }) {
+export function NodeError({ id }: { id: string }) {
   const { errors } = useContext(CalcContext);
   const message = errors[id];
   if (message === undefined) return null;
@@ -104,6 +107,50 @@ export function CalcNumberNode({ id, data }: NodeProps) {
         }}
       />
       <Handle type="source" position={Position.Right} />
+      <NodeError id={id} />
+    </div>
+  );
+}
+
+// 测试输入: a value given to one 入口 when this graph is tested. It has no wires; the dashed line to its 入口 is the binding.
+export function CalcTestInputNode({ id, data }: NodeProps) {
+  const { entries, updateNode, runTest, canRun } = useContext(CalcContext);
+  const d = data as Partial<TestInputData>;
+  const port = d.port ?? '';
+  // The 入口 this input was bound to has been deleted from the graph.
+  const stale = port !== '' && !entries.some((entry) => entry.id === port);
+  return (
+    <div className="calc-node calc-test">
+      <span className="calc-title">
+        <PixelIcon kind={CALC_TEST_INPUT} />
+        {d.label ?? '测试输入'}
+      </span>
+      <input
+        className="nodrag calc-input"
+        type="number"
+        step="any"
+        value={d.value ?? 0}
+        onChange={(e) => {
+          if (e.target.value === '') return;
+          updateNode(id, { value: Number(e.target.value) });
+        }}
+      />
+      <label className="calc-label">
+        入口
+        <select className="nodrag calc-input" value={port} onChange={(e) => updateNode(id, { port: e.target.value })}>
+          <option value="">选择入口…</option>
+          {stale && <option value={port}>（入口已删除）</option>}
+          {entries.map((entry) => (
+            <option key={entry.id} value={entry.id}>
+              {entry.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button type="button" className="nodrag calc-clear" disabled={!canRun} onClick={runTest}>
+        {canRun ? '测试' : '运行中…'}
+      </button>
+      <Handle id={TEST_HANDLE} type="source" position={Position.Right} isConnectable={false} className="test-handle" />
       <NodeError id={id} />
     </div>
   );

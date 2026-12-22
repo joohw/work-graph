@@ -9,8 +9,17 @@ export async function listWeights(): Promise<string[]> {
 }
 
 // Sends the graph to the local backend and returns its values and timing.
-export async function runGraph(doc: GraphDocument): Promise<RunResult> {
-  const response = await fetch('/api/run', {
+export function runGraph(doc: GraphDocument): Promise<RunResult> {
+  return postGraph('/api/run', doc);
+}
+
+// Tests the graph: its test inputs are given to its 入口 nodes instead of its own sources.
+export function testGraph(doc: GraphDocument): Promise<RunResult> {
+  return postGraph('/api/test', doc);
+}
+
+async function postGraph(route: string, doc: GraphDocument): Promise<RunResult> {
+  const response = await fetch(route, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(serializeDocument(doc)),

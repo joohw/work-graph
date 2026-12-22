@@ -1,4 +1,6 @@
 import type { Edge, Node } from '@xyflow/react';
+import { BOUNDARY_IN } from '../graph/boundary';
+import { GRAPH_REF } from '../graphRef';
 
 // Node kinds for the small calculator. They are ordinary React Flow nodes, so they save and load with the graph.
 // Values are computed by the local backend (server/evaluate.ts); this file holds the shared constants and types.
@@ -15,12 +17,21 @@ export const CALC_ACTIVATE = 'calcActivate';
 export const CALC_DRAW = 'calcDraw';
 export const CALC_LOAD = 'calcLoad';
 export const CALC_ARGMAX = 'calcArgmax';
+export const CALC_TEST_INPUT = 'calcTestInput';
 
 export interface NumberData {
   label?: string;
   value: number;
   // Default value. Reset restores the node to this value; it never changes on its own.
   initial: number;
+}
+
+export interface TestInputData {
+  label?: string;
+  // Value given to the 入口 it is bound to when the graph is tested.
+  value: number;
+  // Id of the 入口 node in this graph that receives the value. Empty while unbound.
+  port: string;
 }
 
 export interface FormatData {
@@ -183,6 +194,14 @@ export const NODE_KINDS: NodeKind[] = [
   },
   { type: CALC_LOAD, label: '读取', inputs: 'none', palette: true, defaultData: { file: '', keys: [] } },
   { type: CALC_ARGMAX, label: '取最大', inputs: 'single', palette: true, defaultData: {} },
+  // Placed from the toolbar while a subgraph is open, not from the palette.
+  {
+    type: CALC_TEST_INPUT,
+    label: '测试输入',
+    inputs: 'none',
+    palette: false,
+    defaultData: { label: '测试输入', value: 1, port: '' },
+  },
 ];
 
 const KIND_BY_TYPE = new Map(NODE_KINDS.map((k) => [k.type, k] as const));
@@ -200,16 +219,67 @@ export function inputModeOf(type: string | undefined): InputMode {
 export function canConnect(
   nodes: Node[],
   edges: Edge[],
-  connection: { source: string | null; target: string | null },
+  connection: { source: string | null; target: string | null; targetHandle?: string | null },
 ): boolean {
   const { source, target } = connection;
   if (!source || !target || source === target) return false;
   const targetNode = nodes.find((n) => n.id === target);
   if (!targetNode) return false;
+  // A 入口 is only a source: nothing is wired into it.
+  if (targetNode.type === BOUNDARY_IN) return false;
+  // A 子图 input is one 入口: it must land on that port's handle, and takes one line.
+  if (targetNode.type === GRAPH_REF) {
+    const port = connection.targetHandle;
+    return !!port && !edges.some((e) => e.target === target && e.targetHandle === port);
+  }
   const mode = inputModeOf(targetNode.type);
   if (mode === 'none') return false;
   if (mode === 'single' && edges.some((e) => e.target === target)) return false;
   return true;
+}
+
+// Handle id shared by a test input and the 入口 it feeds. Both handles are hidden and cannot be connected.
+export const TEST_HANDLE = 'test';
+
+// Dashed line from each bound test input to its 入口. It is derived from the node data each render: it is
+// never saved, and it cannot be selected or removed.
+export function testBindingEdges(nodes: Node[]): Edge[] {
+  const byId = new Map(nodes.map((n) => [n.id, n] as const));
+  return nodes.flatMap((n): Edge[] => {
+    const port = (n.data as Partial<TestInputData>).port ?? '';
+    const entry = byId.get(port);
+    if (n.type !== CALC_TEST_INPUT || n.hidden || !entry || entry.type !== BOUNDARY_IN || entry.hidden) return [];
+    return [
+      {
+        id: `test-${n.id}`,
+        source: n.id,
+        sourceHandle: TEST_HANDLE,
+        target: entry.id,
+        targetHandle: TEST_HANDLE,
+        className: 'test-binding',
+        selectable: false,
+        deletable: false,
+        focusable: false,
+        reconnectable: false,
+      },
+    ];
+  });
+}
+
+// The 入口 nodes a test input can feed, in document order. A label that several 入口 share gets a number.
+export function testEntries(nodes: Node[]): { id: string; label: string }[] {
+  const entries = nodes.filter((n) => n.type === BOUNDARY_IN && !n.hidden);
+  const labelOf = (n: Node) => (n.data as { label?: string }).label ?? '入口';
+  const total = new Map<string, number>();
+  for (const n of entries) total.set(labelOf(n), (total.get(labelOf(n)) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  return entries.map((n) => {
+    const label = labelOf(n);
+    if ((total.get(label) ?? 0) < 2) return { id: n.id, label };
+    const index = (seen.get(label) ?? 0) + 1;
+    seen.set(label, index);
+    return { id: n.id, label: `${label} ${index}` };
+  });
 }
 
 // A single-input node that already has an incoming edge. Dropping another line on it needs a replace.
