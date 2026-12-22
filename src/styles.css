@@ -66,14 +66,6 @@ button:disabled {
   min-width: 0;
 }
 
-.shortcut-bar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 8px;
-  padding: 6px 10px;
-}
-
 /* The title is a button that opens the file menu. */
 .app-title {
   display: inline-flex;
@@ -128,14 +120,14 @@ button:disabled {
   position: relative;
   flex: 1;
   min-height: 0;
-  /* Canvas sits one step below the cards in light mode; in dark mode the page background is already the deepest step. */
-  --canvas-background: var(--secondary);
+  /* Canvas colours are set here, not taken from the shared tokens, so the canvas can change without touching other surfaces. */
+  --canvas-background: #fafafa;
   background: var(--canvas-background);
 }
 
 @media (prefers-color-scheme: dark) {
   .canvas {
-    --canvas-background: var(--background);
+    --canvas-background: #171717;
   }
 }
 
@@ -175,7 +167,7 @@ button:disabled {
 
 .react-flow__node-default {
   min-height: 44px;
-  min-width: 120px;
+  width: var(--node-width);
   padding: 10px 14px;
   font-size: var(--type-caption);
   display: flex;
@@ -262,7 +254,7 @@ button:disabled {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 160px;
+  width: var(--node-width);
   padding: 8px 14px;
   border: 1px solid var(--input);
   border-radius: var(--panel-radius);
@@ -285,13 +277,15 @@ button:disabled {
   font-weight: 600;
   letter-spacing: -0.1px;
 }
-/* Boundary (入口/出口): dashed outline, muted fill, distinct from ordinary nodes. */
+/* Boundary (入口/出口): dashed outline, muted fill, distinct from ordinary nodes. The height leaves room for an exit's
+   value, so a run does not resize it. */
 .boundary-node {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 120px;
+  width: var(--node-width);
+  height: 60px;
   padding: 6px 10px;
   border: 1px dashed var(--ring);
   border-radius: var(--radius-md);
@@ -327,12 +321,6 @@ button:disabled {
   gap: 4px;
 }
 
-/* Output ports that display a value get enough width for a readable line. */
-.boundary-node.has-value {
-  width: 220px;
-  max-width: 220px;
-}
-
 .calc-output.boundary-value {
   width: 100%;
   max-width: 100%;
@@ -340,17 +328,10 @@ button:disabled {
   font-weight: 500;
   line-height: 1.4;
   text-align: center;
-  white-space: pre-wrap;
-  overflow: visible;
-  text-overflow: clip;
-  overflow-wrap: anywhere;
 }
 
-/* Preview node: wider card with a Markdown/plain-text/HTML renderer. */
+/* Preview node: a Markdown, plain-text, or HTML renderer below its header. */
 .calc-node.preview-node {
-  width: 380px;
-  max-width: 420px;
-  min-width: 280px;
   gap: 8px;
 }
 
@@ -372,14 +353,11 @@ button:disabled {
   font-size: var(--type-caption);
 }
 
-.calc-http {
-  min-width: 260px;
-}
-
 .calc-input.calc-http-method {
   width: 84px;
 }
 
+/* The preview body is 230px whether it is empty or shows text, so a run does not resize the node. */
 .preview-frame {
   display: block;
   width: 100%;
@@ -392,7 +370,7 @@ button:disabled {
 .preview-text {
   margin: 0;
   padding: 8px 10px;
-  max-height: 230px;
+  height: 230px;
   overflow: auto;
   border: 1px solid var(--border);
   border-radius: var(--control-radius);
@@ -406,7 +384,11 @@ button:disabled {
 }
 
 .preview-empty {
-  padding: 14px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 230px;
+  padding: 0 10px;
   border: 1px dashed var(--border);
   border-radius: var(--control-radius);
   color: var(--muted-foreground);
@@ -491,12 +473,6 @@ button:disabled {
 .empty {
   padding: 24px;
   font-size: var(--type-caption);
-}
-
-/* Header shortcut row: the edit tools. */
-.toolbar.edit {
-  flex: 1;
-  min-width: 0;
 }
 
 /* Playback: four square cells in a box that has only left and right borders. The 1px gaps between the cells show the
@@ -588,7 +564,6 @@ button:disabled {
   overflow-x: auto;
   scrollbar-width: thin;
   background: var(--card);
-  border-top: 1px solid var(--border);
 }
 
 .file-tab {
@@ -639,8 +614,7 @@ button:disabled {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  min-width: 200px;
-  max-width: 260px;
+  width: var(--node-width);
   min-height: 64px;
   padding: 12px 14px;
   border: var(--border-width) solid var(--input);
@@ -708,25 +682,26 @@ button:disabled {
   width: 64px;
 }
 
-/* Exec node: wider, with a monospace code field. */
-.calc-exec {
-  min-width: 260px;
-}
-
 /* Test input: dashed outline, since it has no wires like the other nodes. */
 .calc-test {
   border-style: dashed;
 }
 
-/* Node error: full node width, at the bottom, clamped to three lines. The full message is in the tooltip. */
+/* Node error: full node width, just below the node, clamped to three lines. It sits outside the node's box, so a failed run
+   does not resize the node. The full message is in the tooltip. */
 .calc-error {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
   padding: 6px 8px;
   border-radius: 6px;
-  background: rgb(from var(--destructive) r g b / 0.08);
+  background: color-mix(in srgb, var(--destructive) 8%, var(--card));
+  box-shadow: var(--shadow-panel);
   color: var(--destructive);
   font-size: var(--type-caption);
   line-height: 1.4;
@@ -822,6 +797,85 @@ button:disabled {
   color: var(--muted-foreground);
 }
 
+/* Node dropdown (NodeSelect): full width of the node, styled like the other node inputs. The list is a popover. */
+.node-select {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  min-height: var(--control-height-sm);
+  padding: 4px 8px;
+  border: var(--border-width) solid var(--input);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--type-caption);
+  text-align: left;
+  cursor: pointer;
+}
+
+.node-select:hover,
+.node-select[data-state='open'] {
+  border-color: var(--ring);
+}
+
+.node-select:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.node-select-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.node-select-icon {
+  display: flex;
+  flex: none;
+  color: var(--muted-foreground);
+}
+
+.node-select-content {
+  z-index: 60;
+  min-width: var(--radix-select-trigger-width);
+  max-height: var(--radix-select-content-available-height);
+  padding: 4px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--panel-radius);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: var(--shadow-dialog);
+  font-size: var(--type-caption);
+}
+
+.node-select-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: var(--control-height-sm);
+  padding: 6px 28px 6px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+}
+
+.node-select-item[data-highlighted] {
+  background: var(--secondary);
+}
+
+.node-select-check {
+  position: absolute;
+  right: 8px;
+  display: flex;
+  align-items: center;
+}
+
 /* Selection: an outline drawn outside every node border, offset 3px from the edge. */
 .react-flow__node-default.selected,
 .react-flow__node.selected > .calc-node,
@@ -833,18 +887,6 @@ button:disabled {
 
 .react-flow__node-default.selected {
   border-color: var(--border);
-}
-
-/* Placement mode: the canvas shows a crosshair until a node is placed or Escape is pressed. */
-.canvas.placing .react-flow__pane {
-  cursor: crosshair;
-}
-
-/* Armed palette tool: shows which kind the next canvas click will place. */
-.toolbar button.armed {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: var(--primary-foreground);
 }
 
 /* Right-click menu: popover surface, 1px border, 10px radius, 6px item radius. */
@@ -926,8 +968,7 @@ button:disabled {
 
 /* Note: free text on the canvas. It has no handles, and its text wraps. */
 .note-node {
-  min-width: 120px;
-  max-width: 260px;
+  width: var(--node-width);
   padding: 6px 8px;
   border: var(--border-width) solid var(--input);
   border-radius: var(--control-radius);
@@ -945,7 +986,7 @@ button:disabled {
 
 .note-input {
   display: block;
-  width: 240px;
+  width: 100%;
   min-height: 72px;
   padding: 4px 6px;
   border: var(--border-width) solid var(--border);
@@ -953,7 +994,7 @@ button:disabled {
   background: var(--card);
   color: var(--foreground);
   font: inherit;
-  resize: both;
+  resize: none;
 }
 
 /* Drawing node: the painted grid and its clear button. */
@@ -1222,11 +1263,11 @@ button:disabled {
 
 /* 子图: a node that references another graph file in the project. */
 .graph-ref-node {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  min-width: 180px;
-  max-width: 260px;
+  width: var(--node-width);
   padding: 8px 10px;
   border: var(--border-width) solid var(--input);
   border-radius: var(--control-radius);

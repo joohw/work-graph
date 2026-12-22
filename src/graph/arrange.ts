@@ -4,7 +4,7 @@ import { gridLayout, layeredLayout, separate, type LayoutItem, type Point } from
 export type ArrangeKind = 'layered' | 'grid';
 
 // A node's size on the canvas is measured once React Flow has drawn it; until then these stand in.
-const FALLBACK_WIDTH = 160;
+const FALLBACK_WIDTH = 260; // Matches --node-width in src/theme.css.
 const FALLBACK_HEIGHT = 80;
 
 function itemOf(node: Node): LayoutItem {

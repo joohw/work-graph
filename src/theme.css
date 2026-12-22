@@ -15,6 +15,8 @@
   --panel-radius: 10px;
   --dialog-radius: 13px;
   --border-width: 1px;
+  /* Width of every node on the canvas. It is fixed, so a node's content and a run never change it. */
+  --node-width: 260px;
 }
 /* Visual tokens ported from clovapi (web/src/shadcn.css). */
 
@@ -34,9 +36,9 @@
   --popover-foreground: #18181b;
   --primary: #18181b;
   --primary-foreground: #ffffff;
-  --secondary: #f0f0f1;
+  --secondary: #f4f4f4;
   --secondary-foreground: #27272a;
-  --muted: #f4f4f5;
+  --muted: #f5f5f5;
   --muted-foreground: #71717a;
   --accent: #eaeaed;
   --accent-foreground: #18181b;
@@ -46,8 +48,8 @@
   --info-rgb: 37 99 235;
   --highlight-rgb: 124 58 237;
   --warning-rgb: 217 119 6;
-  --border: #e4e4e7;
-  --input: #d4d4d8;
+  --border: #e5e5e5;
+  --input: #d4d4d4;
   --ring: #52525b;
 
   --shadow-color: #000;
@@ -61,15 +63,15 @@
   :root {
     --background: #09090b;
     --foreground: #fafafa;
-    --card: #111113;
+    --card: #262626;
     --card-foreground: #fafafa;
     --popover: #18181b;
     --popover-foreground: #fafafa;
     --primary: #fafafa;
     --primary-foreground: #18181b;
-    --secondary: #1c1c20;
+    --secondary: #303030;
     --secondary-foreground: #e4e4e7;
-    --muted: #18181b;
+    --muted: #1f1f1f;
     --muted-foreground: #a1a1aa;
     --accent: #27272a;
     --accent-foreground: #fafafa;
@@ -79,8 +81,8 @@
     --info-rgb: 96 165 250;
     --highlight-rgb: 167 139 250;
     --warning-rgb: 251 191 36;
-    --border: #27272a;
-    --input: #3f3f46;
+    --border: #333333;
+    --input: #4a4a4a;
     --ring: #a1a1aa;
 
     --shadow-panel: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px rgb(0 0 0 / 0.35);
