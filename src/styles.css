@@ -218,6 +218,11 @@ button:disabled {
   stroke-width: 4px;
 }
 
+/* Hovering a plain edge draws it in the normal colour. Selected and transmitting edges keep their own colours. */
+.react-flow__edge:hover:not(.selected):not(.transmitting) .react-flow__edge-path {
+  stroke: var(--muted-foreground);
+}
+
 /* Transmitting: an edge leaving a delay node that is counting down. Dashes flow toward the target. */
 .react-flow__edge.transmitting .react-flow__edge-path {
   stroke: var(--ring);
