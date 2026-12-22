@@ -1,6 +1,7 @@
 import { contextFor } from './context';
 import { newId } from './document';
 import { runGraph } from './graph';
+import type { StateScope, StateValue } from './state';
 import {
   Fault,
   messageOf,
@@ -17,7 +18,7 @@ import {
 
 export type RunStatus = 'pending' | 'running' | 'paused' | 'stopping' | 'stopped' | 'succeeded' | 'failed';
 
-export type RunEventType = 'run.state' | 'node.state' | 'port.state' | 'run.finished';
+export type RunEventType = 'run.state' | 'node.state' | 'port.state' | 'checkpoint.saved' | 'run.finished';
 
 export interface RunEvent {
   seq: number;
@@ -55,12 +56,41 @@ export interface RunSummary {
   retryOf?: string;
 }
 
+// A reference to a persisted state namespace at one revision. A checkpoint records these references instead of
+// copying state, so state retention/TTL stays owned by the StateStore.
+export interface StateReference {
+  scope: StateScope;
+  namespace: string;
+  revision: number;
+}
+
+export interface RunCheckpoint {
+  id: string;
+  runId: string;
+  createdAt: number;
+  label?: string;
+  nodeId?: string;
+  path?: string[];
+  states: StateReference[];
+  data?: StateValue;
+}
+
+export interface CheckpointInput {
+  label?: string;
+  nodeId?: string;
+  path?: readonly string[];
+  states?: readonly StateReference[];
+  data?: StateValue;
+}
+
 export interface RunStore {
   save(run: RunRecord): Promise<void>;
   load(id: string): Promise<RunRecord | undefined>;
   list(): Promise<RunRecord[]>;
   append(event: RunEvent): Promise<void>;
   events(runId: string, afterSeq?: number): Promise<RunEvent[]>;
+  saveCheckpoint(checkpoint: RunCheckpoint): Promise<void>;
+  listCheckpoints(runId: string): Promise<RunCheckpoint[]>;
 }
 
 export type RunListener = (event: RunEvent) => void;
@@ -87,6 +117,7 @@ export function isTerminalRun(status: RunStatus): boolean {
 export class MemoryRunStore implements RunStore {
   private readonly runs = new Map<string, RunRecord>();
   private readonly logs = new Map<string, RunEvent[]>();
+  private readonly checkpoints = new Map<string, RunCheckpoint[]>();
 
   async save(run: RunRecord): Promise<void> {
     this.runs.set(run.id, structuredClone(run));
@@ -109,6 +140,16 @@ export class MemoryRunStore implements RunStore {
 
   async events(runId: string, afterSeq = 0): Promise<RunEvent[]> {
     return (this.logs.get(runId) ?? []).filter((e) => e.seq > afterSeq).map((e) => structuredClone(e));
+  }
+
+  async saveCheckpoint(checkpoint: RunCheckpoint): Promise<void> {
+    const list = this.checkpoints.get(checkpoint.runId) ?? [];
+    list.push(structuredClone(checkpoint));
+    this.checkpoints.set(checkpoint.runId, list);
+  }
+
+  async listCheckpoints(runId: string): Promise<RunCheckpoint[]> {
+    return (this.checkpoints.get(runId) ?? []).map((cp) => structuredClone(cp));
   }
 }
 
@@ -279,6 +320,39 @@ export class RunManager {
 
   async events(id: string, afterSeq = 0): Promise<RunEvent[]> {
     return this.store.events(id, afterSeq);
+  }
+
+  async listCheckpoints(id: string): Promise<RunCheckpoint[]> {
+    return this.store.listCheckpoints(id);
+  }
+
+  // Records a checkpoint while the run is running or paused. State references are stored as given; the StateStore
+  // remains the owner of the state and its retention.
+  async addCheckpoint(id: string, input: CheckpointInput = {}): Promise<RunCheckpoint> {
+    const active = await this.requireActive(id);
+    if (active.record.status !== 'running' && active.record.status !== 'paused') {
+      throw new Fault('run.state', `当前状态不能记录检查点：${active.record.status}`);
+    }
+    const checkpoint: RunCheckpoint = {
+      id: newId('cp'),
+      runId: id,
+      createdAt: this.now(),
+      states: structuredClone([...(input.states ?? [])]),
+      ...(input.label !== undefined ? { label: input.label } : {}),
+      ...(input.nodeId !== undefined ? { nodeId: input.nodeId } : {}),
+      ...(input.path !== undefined ? { path: [...input.path] } : {}),
+      ...(input.data !== undefined ? { data: structuredClone(input.data) } : {}),
+    };
+    await this.store.saveCheckpoint(checkpoint);
+    await this.enqueue(active, 'checkpoint.saved', {
+      checkpointId: checkpoint.id,
+      ...(checkpoint.label !== undefined ? { label: checkpoint.label } : {}),
+      ...(checkpoint.nodeId !== undefined ? { nodeId: checkpoint.nodeId } : {}),
+      ...(checkpoint.path !== undefined ? { path: checkpoint.path } : {}),
+      states: checkpoint.states,
+      ...(checkpoint.data !== undefined ? { data: checkpoint.data } : {}),
+    });
+    return clone(checkpoint);
   }
 
   async wait(id: string): Promise<RunRecord | undefined> {

@@ -22,9 +22,10 @@ Rules:
 ## Files
 
 - [model.md](model.md): document, nodes, edges, types, ports, connection rules, blocks.
-- [commands.md](commands.md): commands from clients, transport, results and error codes.
+- [commands.md](commands.md): commands, transport, results and error codes.
 - [events.md](events.md): events from the engine to clients.
 - [lifecycle.md](lifecycle.md): run states, stepping, error tracing.
+- [state.md](state.md): state scopes, leases, stateOps, checkpoints.
 - [conformance/](conformance/README.md): cases every implementation must pass.
 
 ## Versioning

@@ -46,6 +46,7 @@ Implemented local HTTP routes:
 | `GET /api/runs/:id` | none | `{ run }`: status, snapshot, partial/final report, error. |
 | `GET /api/runs/:id/events` | `after=<seq>` | `{ run, events }`: events with sequence number greater than `after`. |
 | `GET /api/runs/:id/events?follow=1` | `after=<seq>` | Server-sent events: replay after `after`, then live events until `run.finished`. |
+| `GET /api/runs/:id/checkpoints` | none | `{ checkpoints }`: checkpoints recorded for the run, oldest first. |
 | `POST /api/runs/:id/pause` | none | `{ run }`. Holds before the next node. |
 | `POST /api/runs/:id/resume` | none | `{ run }`. Continues a paused run. |
 | `POST /api/runs/:id/step` | none | `{ run }`. Runs one node, then pauses again (paused runs only). |

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   Fault,
+  LocalStateStore,
   MemoryRunStore,
   RunManager,
   type EdgeRecord,
@@ -210,6 +211,53 @@ test('pause/resume reject runs that are not active, and recover stops interrupte
 
   await assert.rejects(runs.pause('run-old'), (err: unknown) => err instanceof Fault && err.code === 'run.not_active');
   await assert.rejects(runs.pause('missing'), (err: unknown) => err instanceof Fault && err.code === 'run.not_found');
+});
+
+test('a paused run records checkpoints with state references and emits checkpoint.saved', async () => {
+  const store = new MemoryRunStore();
+  const runs = new RunManager({ store, host });
+  const state = new LocalStateStore({ now: () => 500 });
+  const lease = await state.lease({ scope: 'graph', namespace: 'orders', keys: ['cursor'] });
+  const committed = await state.commit(lease.id, [{ op: 'set', key: 'cursor', value: '991823' }]);
+
+  const started = await runs.start('play', {
+    nodes: [
+      node('a-slow', 'calcExec', { code: 'const end = Date.now() + 60; while (Date.now() < end) {} return 1;' }),
+      node('b', 'calcNumber', { value: 1 }),
+    ],
+    edges: [],
+  });
+  await runs.pause(started.id);
+  await poll(async () => {
+    const run = await runs.get(started.id);
+    return run?.status === 'paused' && run.report?.nodes['a-slow']?.state === 'done';
+  });
+
+  const checkpoint = await runs.addCheckpoint(started.id, {
+    label: 'after a',
+    nodeId: 'a-slow',
+    path: [],
+    states: [{ scope: 'graph', namespace: 'orders', revision: committed.revision }],
+    data: { rows: 10 },
+  });
+  assert.match(checkpoint.id, /^cp-/);
+  const list = await runs.listCheckpoints(started.id);
+  assert.equal(list.length, 1);
+  assert.equal(list[0].label, 'after a');
+  assert.deepEqual(list[0].states, [{ scope: 'graph', namespace: 'orders', revision: 1 }]);
+
+  const events = await runs.events(started.id);
+  const saved = events.find((e) => e.type === 'checkpoint.saved');
+  assert.equal(saved?.data.checkpointId, checkpoint.id);
+  assert.equal(saved?.data.label, 'after a');
+
+  await runs.resume(started.id);
+  assert.equal((await runs.wait(started.id))?.status, 'succeeded');
+  assert.equal((await runs.listCheckpoints(started.id)).length, 1);
+  await assert.rejects(
+    runs.addCheckpoint(started.id),
+    (err: unknown) => err instanceof Fault && err.code === 'run.not_active',
+  );
 });
 
 test('the in-memory store returns copies and keeps events per run', async () => {

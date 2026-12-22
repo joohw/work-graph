@@ -22,6 +22,7 @@ Each event has:
 | Event | Data | When |
 | --- | --- | --- |
 | `run.state` | `{ state }` | A run changes status: `pending`, `running`, `paused`, `stopping`, `stopped`, `succeeded`, `failed`. |
+| `checkpoint.saved` | `{ checkpointId, label?, nodeId?, path?, states, data? }` | The engine persisted a checkpoint for the active run. |
 | `node.state` | `{ key, nodeId, path, state, value?, error?, rootCause?, blockedBy? }` | A node result is recorded in the partial report. |
 | `port.state` | `{ key, nodeId, path, state, value?, error?, rootCause?, blockedBy? }` | A port result is recorded (load keys, block outputs). `key` is `<nodeKey>:<portKey>`. |
 | `run.finished` | `{ ok, status, error? }` | The run reached a terminal status. Last event of a run. |
@@ -34,6 +35,7 @@ Rules:
 - Events are persisted before they are emitted. A client can reload the current run with `GET /api/runs/:id` and ask for events after its last seen `seq`.
 - A run that is stopped or interrupted still emits `run.state` and `run.finished`.
 - `node.state` / `port.state` are emitted as each result settles. A paused run can be inspected from its stored partial report even while a node is running.
+- `checkpoint.saved` reports state references, not a copy of state. State operations and checkpoint rules are in [state.md](state.md).
 
 ## Project events (implemented)
 

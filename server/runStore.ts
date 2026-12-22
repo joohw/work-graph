@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { RunEvent, RunRecord, RunStore } from '../engine';
+import type { RunCheckpoint, RunEvent, RunRecord, RunStore } from '../engine';
 
 const RUN_ID = /^[A-Za-z0-9_-]+$/;
 
@@ -22,6 +22,14 @@ export class FileRunStore implements RunStore {
 
   private eventsPath(id: string): string {
     return path.join(this.dir, `${this.idOf(id)}.events.jsonl`);
+  }
+
+  private checkpointDir(runId: string): string {
+    return path.join(this.dir, 'checkpoints', this.idOf(runId));
+  }
+
+  private checkpointPath(checkpoint: RunCheckpoint): string {
+    return path.join(this.checkpointDir(checkpoint.runId), `${this.idOf(checkpoint.id)}.json`);
   }
 
   async save(run: RunRecord): Promise<void> {
@@ -78,6 +86,35 @@ export class FileRunStore implements RunStore {
       if (event.seq > afterSeq) events.push(event);
     }
     return events.sort((a, b) => a.seq - b.seq);
+  }
+
+  async saveCheckpoint(checkpoint: RunCheckpoint): Promise<void> {
+    const file = this.checkpointPath(checkpoint);
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
+    await fs.writeFile(tmp, `${JSON.stringify(checkpoint, null, 2)}\n`, 'utf8');
+    await fs.rename(tmp, file);
+  }
+
+  async listCheckpoints(runId: string): Promise<RunCheckpoint[]> {
+    let names: string[];
+    try {
+      names = await fs.readdir(this.checkpointDir(runId));
+    } catch (err) {
+      if (isNotFound(err)) return [];
+      throw err;
+    }
+    const ids = names
+      .filter((name) => name.endsWith('.json'))
+      .map((name) => name.slice(0, -'.json'.length))
+      .filter((id) => RUN_ID.test(id));
+    const checkpoints = await Promise.all(
+      ids.map(async (id) => {
+        const text = await fs.readFile(path.join(this.checkpointDir(runId), `${id}.json`), 'utf8');
+        return JSON.parse(text) as RunCheckpoint;
+      }),
+    );
+    return checkpoints.sort((a, b) => a.createdAt - b.createdAt);
   }
 }
 

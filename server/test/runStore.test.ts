@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import type { RunEvent, RunRecord } from '../../engine';
+import type { RunCheckpoint, RunEvent, RunRecord } from '../../engine';
 import { FileRunStore } from '../runStore';
 
 function record(id: string, createdAt: number): RunRecord {
@@ -44,8 +44,28 @@ test('FileRunStore saves, loads, lists and reads events after a sequence number'
     assert.equal((await store.load('run-a'))?.status, 'failed');
     assert.deepEqual((await store.events('run-a')).map((e) => e.seq), [1, 2]);
 
+    const checkpoint: RunCheckpoint = {
+      id: 'cp-1',
+      runId: 'run-a',
+      createdAt: 30,
+      label: 'after parse',
+      nodeId: 'parse',
+      path: ['cluster-1'],
+      states: [{ scope: 'graph', namespace: 'orders', revision: 2 }],
+      data: { rows: 10 },
+    };
+    await store.saveCheckpoint(checkpoint);
+    await store.saveCheckpoint({ ...checkpoint, id: 'cp-2', createdAt: 20, label: 'earlier' });
+    assert.deepEqual(await store.listCheckpoints('run-missing'), []);
+    const checkpoints = await store.listCheckpoints('run-a');
+    assert.deepEqual(checkpoints.map((cp) => cp.id), ['cp-2', 'cp-1']);
+    assert.deepEqual(checkpoints[1], checkpoint);
+    await store.saveCheckpoint({ ...checkpoint, label: 'updated' });
+    assert.equal((await store.listCheckpoints('run-a')).find((cp) => cp.id === 'cp-1')?.label, 'updated');
+
     await assert.rejects(store.load('../escape'), /无效的运行 id/);
     await assert.rejects(store.append(event('a/b', 1)), /无效的运行 id/);
+    await assert.rejects(store.saveCheckpoint({ ...checkpoint, id: '../bad' }), /无效的运行 id/);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
