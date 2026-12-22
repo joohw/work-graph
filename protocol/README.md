@@ -26,6 +26,7 @@ Rules:
 - [events.md](events.md): events from the engine to clients.
 - [lifecycle.md](lifecycle.md): run states, stepping, error tracing.
 - [state.md](state.md): state scopes, leases, stateOps, checkpoints.
+- [flow.md](flow.md): envelopes, artifact refs, channels, backpressure.
 - [conformance/](conformance/README.md): cases every implementation must pass.
 
 ## Versioning

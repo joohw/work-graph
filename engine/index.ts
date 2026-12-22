@@ -1,6 +1,7 @@
 export * from './types';
 export * from './run';
 export * from './state';
+export * from './flow';
 export { runGraph, type RunOptions } from './graph';
 export { applyCommand, type Applied, type Command, type CommandContext, type Point } from './commands';
 export { FORMAT_NAME, FORMAT_VERSION, newId, readGraph } from './document';
