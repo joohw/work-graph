@@ -11,7 +11,7 @@ import {
   transpose,
   trimFloat,
 } from './values';
-import type { Context, PortType, Value } from './types';
+import type { ConnectorRetry, Context, PortType, Value } from './types';
 
 export type Data = Record<string, unknown>;
 
@@ -22,11 +22,6 @@ export type Role = 'compute' | 'connector' | 'load' | 'block' | 'boundaryIn' | '
 export interface InputSpec {
   id: string;
   type: PortType;
-}
-
-export interface ConnectorRetry {
-  maxAttempts: number;
-  backoffMs: number;
 }
 
 // Capability metadata for a connector kind. The authoring surface is still a normal node; the metadata is used by
@@ -59,6 +54,7 @@ export interface KindSpec {
 }
 
 const DRAW_PIXELS = 28 * 28;
+const HTTP_RETRY: ConnectorRetry = { maxAttempts: 3, backoffMs: 250 };
 
 const PORT_TYPES: PortType[] = ['number', 'matrix', 'text', 'any'];
 
@@ -208,7 +204,7 @@ export const KINDS: KindSpec[] = [
       effects: true,
       idempotency: 'key',
       timeoutMs: 10000,
-      retry: { maxAttempts: 3, backoffMs: 250 },
+      retry: HTTP_RETRY,
     },
     compute: (data, inputs, ctx) => {
       const timeoutMs = Math.max(1, Math.round(numberOf(data, 'timeoutMs', 10000)));
@@ -219,6 +215,8 @@ export const KINDS: KindSpec[] = [
         data,
         inputs,
         timeoutMs,
+        retry: HTTP_RETRY,
+        idempotency: 'key',
         ...(ctx.control?.signal ? { signal: ctx.control.signal } : {}),
       });
     },

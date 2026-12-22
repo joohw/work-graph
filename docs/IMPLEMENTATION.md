@@ -74,9 +74,11 @@ This page tracks what is actually implemented in the repository and where the co
   - timeout and `AbortSignal` cancellation kill the worker;
   - maps failures to `worker.*`, `exec.timeout`, `run.cancelled`.
 - `engine/worker-host.mjs`:
-  - sequential task loop; captures console output as `task.log`;
-  - runtime adapters implemented: `http`, `node`, `cli`;
+  - sequential task loop; captures console/stderr output as `task.log`;
+  - runtime adapters implemented: `http`, `node`, `cli`, `python`;
+  - HTTP sends `Idempotency-Key` when the task has one;
   - unknown runtime -> `runtime.unsupported`.
+- Retry/idempotency in `server/connector.ts`: retryable worker failures retry with exponential backoff (cap 30 s), shared `idem-...` key, abort-aware backoff.
 - No worker pool yet: one child process per task.
 - Docs: [protocol/worker.md](../protocol/worker.md).
 
@@ -90,8 +92,8 @@ This page tracks what is actually implemented in the repository and where the co
 
 ## Not implemented yet
 
-- Connector automatic retries/backoff, idempotency enforcement, secret providers/references, batch/stream connector lifecycle (`poll`, `ack`, checkpoint-bound offsets`).
-- Worker pools, long-lived workers, registration/heartbeat/drain, concurrency limits, container/Kubernetes and cloud-function backends, Python runtime.
+- Connector secret providers/references, batch/stream connector lifecycle (`poll`, `ack`, checkpoint-bound offsets), automatic retry metadata for connector kinds beyond `httpRequest`.
+- Worker pools, long-lived workers, registration/heartbeat/drain, concurrency limits, container/Kubernetes and cloud-function backends, Python worker pooling.
 - FlowChannel integration into engine execution; streaming credits/acks, watermarks, dead-letter, order by partition.
 - File/object artifact store (only in-memory artifact store exists).
 - Checkpoint restore/rollback, node-level retry in place, effectful replay confirmation.
@@ -100,8 +102,8 @@ This page tracks what is actually implemented in the repository and where the co
 
 ## Suggested next slices
 
-1. Connector runtime features: retry/backoff policy wiring, idempotency key generation, secretRef resolution, error classification verification.
-2. Worker pooling/profile registry while keeping `runWorkerTask` as the single-task interface; add Python/container adapter behind the same protocol.
+1. Secret provider + `secretRefs` resolution, without writing secrets into graph documents or logs.
+2. Worker profile registry/pooling while keeping `runWorkerTask` as the single-task interface; add container/function adapters behind the same protocol.
 3. State-bound connector lifecycle: lease in task assignment, stateOps/checkpoint messages, resume support.
 4. Flow integration: batch mode node execution, channel wiring/stats in run events, artifact file store.
 5. UI: run control/history/trace/checkpoint views using `/api/runs*`.

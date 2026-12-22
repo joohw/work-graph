@@ -39,6 +39,8 @@ interface ConnectorRequest {
   inputs: Value[];
   timeoutMs: number;
   signal?: AbortSignal;
+  retry?: { maxAttempts: number; backoffMs: number };
+  idempotency?: 'none' | 'key' | 'natural';
 }
 
 interface ConnectorRuntime {
@@ -47,6 +49,19 @@ interface ConnectorRuntime {
 ```
 
 `Context.runConnector` delegates to `ConnectorRuntime.run`. The runtime returns an engine `Value` (finite number, text, or matrix) or throws a `Fault` with a connector error code.
+
+## Retry and idempotency
+
+`ProcessConnectorRuntime` applies `ConnectorRequest.retry`:
+
+- `maxAttempts` (default 1) includes the first attempt.
+- Only worker errors marked `retryable: true` are retried. Non-retryable errors (for example `connector.config`, HTTP 404) fail on the first attempt.
+- Backoff is exponential: `backoffMs * 2^(attempt-1)`, capped at 30 seconds.
+- `AbortSignal` during backoff rejects immediately with `run.cancelled`.
+- All attempts of one request share a generated `idempotencyKey = idem-...` unless `idempotency: "none"`.
+- The HTTP worker sends the key as the `Idempotency-Key` header unless the request already supplies that header (case-insensitive).
+
+Target work still includes secret references, connector pools, and idempotency enforcement on sinks beyond the request header.
 
 ## Implemented connector: `httpRequest`
 
@@ -60,7 +75,8 @@ interface ConnectorRuntime {
 | Effects | true |
 | Idempotency metadata | `key` |
 | Default timeout | 10000 ms (clamped to at least 1 ms) |
-| Default retry metadata | 3 attempts, 250 ms backoff (metadata only; automatic retry is not wired yet) |
+| Default retry | 3 attempts, 250 ms backoff; wired in `ProcessConnectorRuntime` for retryable errors |
+| Idempotency | Generated key shared by all attempts and sent as `Idempotency-Key` when absent |
 
 `defaultData`:
 
@@ -83,6 +99,7 @@ Execution semantics:
 - Body: `data.body` if non-empty, otherwise the first text input. The body is sent only for methods other than `GET` and `HEAD`.
 - The response body is returned as the text on output `out`; `http_status` is available as a worker metric.
 - Runtime: local process worker (`server/connector.ts` -> `engine/worker.ts` -> `engine/worker-host.mjs`). Configuration errors fail before network I/O.
+- Retryable responses/errors (HTTP 429, 5xx, network failure, timeout) are retried up to the configured attempts with exponential backoff; each attempt uses the same idempotency key.
 
 Error mapping:
 
@@ -103,6 +120,7 @@ Error mapping:
 - The local process worker is trusted code, not a sandbox. It runs in the server's environment with normal Node permissions.
 - HTTP requests are not SSRF-filtered; only use URLs the local operator trusts. Container/network-isolated workers are target work.
 - Secret references and a secret provider are not implemented yet. Do not put credentials in `headers`/`body` in shared documents; use a worker/runtime secret mechanism when added.
-- Automatic retry/backoff and idempotency enforcement are metadata only in this step; run-level `retry` re-runs the graph snapshot.
-- Connector nodes currently run in value mode. Flow/batch/stream connector lifecycle (`poll`, `ack`, `checkpoint`) is target work.
+- Idempotency is a request header contract; sinks/services must honor it. The runtime does not retry non-retryable errors or enforce exactly-once delivery.
+- `secretRefs` and `retry` metadata exist on connector kinds. Runtime consumes `retry` through `ConnectorRequest`; `secretRefs` is not consumed yet.
+- Connector nodes currently run in value mode. Flow/batch/stream connector lifecycle (`poll`, `ack`, `checkpoint`) and StateStore lease binding are target work.
 - The worker process is started per task. Persistent worker pools, concurrency limits, registration, and heartbeats are target work (see [worker.md](worker.md)).

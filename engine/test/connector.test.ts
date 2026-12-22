@@ -58,6 +58,8 @@ test('httpRequest is a connector kind that delegates to the runtime with its dat
   assert.equal(calls[0].timeoutMs, 1234);
   assert.deepEqual(calls[0].inputs, ['7']);
   assert.equal(calls[0].data.url, 'https://example.test/api');
+  assert.equal(calls[0].retry?.maxAttempts, 3);
+  assert.equal(calls[0].idempotency, 'key');
 });
 
 test('a connector node fails when no connector runtime is available', async () => {

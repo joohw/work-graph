@@ -43,6 +43,7 @@ interface WorkerTask {
 - `config` contains no secrets and no runtime state.
 - `runtime.kind` selects the adapter inside the worker host.
 - `timeoutMs` is enforced by the client (`runWorkerTask`) by killing the worker process. The default is 30 seconds if neither the task nor caller supplies one.
+- `idempotencyKey` is passed to the worker; the HTTP adapter sends it as `Idempotency-Key` when absent.
 - A future worker receives a scoped state lease and secret references; those are not wired into task assignment yet.
 
 ## Messages
@@ -136,6 +137,25 @@ return inputs[0] * 2;
 - Compile errors are reported as `exec.error`.
 - This is trusted code execution, not a sandbox.
 
+### `python`
+
+Runs Python code that defines `def main(inputs, config): ...`:
+
+```python
+# config.code
+def main(inputs, config):
+    print("working")
+    return inputs[0] * 2
+```
+
+- Interpreter: `config.python` if given, else `WORK_GRAPH_PYTHON`, else `python` on Windows / `python3` elsewhere.
+- The wrapper reads `{ code, inputs, config }` as JSON on stdin, executes the module in `exec` mode, calls `main(inputs, config)`, and prints a single JSON result on stdout.
+- The returned JSON value must be a finite number, string, or matrix. `None`, booleans, objects -> `exec.bad_value`.
+- User `print` output is redirected to stderr and captured as `task.log` at info level.
+- Exceptions -> `exec.error`; line is the last user-code line from the traceback when available.
+- The child process is killed on `task.timeoutMs`; launch failure -> `runtime.unavailable`.
+- This is trusted local code, not a sandbox.
+
 ### `cli`
 
 Runs an argv command without a shell:
@@ -153,7 +173,6 @@ Runs an argv command without a shell:
 
 ### Not implemented runtime adapters
 
-- `python` (and other language runtimes)
 - `container` (Docker/Podman/Kubernetes)
 - `function` (cloud functions)
 - Worker profile matching by `requires` / labels / secret scopes
@@ -180,5 +199,6 @@ Those currently return `runtime.unsupported` from the local host. See [connector
 | `exec.timeout` | Task exceeded its timeout and was killed. |
 | `run.cancelled` | Task was aborted by cancellation. |
 | `runtime.unsupported` | Worker host does not implement the requested runtime kind. |
-| `exec.no_return` / `exec.bad_value` / `exec.error` | Node adapter result/code errors. |
+| `runtime.unavailable` | Required interpreter/executable (for example Python) could not be started. |
+| `exec.no_return` / `exec.bad_value` / `exec.error` | Node/Python adapter result/code errors. |
 | `connector.config` / `connector.network` / `connector.http_status` / `connector.rate_limited` / `connector.bad_output` | Connector runtime errors (see [connector.md](connector.md)). |

@@ -86,6 +86,11 @@ export interface Host {
 
 export type RunMode = 'play' | 'test';
 
+export interface ConnectorRetry {
+  maxAttempts: number;
+  backoffMs: number;
+}
+
 // What a connector node asks a runtime to execute. The engine does not know drivers or transports; it only passes
 // validated configuration and input values through the context.
 export interface ConnectorRequest {
@@ -96,6 +101,8 @@ export interface ConnectorRequest {
   inputs: Value[];
   timeoutMs: number;
   signal?: AbortSignal;
+  retry?: ConnectorRetry;
+  idempotency?: 'none' | 'key' | 'natural';
 }
 
 export interface ConnectorRuntime {

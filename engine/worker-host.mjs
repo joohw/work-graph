@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import readline from 'node:readline';
 import { promisify } from 'node:util';
@@ -8,6 +8,37 @@ const execFileAsync = promisify(execFile);
 const PROTOCOL = 'wg-worker/0';
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const seqs = new Map();
+
+// Runs Python code that defines `def main(inputs, config)`. User prints go to stderr; the final JSON goes to stdout.
+const PY_WRAPPER = `
+import sys, json, traceback
+req = json.loads(sys.stdin.read())
+code = req.get("code", "")
+inputs = req.get("inputs", [])
+config = req.get("config", {})
+real_stdout = sys.stdout
+sys.stdout = sys.stderr
+try:
+    ns = {"__name__": "__work_graph__"}
+    exec(compile(code, "<work-graph>", "exec"), ns)
+    main = ns.get("main")
+    if not callable(main):
+        raise RuntimeError("Python 代码需要定义 def main(inputs, config)")
+    value = main(inputs, config)
+    result = {"ok": True, "value": value}
+except BaseException as exc:
+    line = None
+    for frame in traceback.extract_tb(exc.__traceback__):
+        if frame.filename == "<work-graph>":
+            line = frame.lineno
+    result = {"ok": False, "code": "exec.error", "message": str(exc), "line": line}
+finally:
+    sys.stdout = real_stdout
+try:
+    print(json.dumps(result, ensure_ascii=False))
+except TypeError as exc:
+    print(json.dumps({"ok": False, "code": "exec.bad_value", "message": "返回值无法序列化为 JSON：" + str(exc)}))
+`;
 
 class TaskError extends Error {
   constructor(code, message, { retryable = false, line } = {}) {
@@ -104,6 +135,12 @@ async function runHttp(task, config) {
       if (typeof value === 'string') headers[key] = value;
     }
   }
+  if (
+    task.idempotencyKey &&
+    !Object.keys(headers).some((key) => key.toLowerCase() === 'idempotency-key')
+  ) {
+    headers['Idempotency-Key'] = task.idempotencyKey;
+  }
   let body;
   if (typeof config.body === 'string' && config.body !== '') body = config.body;
   else if (typeof task.inputs?.[0] === 'string' && task.inputs[0] !== '') body = task.inputs[0];
@@ -169,11 +206,100 @@ async function runCli(task, config) {
   } catch (err) {
     if (err && err.killed) throw new TaskError('exec.timeout', '命令执行超时', { retryable: true });
     if (err instanceof Error) {
-      const code = typeof err.code === 'number' ? err.code : err.code;
-      throw new TaskError('exec.error', `${err.message}${code !== undefined ? ` (${code})` : ''}`);
+      const code = err.code;
+      throw new TaskError('exec.error', `${err.message}${code !== undefined ? ` (${String(code)})` : ''}`);
     }
     throw new TaskError('exec.error', String(err));
   }
+}
+
+function runPython(task, config) {
+  return new Promise((resolve, reject) => {
+    if (typeof config.code !== 'string' || !config.code.trim()) {
+      reject(new TaskError('exec.error', 'python 运行时需要 config.code'));
+      return;
+    }
+    const python =
+      typeof config.python === 'string' && config.python.trim()
+        ? config.python.trim()
+        : process.env.WORK_GRAPH_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+    const timeout = typeof task.timeoutMs === 'number' && task.timeoutMs > 0 ? task.timeoutMs : 30000;
+    const child = spawn(python, ['-u', '-c', PY_WRAPPER], { stdio: ['pipe', 'pipe', 'pipe'], env: process.env });
+    let stdout = '';
+    let stderr = '';
+    let timedOut = false;
+    let settled = false;
+    const finish = (fn) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fn();
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill();
+    }, timeout);
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk;
+    });
+    child.on('error', (err) => {
+      finish(() =>
+        reject(
+          new TaskError(
+            'runtime.unavailable',
+            `无法启动 Python（${python}）：${err instanceof Error ? err.message : String(err)}`,
+          ),
+        ),
+      );
+    });
+    child.on('close', (code) => {
+      finish(() => {
+        if (timedOut) {
+          reject(new TaskError('exec.timeout', `执行超过 ${timeout} 毫秒，已停止`, { retryable: true }));
+          return;
+        }
+        if (stderr.trim()) {
+          for (const line of stderr.split(/\r?\n/)) {
+            if (line.trim()) writeMessage(task.taskId, 'task.log', { level: 'info', message: line });
+          }
+        }
+        const text = stdout.trim();
+        if (!text) {
+          reject(new TaskError('exec.error', `Python 未返回结果（退出码 ${code ?? 'unknown'}）`));
+          return;
+        }
+        let reply;
+        try {
+          reply = JSON.parse(text);
+        } catch {
+          reject(new TaskError('worker.bad_output', 'Python 返回了非 JSON 结果'));
+          return;
+        }
+        if (!reply || reply.ok !== true) {
+          reject(
+            new TaskError(
+              typeof reply?.code === 'string' ? reply.code : 'exec.error',
+              typeof reply?.message === 'string' ? reply.message : 'Python 执行失败',
+              { ...(typeof reply?.line === 'number' ? { line: reply.line } : {}) },
+            ),
+          );
+          return;
+        }
+        if (!isValue(reply.value)) {
+          reject(new TaskError('exec.bad_value', '返回值必须是数字、文字或矩阵'));
+          return;
+        }
+        resolve({ outputs: { out: reply.value } });
+      });
+    });
+    child.stdin.on('error', () => {});
+    child.stdin.end(JSON.stringify({ code: config.code, inputs: Array.isArray(task.inputs) ? task.inputs : [], config }));
+  });
 }
 
 async function handleTask(task) {
@@ -201,6 +327,7 @@ async function handleTask(task) {
     if (kind === 'http') result = await runHttp(task, config);
     else if (kind === 'node') result = await runNode(task, config);
     else if (kind === 'cli') result = await runCli(task, config);
+    else if (kind === 'python') result = await runPython(task, config);
     else throw new TaskError('runtime.unsupported', `不支持的 Worker 运行时：${String(kind)}`);
     writeMessage(taskId, 'task.completed', {
       outputs: result.outputs ?? {},

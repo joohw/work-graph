@@ -238,17 +238,6 @@ export function runWorkerTask(task: WorkerTask, options: WorkerRunOptions = {}):
     });
     child.on('close', (code, signal) => {
       if (settled) return;
-      // Allow the stdout data handler to process a final line that arrived with the close event.
-      if (buffer.trim()) {
-        // No trailing newline: protocol output is malformed or truncated.
-        finish({
-          taskId: task.taskId,
-          status: 'failed',
-          logs,
-          error: { code: 'worker.crashed', message: `Worker 在返回结果前退出（${code ?? signal ?? 'unknown'}）`, retryable: true },
-        });
-        return;
-      }
       finish({
         taskId: task.taskId,
         status: 'failed',
