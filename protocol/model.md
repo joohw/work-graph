@@ -116,6 +116,7 @@ Computing kinds (v0):
 | `calcFormat` | `in`: number | `out`: text | `precision`, `grouping` |
 | `calcDelay` | `in`: any | `out`: any | `ms` |
 | `calcExec` | variadic `any` | `out`: any | `code`, `timeoutMs` |
+| `preview` | `in`: text | none (sink) | `label`, `format` (`markdown` \| `text` \| `html`) |
 
 Connector kinds (role `connector`, see [connector.md](connector.md)):
 

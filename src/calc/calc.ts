@@ -18,6 +18,7 @@ export const CALC_ACTIVATE = 'calcActivate';
 export const CALC_DRAW = 'calcDraw';
 export const CALC_LOAD = 'calcLoad';
 export const CALC_ARGMAX = 'calcArgmax';
+export const PREVIEW = 'preview';
 export const CALC_TEST_INPUT = 'calcTestInput';
 
 export interface NumberData {
@@ -38,6 +39,13 @@ export interface TestInputData {
 export interface FormatData {
   precision: number;
   grouping: boolean;
+}
+
+export type PreviewFormat = 'markdown' | 'text' | 'html';
+
+export interface PreviewData {
+  label?: string;
+  format?: PreviewFormat;
 }
 
 export interface DelayData {
@@ -177,6 +185,7 @@ export const NODE_KINDS: NodeKind[] = [
   { type: CALC_NUMBER, label: '数字', inputs: 'none', palette: true, defaultData: { label: '数字', value: 1, initial: 1 } },
   { type: CALC_ADD, label: '加法', inputs: 'multi', palette: true, defaultData: {} },
   { type: CALC_FORMAT, label: '格式化', inputs: 'single', palette: true, defaultData: { precision: 2, grouping: true } },
+  { type: PREVIEW, label: '预览', inputs: 'single', palette: true, defaultData: { label: '预览', format: 'markdown' } },
   { type: CALC_DELAY, label: '延迟', inputs: 'single', palette: true, defaultData: { label: '延迟', ms: 1000 } },
   {
     type: CALC_EXEC,

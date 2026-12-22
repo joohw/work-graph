@@ -12,13 +12,22 @@ A comprehensive LLM evaluation workflow: one benchmark prompt → three model ca
 ## Flow
 
 ```text
-评测题目 + 期望答案 + 模型 ID (fast-1 / balanced-1 / reasoning-1)
+评测题目 + 期望答案 + 模型 ID (deepseek-v4.1-flash / glm-5.3 / kimi-k3)
                  │
                  ├─> 模型基准子图 benchFast      ─> 回答 + 得分 ─┐
-                 ├─> 模型基准子图 benchBalanced  ─> 回答 + 得分 ─┼─> 得分合计 -> 平均分 -> 平均分输出
+                 ├─> 模型基准子图 benchBalanced  ─> 回答 + 得分 ─┼─> 汇总与排行榜（Exec 输出 HTML）-> 预览（HTML）
                  └─> 模型基准子图 benchReasoning ─> 回答 + 得分 ─┘
-                                                    └─> 模型名 + 得分 -> 排行榜 -> 排行榜输出
 ```
+
+`leaderboard` 现在一个节点同时计算平均分和排名，并直接返回 HTML：
+
+```html
+<h3>大模型基准评测</h3>
+<p><strong>平均分：</strong>61.7</p>
+<table>...</table>
+```
+
+`previewReport` 是 `preview` 节点（格式选择 HTML），不需要出口/边界节点，作为当前图的展示终点。
 
 Inside `model-benchmark.wg.json`:
 
@@ -53,13 +62,13 @@ Mock model answers:
 - `glm-5.3` -> `17 × 23 = 391，所以最终答案是 391。` (contains, 85)
 - `kimi-k3` -> `大约 400` (partial, 0)
 
-Then open the **大模型基准评测** example in the app and press 播放. Expected report:
+Then open the **大模型基准评测** example in the app and press 播放. Expected report (rendered inside the `评测报告` preview node):
 
 - average: `61.7`
-- leaderboard:
-  - `1. deepseek-v4.1-flash — 100.0`
-  - `2. glm-5.3 — 85.0`
-  - `3. kimi-k3 — 0.0`
+- table rows:
+  - `1 | deepseek-v4.1-flash | 100.0`
+  - `2 | glm-5.3 | 85.0`
+  - `3 | kimi-k3 | 0.0`
 
 ## Use real models with an OpenCode key
 
@@ -93,10 +102,11 @@ The example models are `deepseek-v4.1-flash`, `glm-5.3`, and `kimi-k3`; all thre
 
 Note: on a simple arithmetic task the real models may all score 100; the example demonstrates the wiring/scoring flow. Change the prompt/expected pair or add more tasks to get a more discriminating benchmark.
 
-To benchmark more models, duplicate one branch (`model*` source + `bench*` graphRef edges) and update the `leaderboard` node edges plus `modelCount`. To benchmark multiple prompts, create one module instance per prompt/model pair and feed their scores into an aggregator; nested/looping evaluation is not part of the current engine.
+To benchmark more models, duplicate one branch (`model*` source + `bench*` graphRef edges) and add the model name + score wires to the `leaderboard` node; the HTML summary calculates the average from the number of input pairs automatically. To benchmark multiple prompts, create one module instance per prompt/model pair and feed their scores into a summary node; nested/looping evaluation is not part of the current engine.
 
 ## Limits
 
 - This example measures one prompt per model for clarity. It is not a statistical benchmark suite or a judge-model evaluation.
+- The report node renders an HTML fragment (`h3`, paragraph, table) inside a sandboxed `preview` iframe; scripts are blocked and Markdown/plain-text/HTML modes can be selected on any `preview` node.
 - Latency/token usage from the OpenAI response are not consumed by the current numeric score node; add a `parse`/`calcExec` branch if you want to extract `usage` or `created` data.
 - `httpRequest` retries retryable HTTP/network failures (3 attempts, 250 ms base backoff) and sends an idempotency key header; see `protocol/connector.md`.

@@ -51,6 +51,19 @@ This page tracks what is actually implemented in the repository and where the co
 - Docs: [protocol/flow.md](../protocol/flow.md).
 - Not wired into graph execution yet; current node execution is still value-mode.
 
+### Preview / render node
+
+- New node kind `preview`: one text input, no output handle (sink), `data.format` = `markdown | text | html`.
+- `src/PreviewNode.tsx` renders:
+  - `text`: `<pre>` with preserved whitespace and scrolling;
+  - `markdown` / `html`: sandboxed `iframe` (`sandbox=""`, `srcDoc`) with base typing styles;
+  - empty state when disconnected/no value.
+- `src/preview.ts`: dependency-free Markdown renderer (headings, paragraphs, lists, blockquotes, fenced code, tables, inline emphasis/code/links) escaping raw HTML; HTML mode blocks scripts through the iframe sandbox; full HTML documents are passed through as-is.
+- `engine/registry.ts`: `preview` kind (`role: 'preview'`, fixed `text` input, passthrough compute for the report value).
+- `src/calc/calc.ts`, `src/calc/PixelIcon.tsx`, `src/nodeTypes.ts`: palette entry, icon, node component registration.
+- Tests: `src/preview.test.ts`, `engine/test/preview.test.ts`.
+- `examples/llm-benchmark` now uses one `calcExec` summary node (`leaderboard`) that computes average + ranking and returns HTML, wired directly to `previewReport` (`preview`, `format: html`). No boundaryOut/out nodes are needed for top-level reports.
+
 ### Connector kind and HTTP connector
 
 - `engine/registry.ts`:

@@ -11,7 +11,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "check": "tsc --noEmit && tsc --noEmit -p tsconfig.server.json",
-    "test": "node --import tsx --test engine/test/*.test.ts src/graph/*.test.ts server/test/*.test.ts",
+    "test": "node --import tsx --test engine/test/*.test.ts src/*.test.ts src/graph/*.test.ts server/test/*.test.ts",
     "llm-benchmark-server": "node scripts/llm-benchmark-server.mjs",
     "opencode-gateway": "node scripts/opencode-gateway.mjs"
   },

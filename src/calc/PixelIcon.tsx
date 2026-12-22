@@ -15,6 +15,7 @@ import {
   CALC_MATRIX,
   CALC_NUMBER,
   CALC_TRANSPOSE,
+  PREVIEW,
 } from './calc';
 
 // Each icon is a 7×7 grid; '#' is a lit pixel. Every node kind has its own pattern.
@@ -36,6 +37,7 @@ const ICON_ROWS: Record<string, string[]> = {
   [BOUNDARY_IN]: ['#......', '#....#.', '#...##.', '#######', '#...##.', '#....#.', '#......'],
   [BOUNDARY_OUT]: ['......#', '.#....#', '.##...#', '#######', '.##...#', '.#....#', '......#'],
   [GRAPH_REF]: ['#######', '#.....#', '#.###.#', '#.#.#.#', '#.###.#', '#.....#', '#######'],
+  [PREVIEW]: ['#######', '#.....#', '#.###.#', '#.#.#.#', '#.###.#', '#.....#', '#.###.#'],
 };
 
 // Pixel icon for a node kind. Renders nothing for a kind without an icon.

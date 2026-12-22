@@ -101,13 +101,13 @@ test('the LLM benchmark example runs against the local mock model server', async
     assert.equal(report.nodes['benchFast/score']?.value, 100);
     assert.equal(report.nodes['benchBalanced/score']?.value, 85);
     assert.equal(report.nodes['benchReasoning/score']?.value, 0);
-    assert.equal(report.nodes.sumScores?.value, 185);
-    assert.equal(report.nodes.avgScore?.value, 61.7);
-    assert.equal(report.nodes.outAvg?.value, '61.7');
-    assert.equal(
-      report.nodes.outLeaderboard?.value,
-      '1. deepseek-v4.1-flash — 100.0\n2. glm-5.3 — 85.0\n3. kimi-k3 — 0.0',
-    );
+    const html = String(report.nodes.previewReport?.value ?? '');
+    assert.equal(html, report.nodes.leaderboard?.value);
+    assert.match(html, /<h3>大模型基准评测<\/h3>/);
+    assert.match(html, /<strong>平均分：<\/strong>61\.7/);
+    assert.match(html, /<td>1<\/td><td>deepseek-v4\.1-flash<\/td><td>100\.0<\/td>/);
+    assert.match(html, /<td>2<\/td><td>glm-5\.3<\/td><td>85\.0<\/td>/);
+    assert.match(html, /<td>3<\/td><td>kimi-k3<\/td><td>0\.0<\/td>/);
     assert.equal(report.ports['benchFast:scoreOut']?.value, 100);
 
     const moduleRaw = JSON.parse(fs.readFileSync(path.join(DIR, 'model-benchmark.wg.json'), 'utf8')) as unknown;
@@ -125,7 +125,7 @@ test('the LLM benchmark layouts name the example nodes', () => {
   };
   assert.equal(main.format, 'work-graph-layout');
   assert.equal(main.version, 1);
-  for (const id of ['prompt', 'expected', 'benchFast', 'benchBalanced', 'benchReasoning', 'leaderboard', 'outAvg', 'outLeaderboard']) {
+  for (const id of ['prompt', 'expected', 'benchFast', 'benchBalanced', 'benchReasoning', 'leaderboard', 'previewReport']) {
     assert.ok(main.positions[id], `main layout should position ${id}`);
     assert.ok(Number.isFinite(main.positions[id].x));
     assert.ok(Number.isFinite(main.positions[id].y));

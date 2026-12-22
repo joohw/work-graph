@@ -2,73 +2,53 @@
   "format": "work-graph-layout",
   "version": 1,
   "positions": {
-    "avgFormat": {
-      "x": 1374,
-      "y": -150
-    },
-    "avgScore": {
-      "x": 1018,
-      "y": -150
-    },
     "benchBalanced": {
-      "x": 356,
-      "y": -18
+      "x": -226,
+      "y": -42
     },
     "benchFast": {
-      "x": 356,
-      "y": -150
+      "x": -226,
+      "y": -174
     },
     "benchReasoning": {
-      "x": 356,
-      "y": 114
+      "x": -226,
+      "y": 90
     },
     "expected": {
-      "x": 0,
-      "y": 303
+      "x": -582,
+      "y": 338
     },
     "leaderboard": {
-      "x": 662,
-      "y": -38
+      "x": 239,
+      "y": 15
     },
     "modelBalanced": {
-      "x": 0,
-      "y": 454
-    },
-    "modelCount": {
-      "x": 21,
-      "y": 756
+      "x": -582,
+      "y": 489
     },
     "modelFast": {
-      "x": 0,
-      "y": 1
+      "x": -582,
+      "y": 36
     },
     "modelReasoning": {
-      "x": 0,
-      "y": 605
+      "x": -582,
+      "y": 640
     },
     "note-goal": {
-      "x": 0,
-      "y": -150
+      "x": -582,
+      "y": -174
     },
     "note-report": {
-      "x": 0,
-      "y": 875
-    },
-    "outAvg": {
-      "x": 1684,
-      "y": -150
-    },
-    "outLeaderboard": {
-      "x": 1088,
-      "y": 40
+      "x": -582,
+      "y": 791
     },
     "prompt": {
-      "x": 0,
-      "y": 152
+      "x": -582,
+      "y": 187
     },
-    "sumScores": {
-      "x": 692,
-      "y": -150
+    "previewReport": {
+      "x": 420,
+      "y": -62
     }
   }
 }

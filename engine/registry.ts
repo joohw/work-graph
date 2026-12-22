@@ -17,7 +17,7 @@ export type Data = Record<string, unknown>;
 
 // What a kind does in a run. Compute kinds have ports and a compute function. The other roles are handled by the
 // graph runner: a load node has one output per key, a block runs an inner graph, boundary nodes are its ports.
-export type Role = 'compute' | 'connector' | 'load' | 'block' | 'boundaryIn' | 'boundaryOut' | 'testInput' | 'note';
+export type Role = 'compute' | 'connector' | 'load' | 'block' | 'boundaryIn' | 'boundaryOut' | 'testInput' | 'note' | 'preview';
 
 export interface InputSpec {
   id: string;
@@ -220,6 +220,13 @@ export const KINDS: KindSpec[] = [
         ...(ctx.control?.signal ? { signal: ctx.control.signal } : {}),
       });
     },
+  },
+  {
+    type: 'preview',
+    role: 'preview',
+    inputs: [{ id: 'in', type: 'text' }],
+    defaultData: { label: '预览', format: 'markdown' },
+    compute: (_data, [value]) => value,
   },
   {
     type: 'cluster',

@@ -1,0 +1,52 @@
+import { useContext } from 'react';
+import { Handle, Position, type NodeProps } from '@xyflow/react';
+import { CalcContext } from './calc/context';
+import { displayValue, PREVIEW, type PreviewData, type PreviewFormat } from './calc/calc';
+import { NodeError } from './calc/CalcNodes';
+import { PixelIcon } from './calc/PixelIcon';
+import { isPreviewFormat, previewDocumentHtml } from './preview';
+
+// 预览: renders a text input as Markdown, plain text, or HTML. It is a sink node (no output handle) and uses a
+// sandboxed iframe for Markdown/HTML so scripts and page styles stay isolated.
+export function PreviewNode({ id, data }: NodeProps) {
+  const { values, updateNode } = useContext(CalcContext);
+  const d = data as Partial<PreviewData>;
+  const format: PreviewFormat = isPreviewFormat(d.format) ? d.format : 'markdown';
+  const raw = values[id];
+  const text = raw === undefined ? undefined : typeof raw === 'string' ? raw : displayValue(raw);
+
+  return (
+    <div className="calc-node preview-node">
+      <Handle id="in" className="calc-slot" type="target" position={Position.Left} />
+      <div className="preview-head">
+        <span className="calc-title">
+          <PixelIcon kind={PREVIEW} />
+          {d.label ?? '预览'}
+        </span>
+        <select
+          className="nodrag calc-input preview-format"
+          aria-label="预览格式"
+          value={format}
+          onChange={(event) => updateNode(id, { format: event.target.value })}
+        >
+          <option value="markdown">Markdown</option>
+          <option value="text">纯文本</option>
+          <option value="html">HTML</option>
+        </select>
+      </div>
+      {text === undefined || text === '' ? (
+        <div className="preview-empty">{text === '' ? '（空）' : '连接文本节点后显示预览'}</div>
+      ) : format === 'text' ? (
+        <pre className="preview-text">{text}</pre>
+      ) : (
+        <iframe
+          className="preview-frame"
+          title={`${d.label ?? '预览'}内容`}
+          sandbox=""
+          srcDoc={previewDocumentHtml(text, format)}
+        />
+      )}
+      <NodeError id={id} />
+    </div>
+  );
+}
