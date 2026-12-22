@@ -57,6 +57,7 @@ import {
   type GraphDocument,
 } from './graph/store';
 import { EXAMPLES } from './examples';
+import { lastRunKey, loadLastRun, saveLastRun, clearLastRun } from './graph/lastRun';
 import { loadViewport, saveViewport, viewportKey } from './graph/viewport';
 import { PixelIcon } from './calc/PixelIcon';
 import { copyNodes, pasteClipboard, type Clipboard } from './graph/clipboard';
@@ -304,17 +305,23 @@ function Editor() {
     setFailed(NO_IDS);
   }, [clearTimers]);
 
-  // Editing the graph (wires, nodes, settings, Undo/Redo) invalidates the last run's displayed values. A disconnected
-  // exit or changed node must not keep stale data from an earlier run.
-  const resultSignature = useRef(rootSignature);
-  useEffect(() => {
-    if (resultSignature.current === rootSignature) return;
-    resultSignature.current = rootSignature;
-    clearRun();
-  }, [rootSignature, clearRun]);
-
   // Project folder owned by the backend: autosaves the top graph and reloads it when it changes on disk.
   const project = useProject({ doc: root, setDoc: setRoot, onDocumentReplaced: clearRun });
+  // The latest result is cached per project graph, so refreshing/reopening the graph restores the display state
+  // while an edit that changes the document still invalidates it.
+  const runStorageKey = useMemo(() => lastRunKey(project.path, project.active), [project.path, project.active]);
+  const resultSignature = useRef<string | null>(null);
+  useEffect(() => {
+    const token = `${runStorageKey}::${rootSignature}`;
+    if (resultSignature.current === token) return;
+    resultSignature.current = token;
+    clearRun();
+    const saved = loadLastRun(runStorageKey, rootSignature);
+    if (!saved) return;
+    setValues(saved.result.values ?? {});
+    setErrors(saved.result.errors ?? {});
+    setFailed(new Set(saved.result.failed ?? []));
+  }, [rootSignature, runStorageKey, clearRun]);
   // Switching the graph file closes its clusters.
   useEffect(() => setScope([]), [project.active]);
   const projectView = useMemo(
@@ -364,6 +371,7 @@ function Editor() {
       return;
     }
     if (seq !== runSeq.current) return;
+    saveLastRun(runStorageKey, { signature: rootSignature, mode, at: Date.now(), result });
     setExecuting(NO_IDS);
     const { values: results, timing, errors: failures } = result;
     const failedKeys = new Set(result.failed ?? []);
@@ -385,7 +393,7 @@ function Editor() {
         setCounting((c) => without(c, id));
       });
     }
-  }, [root, clearTimers, clearRun]);
+  }, [root, clearTimers, clearRun, rootSignature, runStorageKey]);
 
   useEffect(() => clearTimers, [clearTimers]);
 
@@ -626,8 +634,9 @@ function Editor() {
 
   const reset = useCallback(() => {
     clearRun();
+    clearLastRun(runStorageKey);
     setRoot((d) => resetDocument(d));
-  }, [setRoot, clearRun]);
+  }, [setRoot, clearRun, runStorageKey]);
 
   // Importing replaces the whole document after the user confirms; the file must be a valid work-graph document.
   const onImportFile = useCallback(
