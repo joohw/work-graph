@@ -97,7 +97,7 @@ This page tracks what is actually implemented in the repository and where the co
   - maps failures to `worker.*`, `exec.timeout`, `run.cancelled`.
 - `engine/worker-host.mjs`:
   - sequential task loop; captures console/stderr output as `task.log`;
-  - runtime adapters implemented: `http`, `node`, `cli`, `python`;
+  - runtime adapters implemented: `http`, `node`, `cli`;
   - HTTP sends `Idempotency-Key` when the task has one;
   - unknown runtime -> `runtime.unsupported`.
 - Retry/idempotency in `server/connector.ts`: retryable worker failures retry with exponential backoff (cap 30 s), shared `idem-...` key, abort-aware backoff.
@@ -128,7 +128,7 @@ This page tracks what is actually implemented in the repository and where the co
 ## Not implemented yet
 
 - Connector secret providers/references, batch/stream connector lifecycle (`poll`, `ack`, checkpoint-bound offsets), automatic retry metadata for connector kinds beyond `httpRequest`.
-- Worker pools, long-lived workers, registration/heartbeat/drain, concurrency limits, container/Kubernetes and cloud-function backends, Python worker pooling.
+- Worker pools, long-lived workers, registration/heartbeat/drain, concurrency limits, container/Kubernetes and cloud-function backends.
 - FlowChannel integration into engine execution; streaming credits/acks, watermarks, dead-letter, order by partition.
 - File/object artifact store (only in-memory artifact store exists).
 - Checkpoint restore/rollback, node-level retry in place, effectful replay confirmation.

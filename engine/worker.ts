@@ -7,7 +7,7 @@ import { Fault, messageOf } from './types';
 const HOST = fileURLToPath(new URL('./worker-host.mjs', import.meta.url));
 export const WORKER_PROTOCOL = 'wg-worker/0';
 
-export type WorkerRuntimeKind = 'http' | 'node' | 'cli' | 'python' | 'container' | 'function' | string;
+export type WorkerRuntimeKind = 'http' | 'node' | 'cli' | 'container' | 'function' | string;
 
 export interface WorkerRuntimeSpec {
   kind: WorkerRuntimeKind;

@@ -136,36 +136,6 @@ test('node worker runtime returns values, captures logs, and reports code errors
   assert.equal(bad.error?.code, 'exec.bad_value');
 });
 
-test('python worker runtime runs main(inputs, config), captures prints, and reports code errors', async () => {
-  const ok = await runWorkerTask(
-    task({
-      runtime: { kind: 'python' },
-      config: { code: 'def main(inputs, config):\n    print("py-log")\n    return inputs[0] * 3\n' },
-      inputs: [7],
-    }),
-  );
-  assert.equal(ok.status, 'succeeded');
-  assert.equal(ok.outputs?.out, 21);
-  assert.ok(ok.logs.some((entry) => entry.message.includes('py-log')));
-
-  const failed = await runWorkerTask(
-    task({
-      runtime: { kind: 'python' },
-      config: { code: 'def main(inputs, config):\n    raise ValueError("pboom")\n' },
-    }),
-  );
-  assert.equal(failed.status, 'failed');
-  assert.equal(failed.error?.code, 'exec.error');
-  assert.match(failed.error?.message ?? '', /pboom/);
-  assert.ok((failed.error?.line ?? 0) >= 2);
-
-  const bad = await runWorkerTask(
-    task({ runtime: { kind: 'python' }, config: { code: 'def main(inputs, config):\n    return {"a": 1}\n' } }),
-  );
-  assert.equal(bad.status, 'failed');
-  assert.equal(bad.error?.code, 'exec.bad_value');
-});
-
 test('cli worker runtime runs an argv command without a shell', async () => {
   const ok = await runWorkerTask(
     task({
