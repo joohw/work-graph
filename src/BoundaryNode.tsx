@@ -9,7 +9,7 @@ import { NOTE_HANDLE, TEST_HANDLE, displayValue } from './calc/calc';
 // 入口 (entry) or 出口 (exit), as a placeholder where it sits in its graph. An entry has only an output handle, plus a
 // hidden handle where a test input's dashed binding lands. An exit has only an input handle and shows the value it got
 // in the last run. Inside a cluster, the boundary nodes are the cluster's ports.
-// Double-click the label to rename it; right-click offers rename and port type in the canvas menu.
+// Double-click the label to rename it. A port's type is always any; it is not edited.
 export function BoundaryNode({ id, type, data }: NodeProps) {
   const { values, running, updateNode } = useContext(CalcContext);
   const isEntry = type === BOUNDARY_IN;

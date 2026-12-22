@@ -325,6 +325,8 @@ button:disabled {
 .boundary-label {
   font-weight: 600;
   letter-spacing: 0.2px;
+  /* Double-click renames the port, so the label reads as editable text. */
+  cursor: text;
 }
 
 /* Inline rename field on a boundary node. */
@@ -905,7 +907,9 @@ button:disabled {
 .react-flow__node-default.selected,
 .react-flow__node.selected > .calc-node,
 .react-flow__node.selected > .cluster-node,
-.react-flow__node.selected > .boundary-node {
+.react-flow__node.selected > .boundary-node,
+.react-flow__node.selected > .note-node,
+.react-flow__node.selected > .graph-ref-node {
   outline: 2px solid var(--ring);
   outline-offset: 3px;
 }
