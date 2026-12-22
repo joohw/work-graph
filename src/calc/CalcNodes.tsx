@@ -8,6 +8,7 @@ import {
   CALC_TEXT,
   TEST_HANDLE,
   displayValue,
+  formatElapsed,
   inputHandleIds,
   type DelayData,
   type ExecData,
@@ -21,6 +22,19 @@ import { PixelIcon } from './PixelIcon';
 export function RunningBadge({ running }: { running: boolean }) {
   if (!running) return null;
   return <span className="calc-running" role="status" aria-label="运行中" />;
+}
+
+// Measured compute time of a node, at the end of its title once the node has settled. Nothing is shown while it runs or
+// when it did not run (blocked, waiting), since there is no elapsed time for those.
+export function NodeElapsed({ id }: { id: string }) {
+  const { durations } = useContext(CalcContext);
+  const ms = durations[id];
+  if (typeof ms !== 'number' || !Number.isFinite(ms)) return null;
+  return (
+    <span className="node-elapsed" title={`耗时 ${Math.round(ms * 100) / 100} 毫秒`}>
+      {formatElapsed(ms)}
+    </span>
+  );
 }
 
 // Error from the last run, shown at the bottom of the node, as wide as the node. Long messages are clamped to three lines.
@@ -74,6 +88,7 @@ export function CalcNumberNode({ id, data }: NodeProps) {
         <PixelIcon kind={CALC_NUMBER} />
         {d.label ?? '数字'}
         <RunningBadge running={isRunning} />
+        <NodeElapsed id={id} />
       </span>
       <input
         className="nodrag calc-input"
@@ -102,6 +117,7 @@ export function CalcTextNode({ id, data }: NodeProps) {
         <PixelIcon kind={CALC_TEXT} />
         {d.label ?? '文本'}
         <RunningBadge running={isRunning} />
+        <NodeElapsed id={id} />
       </span>
       <input
         className="nodrag calc-input"
@@ -174,6 +190,7 @@ export function CalcDelayNode({ id, data }: NodeProps) {
         <PixelIcon kind={CALC_DELAY} />
         延迟
         <RunningBadge running={isRunning} />
+        <NodeElapsed id={id} />
       </span>
       <output className="calc-output">{displayValue(out)}</output>
       <div className="calc-row">
@@ -212,6 +229,7 @@ export function CalcExecNode({ id, data }: NodeProps) {
         <PixelIcon kind={CALC_EXEC} />
         执行
         <RunningBadge running={isRunning} />
+        <NodeElapsed id={id} />
       </span>
       <pre className="calc-code-preview" title="右键可编辑代码">
         {d.code ? d.code : '（空）'}

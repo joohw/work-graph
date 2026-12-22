@@ -56,6 +56,7 @@ const result: RunResult = {
   },
   errors: {},
   failed: [],
+  durations: { a: 12, b: 34, c: 56, side: 78 },
 };
 
 test('lastRunKey isolates project graphs and falls back to an ad-hoc slot', () => {
@@ -90,12 +91,14 @@ test('filterDirtyResult clears only the edited node and its downstream, and rest
 
   const view = filterDirtyResult(stored, { graph: edited }, kinds);
   assert.deepEqual(view.values, { a: 2, side: '2' });
+  assert.deepEqual(view.durations, { a: 12, side: 78 }, 'the edited node and what depends on it lose their duration');
   assert.deepEqual([...view.settled].sort(), ['a', 'side']);
   assert.equal(allNodesSettled(stored, { graph: edited }, kinds), false);
 
   // Undoing back to sampleGraph restores b and c without re-running.
   const restored = filterDirtyResult(stored, { graph: sampleGraph }, kinds);
   assert.deepEqual(restored.values, result.values);
+  assert.deepEqual(restored.durations, result.durations);
   assert.deepEqual([...restored.settled].sort(), ['a', 'b', 'c', 'side']);
   assert.equal(allNodesSettled(stored, { graph: sampleGraph }, kinds), true);
 });
@@ -157,6 +160,7 @@ test('partially dirty multi-port blocks unmark the block shell while preserving 
   assert.equal(view.values.fmt, undefined, 'downstream of dirty port is cleared');
   assert.equal(view.settled.has('ref'), false, 'partially dirty block shell loses settled green border');
   assert.equal(view.settled.has('p'), true);
+  assert.deepEqual(view.durations, {}, 'a result saved before durations existed loads without them');
 });
 
 test('malformed, legacy or unavailable storage does not throw', () => {

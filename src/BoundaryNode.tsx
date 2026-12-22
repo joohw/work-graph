@@ -3,7 +3,7 @@ import { Handle, Position, useEdges, type NodeProps } from '@xyflow/react';
 import { BOUNDARY_IN } from './graph/boundary';
 import { PixelIcon } from './calc/PixelIcon';
 import { CalcContext } from './calc/context';
-import { NodeError, RunningBadge } from './calc/CalcNodes';
+import { NodeElapsed, NodeError, RunningBadge } from './calc/CalcNodes';
 import { NOTE_HANDLE, TEST_HANDLE, displayValue } from './calc/calc';
 
 // 入口 (entry) or 出口 (exit), as a placeholder where it sits in its graph. An entry has only an output handle, plus a
@@ -73,6 +73,7 @@ export function BoundaryNode({ id, type, data }: NodeProps) {
         )}
       </span>
       <RunningBadge running={isRunning} />
+      <NodeElapsed id={id} />
       {isEntry ? (
         <>
           <Handle type="source" position={Position.Right} />

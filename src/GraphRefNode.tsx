@@ -2,7 +2,7 @@ import { useContext, useEffect } from 'react';
 import { Handle, Position, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
 import { PixelIcon } from './calc/PixelIcon';
 import { CalcContext } from './calc/context';
-import { NodeError, RunningBadge } from './calc/CalcNodes';
+import { NodeElapsed, NodeError, RunningBadge } from './calc/CalcNodes';
 import { ProjectContext } from './project/context';
 import { GRAPH_REF } from './graphRef';
 import { graphName } from './graph/name';
@@ -39,6 +39,7 @@ export function GraphRefNode({ id, data }: NodeProps) {
       <span className="graph-ref-title">
         <PixelIcon kind={GRAPH_REF} />
         {name || '子图'}
+        <NodeElapsed id={id} />
         {target === active && <span className="graph-ref-current">当前</span>}
         <RunningBadge running={isRunning} />
       </span>

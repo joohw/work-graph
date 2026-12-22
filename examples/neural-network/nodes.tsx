@@ -3,7 +3,7 @@ import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { trimFloat } from '../../src/calc/calc';
 import { CalcContext } from '../../src/calc/context';
 import { PixelArt } from '../../src/calc/PixelIcon';
-import { InputHandles, NodeError, RunningBadge } from '../../src/calc/CalcNodes';
+import { InputHandles, NodeElapsed, NodeError, RunningBadge } from '../../src/calc/CalcNodes';
 
 const ICON_ADD = ['.......', '...#...', '...#...', '#######', '...#...', '...#...', '.......'];
 const ICON_FORMAT = ['##....#', '##...#.', '....#..', '...#...', '..#....', '.#...##', '#....##'];
@@ -26,6 +26,7 @@ export function CalcAddNode({ id }: NodeProps) {
         <PixelArt rows={ICON_ADD} />
         加法 +
         <RunningBadge running={isRunning} />
+        <NodeElapsed id={id} />
       </span>
       <output className="calc-output">{typeof out === 'number' ? String(trimFloat(out)) : '—'}</output>
       <Handle type="source" position={Position.Right} />
@@ -47,6 +48,7 @@ export function CalcFormatNode({ id, data }: NodeProps) {
         <PixelArt rows={ICON_FORMAT} />
         格式化
         <RunningBadge running={isRunning} />
+        <NodeElapsed id={id} />
       </span>
       <output className="calc-output">{typeof out === 'string' ? out : '—'}</output>
       <div className="calc-row">

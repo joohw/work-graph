@@ -98,6 +98,12 @@ test('baseRunId reuses clean upstream and sibling connector calls and full matri
     [1, 2],
     [3, 4],
   ]);
+  assert.equal(
+    second?.report?.nodes.upCall?.elapsedMs,
+    first?.report?.nodes.upCall?.elapsedMs,
+    'a reused node keeps the time of the computation that produced its value',
+  );
+  assert.equal(typeof second?.report?.nodes.downExec?.elapsedMs, 'number');
   const secondEvents = await runs.events(secondStart.id);
   assert.equal(
     secondEvents.some((e) => e.type === 'node.state' && (e.data.key === 'upCall' || e.data.key === 'sideCall')),

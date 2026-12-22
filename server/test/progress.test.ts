@@ -66,6 +66,8 @@ test('a failed node is reported by its result, not as the run error', async () =
   assert.equal(progress?.run.status, 'failed');
   assert.equal(progress?.error, undefined);
   assert.ok(Object.keys(progress?.result.timing ?? {}).includes('n'));
+  assert.equal(typeof progress?.result.durations?.n, 'number');
+  assert.equal(typeof progress?.result.durations?.ex, 'number', 'a failed node still reports how long it ran');
 });
 
 test('a run whose event log cannot be written reports the storage error with its settled results', async () => {

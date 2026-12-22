@@ -302,6 +302,7 @@ function nodeEventData(result: Result): Record<string, unknown> {
     nodeId: result.ref.nodeId,
     path: result.ref.path,
     state: result.state,
+    ...(result.elapsedMs !== undefined ? { elapsedMs: result.elapsedMs } : {}),
     ...(result.value !== undefined ? { value: summaryOf(result.value) } : {}),
     ...(result.error ? { error: result.error } : {}),
     ...(result.rootCause ? { rootCause: result.rootCause } : {}),

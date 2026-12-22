@@ -42,6 +42,8 @@ A node that is executing is not a report state. It is reported as `running`: a `
 
 A node with any upstream input that failed or is blocked is `blocked`. Otherwise, a node with any missing or waiting input is `waiting`.
 
+A `done` or `failed` node result also carries `elapsedMs`: the real wall-clock time, in milliseconds, its computation took (see [events.md](events.md)). `start` and `end` are positions on the run timeline (a delay node's wait part of it) and are not a measured duration. A node that did not run has no `elapsedMs`; a reused result keeps the one from the run that computed it.
+
 A run refuses a graph that contains a loop: the run ends `failed` with `edge.cycle` before any node runs.
 
 ## Order

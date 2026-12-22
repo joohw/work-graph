@@ -399,18 +399,22 @@ async function settleCompute(plan: Plan, kind: KindSpec, scope: Scope): Promise<
   }
   const inputs = gathered.inputs.map(({ result }) => result.value as Value);
   const data = plan.node.data ?? {};
+  const started = performance.now();
   try {
     const value = await compute(data, inputs, scope.ctx);
+    const elapsedMs = performance.now() - started;
     const end = gathered.start + (kind.wait?.(data) ?? 0);
-    record(scope, id, { state: 'done', ref: refOf(scope, id), value, start: gathered.start, end });
+    record(scope, id, { state: 'done', ref: refOf(scope, id), value, start: gathered.start, end, elapsedMs });
   } catch (err) {
-    record(scope, id, failure(scope.path, id, faultOf(err), gathered.start, inputs));
+    const elapsedMs = performance.now() - started;
+    record(scope, id, { ...failure(scope.path, id, faultOf(err), gathered.start, inputs), elapsedMs });
   }
 }
 
 // A load node has one output per key. A key that cannot be read fails only its own port.
 function settleLoad(plan: Plan, scope: Scope): void {
   const id = plan.node.id;
+  const started = performance.now();
   const full = keyOf(scope.path, id);
   const data = plan.node.data ?? {};
   const file = typeof data.file === 'string' ? data.file : '';
@@ -448,8 +452,9 @@ function settleLoad(plan: Plan, scope: Scope): void {
       recordPort(scope, id, portKey, failure(scope.path, id, fault, scope.origin));
     }
   }
-  if (first) record(scope, id, failure(scope.path, id, first, scope.origin));
-  else record(scope, id, { state: 'done', ref: refOf(scope, id), start: scope.origin, end: scope.origin });
+  const elapsedMs = performance.now() - started;
+  if (first) record(scope, id, { ...failure(scope.path, id, first, scope.origin), elapsedMs });
+  else record(scope, id, { state: 'done', ref: refOf(scope, id), start: scope.origin, end: scope.origin, elapsedMs });
 }
 
 // A block runs its inner graph once its inputs have values. Its output ports take the values of the inner boundary
@@ -469,6 +474,7 @@ async function settleBlock(plan: Plan, scope: Scope): Promise<void> {
   }
   const boundary = new Map(gathered.inputs.map(({ key, result }) => [key, result.value as Value] as const));
   const modules = block.modulePath ? [...scope.modules, block.modulePath] : scope.modules;
+  const started = performance.now();
   const inner = await runLevel(block.graph, {
     ctx: scope.ctx,
     mode: scope.mode,
@@ -479,15 +485,20 @@ async function settleBlock(plan: Plan, scope: Scope): Promise<void> {
     boundary,
     ...(scope.base ? { base: scope.base } : {}),
   }).catch((err: unknown) => faultOf(err));
+  const elapsedMs = performance.now() - started;
   if (inner instanceof Fault) {
-    record(scope, id, failure(scope.path, id, inner, gathered.start));
+    record(scope, id, { ...failure(scope.path, id, inner, gathered.start), elapsedMs });
     return;
   }
   const inside = [...inner.nodes.values()];
   const outs = block.graph.nodes.filter((n) => kindOf(scope.ctx.host.kinds, n.type)?.role === 'boundaryOut');
   for (const out of outs) {
     const port = inner.nodes.get(out.id);
-    if (port) recordPort(scope, id, out.id, { ...port });
+    if (port) {
+      // A port result is a value on the block's boundary, not a computation of its own: elapsedMs belongs to nodes only.
+      const { elapsedMs: _elapsedMs, ...value } = port;
+      recordPort(scope, id, out.id, value);
+    }
   }
   const end = Math.max(gathered.start, ...inside.map((r) => r.end));
   const failed = inside.find((r) => r.state === 'failed');
@@ -499,11 +510,18 @@ async function settleBlock(plan: Plan, scope: Scope): Promise<void> {
       rootCause: failed.rootCause ?? failed.ref,
       start: gathered.start,
       end,
+      elapsedMs,
     });
     return;
   }
   const done = outs.every((o) => inner.nodes.get(o.id)?.state === 'done');
-  record(scope, id, { state: done ? 'done' : 'waiting', ref: refOf(scope, id), start: gathered.start, end });
+  record(scope, id, {
+    state: done ? 'done' : 'waiting',
+    ref: refOf(scope, id),
+    start: gathered.start,
+    end,
+    ...(done ? { elapsedMs } : {}),
+  });
 }
 
 // The results of a node's wires, in input order: fixed inputs in port order, then numbered inputs.

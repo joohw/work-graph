@@ -4,7 +4,7 @@ import { displayValue } from '../../src/calc/calc';
 import { CalcContext } from '../../src/calc/context';
 import { PixelArt } from '../../src/calc/PixelIcon';
 import { NodeSelect } from '../../src/calc/NodeSelect';
-import { InputHandles, NodeError, RunningBadge } from '../../src/calc/CalcNodes';
+import { InputHandles, NodeElapsed, NodeError, RunningBadge } from '../../src/calc/CalcNodes';
 
 const ICON_MATRIX = ['.......', '##...##', '##...##', '.......', '##...##', '##...##', '.......'];
 const ICON_TRANSPOSE = ['#######', '...#...', '...#...', '...#...', '...#...', '...#...', '.......'];
@@ -36,6 +36,7 @@ export function CalcMatrixNode({ id, data }: NodeProps) {
         <PixelArt rows={ICON_MATRIX} />
         {d.label ?? '矩阵'}
         <RunningBadge running={isRunning} />
+        <NodeElapsed id={id} />
       </span>
       <input
         className="nodrag calc-input"
@@ -63,6 +64,7 @@ export function CalcTransposeNode({ id }: NodeProps) {
         <PixelArt rows={ICON_TRANSPOSE} />
         转置
         <RunningBadge running={isRunning} />
+        <NodeElapsed id={id} />
       </span>
       <output className="calc-output">{displayValue(out)}</output>
       <Handle type="source" position={Position.Right} />
@@ -86,6 +88,7 @@ export function CalcActivateNode({ id, data }: NodeProps) {
         <PixelArt rows={ICON_ACTIVATE} />
         激活函数
         <RunningBadge running={isRunning} />
+        <NodeElapsed id={id} />
       </span>
       <NodeSelect
         label="函数"
@@ -112,6 +115,7 @@ export function CalcMatMulNode({ id }: NodeProps) {
         <PixelArt rows={ICON_MATMUL} />
         矩阵乘 · A×B
         <RunningBadge running={isRunning} />
+        <NodeElapsed id={id} />
       </span>
       <output className="calc-output">{displayValue(out)}</output>
       <Handle type="source" position={Position.Right} />
@@ -132,6 +136,7 @@ export function CalcMatAddNode({ id }: NodeProps) {
         <PixelArt rows={ICON_MATADD} />
         矩阵加
         <RunningBadge running={isRunning} />
+        <NodeElapsed id={id} />
       </span>
       <output className="calc-output">{displayValue(out)}</output>
       <Handle type="source" position={Position.Right} />

@@ -693,6 +693,27 @@ button:disabled {
   }
 }
 
+/* Elapsed time: at the end of a node's title once it has settled. Tabular digits keep the value from wobbling the title. */
+.node-elapsed {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+/* Cluster and boundary cards centre their label in a fixed-height box, so the time pins to the top-right corner. */
+.cluster-node > .node-elapsed,
+.boundary-node > .node-elapsed {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  margin-left: 0;
+}
+
 .calc-input {
   width: 100%;
   min-height: var(--control-height-sm);
@@ -1383,6 +1404,15 @@ button:disabled {
   font-size: 11px;
 }
 
+/* With an elapsed time in the title it takes the free space, and the 当前 tag follows it without its own auto margin. */
+.graph-ref-title > .node-elapsed {
+  margin-left: auto;
+}
+
+.graph-ref-title > .node-elapsed ~ .graph-ref-current {
+  margin-left: 0;
+}
+
 .graph-ref-select {
   width: 100%;
   min-height: var(--control-height-sm);
@@ -1402,6 +1432,11 @@ button:disabled {
 /* The 当前 tag or preview header title already claims the auto margin; keep the loader flush on the right. */
 .graph-ref-current + .calc-running,
 .preview-head > .calc-running {
+  margin-left: 0;
+}
+
+/* In the preview header the title already pushes the right-hand controls over, so the time stays flush with them. */
+.preview-head > .node-elapsed {
   margin-left: 0;
 }
 

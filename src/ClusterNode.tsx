@@ -1,6 +1,7 @@
 import { useContext } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { CalcContext } from './calc/context';
+import { NodeElapsed } from './calc/CalcNodes';
 import { clusterPorts } from './graph/boundary';
 import { clusterHeight } from './graph/cluster';
 
@@ -16,6 +17,7 @@ export function ClusterNode({ id, data }: NodeProps) {
   return (
     <div className={`cluster-node${isRunning ? ' running' : ''}`} aria-busy={isRunning} style={{ height: clusterHeight(ports) }}>
       <span className="cluster-label">{label}</span>
+      <NodeElapsed id={id} />
       {inputs.map((p, i) => (
         <Handle
           key={p.id}

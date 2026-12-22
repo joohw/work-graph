@@ -23,7 +23,7 @@ Each event has:
 | --- | --- | --- |
 | `run.state` | `{ state }` | A run changes status: `pending`, `running`, `paused`, `stopping`, `stopped`, `succeeded`, `failed`. |
 | `checkpoint.saved` | `{ checkpointId, label?, nodeId?, path?, states, data? }` | The engine persisted a checkpoint for the active run. |
-| `node.state` | `{ key, nodeId, path, state, value?, error?, rootCause?, blockedBy? }` | A node result is recorded in the partial report. |
+| `node.state` | `{ key, nodeId, path, state, value?, error?, rootCause?, blockedBy?, elapsedMs? }` | A node result is recorded in the partial report. |
 | `port.state` | `{ key, nodeId, path, state, value?, error?, rootCause?, blockedBy? }` | A port result is recorded (load keys, block outputs). `key` is `<nodeKey>:<portKey>`. |
 | `run.finished` | `{ ok, status, error? }` | The run reached a terminal status. Last event of a run. |
 
@@ -37,6 +37,7 @@ Rules:
 - A run that is stopped or interrupted still emits `run.state` and `run.finished`.
 - A node emits `node.state` with `state: "running"` and data `{ key, nodeId, path, state }` when it starts executing, after the gate lets it run. This is not a report result: the node's settled `node.state` replaces it in the report. A node is running from its start event until its result is recorded or its evaluation ends.
 - `node.state` / `port.state` are emitted as each result settles. A paused run can be inspected from its stored partial report even while a node is running.
+- `elapsedMs` is the measured wall-clock time, in milliseconds, that the node's own computation took, taken with a monotonic clock around the call (inside a block, around its inner graph). It is present only on results of nodes that actually ran (`done` or `failed`), and it is not `end - start`: the latter is a position on the run timeline and includes the logical wait of a delay node. A result reused by an incremental run keeps the `elapsedMs` of the computation that produced it.
 - `checkpoint.saved` reports state references, not a copy of state. State operations and checkpoint rules are in [state.md](state.md).
 
 ## Project events (implemented)

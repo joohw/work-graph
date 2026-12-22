@@ -8,6 +8,7 @@ import {
   type EdgeRecord,
   type GraphRecord,
   type Host,
+  type KindSpec,
   type NodeRecord,
 } from '../index';
 
@@ -125,4 +126,71 @@ test('a delay is placed on the run timeline without waiting for it', async () =>
   assert.equal(report.nodes.d?.value, 4);
   assert.equal(report.nodes.d?.start, 0);
   assert.equal(report.nodes.d?.end, 250);
+  assert.ok(
+    (report.nodes.d?.elapsedMs ?? Infinity) < 250,
+    'elapsedMs is the time the computation took, not the delay placed on the run timeline',
+  );
+});
+
+const slowKind: KindSpec = {
+  type: 'testSlow',
+  label: '慢节点',
+  role: 'compute',
+  inputs: [],
+  output: 'number',
+  defaultData: {},
+  compute: async () => {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    return 1;
+  },
+};
+
+test('a node result records how long its computation took, only for nodes that ran', async () => {
+  const slowCtx = contextFor({ ...host, kinds: [...allKinds(), slowKind] });
+  const graph: GraphRecord = {
+    nodes: [
+      node('slow', 'testSlow'),
+      node('quick', 'calcNumber', { value: 2 }),
+      node('missing', 'calcFormat'),
+      node('boom', 'calcExec', { code: 'throw new Error("boom");' }),
+      node('blocked', 'calcFormat'),
+      node('later', 'calcFormat'),
+      node('out', 'boundaryOut'),
+    ],
+    edges: [
+      wire('e1', 'slow', 'later', 'in'),
+      wire('e2', 'later', 'out', 'in'),
+      wire('e3', 'boom', 'blocked', 'in'),
+    ],
+  };
+  const report = await runGraph(graph, slowCtx, { mode: 'play' });
+  const slow = report.nodes.slow?.elapsedMs ?? 0;
+  assert.equal(report.nodes.slow?.state, 'done');
+  assert.ok(slow >= 20, `the 30 ms computation should take at least 20 ms, got ${slow}`);
+  assert.equal(typeof report.nodes.quick?.elapsedMs, 'number');
+  assert.ok((report.nodes.quick?.elapsedMs ?? -1) >= 0);
+  assert.equal(report.nodes.boom?.state, 'failed');
+  assert.equal(typeof report.nodes.boom?.elapsedMs, 'number', 'a failed computation still records its time');
+  assert.equal(report.nodes.missing?.state, 'waiting');
+  assert.equal(report.nodes.missing?.elapsedMs, undefined);
+  assert.equal(report.nodes.blocked?.state, 'blocked');
+  assert.equal(report.nodes.blocked?.elapsedMs, undefined);
+});
+
+test('a block records its own elapsed time and its inner nodes keep theirs', async () => {
+  const slowCtx = contextFor({ ...host, kinds: [...allKinds(), slowKind] });
+  const inner: GraphRecord = {
+    nodes: [node('slow', 'testSlow'), node('out1', 'boundaryOut', { type: 'number' })],
+    edges: [wire('i1', 'slow', 'out1', 'in')],
+  };
+  const graph: GraphRecord = {
+    nodes: [node('c1', 'cluster', { label: 'Cluster', graph: inner })],
+    edges: [],
+  };
+  const report = await runGraph(graph, slowCtx, { mode: 'play' });
+  assert.equal(report.nodes.c1?.state, 'done');
+  const block = report.nodes.c1?.elapsedMs ?? 0;
+  const innerSlow = report.nodes['c1/slow']?.elapsedMs ?? 0;
+  assert.ok(block >= 20, `the block should span its inner computation, got ${block}`);
+  assert.ok(innerSlow >= 20, `the inner node should keep its own time, got ${innerSlow}`);
 });

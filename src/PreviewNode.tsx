@@ -2,7 +2,7 @@ import { useContext } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { CalcContext } from './calc/context';
 import { displayValue, PREVIEW, type PreviewData, type PreviewFormat } from './calc/calc';
-import { NodeError, RunningBadge } from './calc/CalcNodes';
+import { NodeElapsed, NodeError, RunningBadge } from './calc/CalcNodes';
 import { PixelIcon } from './calc/PixelIcon';
 import { isPreviewFormat, previewDocumentHtml } from './preview';
 
@@ -25,6 +25,7 @@ export function PreviewNode({ id, data }: NodeProps) {
           {d.label ?? '预览'}
         </span>
         <RunningBadge running={isRunning} />
+        <NodeElapsed id={id} />
         <select
           className="nodrag calc-input preview-format"
           aria-label="预览格式"

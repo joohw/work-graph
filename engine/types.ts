@@ -71,6 +71,10 @@ export interface Result {
   inputs?: Value[];
   start: number;
   end: number;
+  // Real time the node's own computation took, in milliseconds, measured with a monotonic clock. Present only when the
+  // node actually ran; a result reused from an earlier run keeps the time that computation took. `start` and `end` are
+  // positions on the run timeline (delays included), not measured time.
+  elapsedMs?: number;
 }
 
 export interface RunReport {

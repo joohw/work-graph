@@ -5,7 +5,7 @@ import { listWeights } from '../../src/calc/api';
 import { CalcContext } from '../../src/calc/context';
 import { PixelArt } from '../../src/calc/PixelIcon';
 import { NodeSelect } from '../../src/calc/NodeSelect';
-import { InputHandles, NodeError, RunningBadge } from '../../src/calc/CalcNodes';
+import { InputHandles, NodeElapsed, NodeError, RunningBadge } from '../../src/calc/CalcNodes';
 import { DRAW_PIXELS, DRAW_SIZE } from './kinds';
 
 const ICON_DRAW = ['......#', '.....#.', '....#..', '...#...', '..#....', '.#.....', '#......'];
@@ -92,6 +92,7 @@ export function CalcDrawNode({ id, data }: NodeProps) {
         <PixelArt rows={ICON_DRAW} />
         画板
         <RunningBadge running={isRunning} />
+        <NodeElapsed id={id} />
       </span>
       <canvas
         ref={canvas}
@@ -145,6 +146,7 @@ export function CalcActivateNode({ id, data }: NodeProps) {
         <PixelArt rows={ICON_ACTIVATE} />
         激活函数
         <RunningBadge running={isRunning} />
+        <NodeElapsed id={id} />
       </span>
       <NodeSelect
         label="函数"
@@ -184,6 +186,7 @@ export function CalcLoadNode({ id, data }: NodeProps) {
         <PixelArt rows={ICON_LOAD} />
         读取
         <RunningBadge running={isRunning} />
+        <NodeElapsed id={id} />
       </span>
       <NodeSelect
         label="文件"
@@ -242,6 +245,7 @@ export function CalcArgmaxNode({ id }: NodeProps) {
         <PixelArt rows={ICON_ARGMAX} />
         取最大
         <RunningBadge running={isRunning} />
+        <NodeElapsed id={id} />
       </span>
       <output className="calc-output">{displayValue(out)}</output>
       <Handle type="source" position={Position.Right} />
@@ -262,6 +266,7 @@ export function CalcMatMulNode({ id }: NodeProps) {
         <PixelArt rows={ICON_MATMUL} />
         矩阵乘 · A×B
         <RunningBadge running={isRunning} />
+        <NodeElapsed id={id} />
       </span>
       <output className="calc-output">{displayValue(out)}</output>
       <Handle type="source" position={Position.Right} />
@@ -282,6 +287,7 @@ export function CalcMatAddNode({ id }: NodeProps) {
         <PixelArt rows={ICON_MATADD} />
         矩阵加
         <RunningBadge running={isRunning} />
+        <NodeElapsed id={id} />
       </span>
       <output className="calc-output">{displayValue(out)}</output>
       <Handle type="source" position={Position.Right} />

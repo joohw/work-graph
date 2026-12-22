@@ -35,6 +35,9 @@ This page tracks what is actually implemented in the repository and where the co
   - `GET /api/runs/:id/checkpoints`;
   - `POST /api/runs/:id/{pause,resume,step,layer,stop,retry}`;
   - legacy `POST /api/run` and `POST /api/test` wrappers.
+- Per-node elapsed time: a `done` or `failed` node result carries `elapsedMs`, measured with a monotonic clock around
+  the computation (the inner graph for a block). It is exposed through `/api/runs/:id/result` and `node.state` events,
+  and the canvas shows it at the end of the node title once the node settles (`src/calc/calc.ts` `formatElapsed`).
 - Data directory can be changed with `WORK_GRAPH_DATA_DIR`; default is `./data`.
 
 ### State store and checkpoints

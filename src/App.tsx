@@ -187,6 +187,7 @@ function Editor() {
     values: Record<string, CalcValue>;
     errors: Record<string, string>;
     failed: ReadonlySet<string>;
+    durations: Record<string, number>;
   } | null>(null);
   const liveRunMetaRef = useRef<{
     id?: string;
@@ -415,6 +416,7 @@ function Editor() {
         values: prefiltered ? prefiltered.values : {},
         errors: prefiltered ? prefiltered.errors : {},
         failed: prefiltered ? prefiltered.failed : NO_IDS,
+        durations: prefiltered ? prefiltered.durations : {},
       });
       liveRunMetaRef.current = {
         key: storageKey,
@@ -447,6 +449,7 @@ function Editor() {
           values: progress.result.values,
           errors: progress.result.errors,
           failed: new Set(progress.result.failed),
+          durations: progress.result.durations ?? {},
         });
         setExecuting(running);
         setCounting(
@@ -638,11 +641,16 @@ function Editor() {
   const effectiveValues = liveRun ? liveRun.values : (idleView?.values ?? {});
   const effectiveErrors = liveRun ? liveRun.errors : (idleView?.errors ?? {});
   const effectiveFailed = liveRun ? liveRun.failed : (idleView?.failed ?? NO_IDS);
+  const effectiveDurations = liveRun ? liveRun.durations : (idleView?.durations ?? {});
 
   // Results and running state of the open graph, keyed by its own node ids.
   const shown = useMemo(
-    () => ({ values: localRecord(effectiveValues, at), errors: localRecord(effectiveErrors, at) }),
-    [effectiveValues, effectiveErrors, at],
+    () => ({
+      values: localRecord(effectiveValues, at),
+      errors: localRecord(effectiveErrors, at),
+      durations: localRecord(effectiveDurations, at),
+    }),
+    [effectiveValues, effectiveErrors, effectiveDurations, at],
   );
   const trail = useMemo(() => scopeTrail(root, at), [root, at]);
   const busy = useMemo(() => new Set(localKeys([...counting, ...executing], at)), [counting, executing, at]);
@@ -693,6 +701,7 @@ function Editor() {
       kinds,
       values: shown.values,
       errors: shown.errors,
+      durations: shown.durations,
       notes: notesByNode,
       running: busy,
       updateNode,

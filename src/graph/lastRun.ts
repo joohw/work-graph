@@ -21,6 +21,8 @@ export interface FilteredRunView {
   values: Record<string, CalcValue>;
   errors: Record<string, string>;
   failed: Set<string>;
+  // Measured compute time of each node whose result is still valid after filtering.
+  durations: Record<string, number>;
   // Full keys of nodes that still hold a valid settled result (for the green `.ran` border).
   settled: Set<string>;
   dirty: DirtyPlan;
@@ -156,6 +158,11 @@ export function filterDirtyResult(
     if (existing.nodes.has(key) && !dirty.nodes.has(key)) failed.add(key);
   }
 
+  const durations: Record<string, number> = {};
+  for (const [key, ms] of Object.entries(base.result.durations ?? {})) {
+    if (existing.nodes.has(key) && !dirty.nodes.has(key)) durations[key] = ms;
+  }
+
   const settled = new Set<string>();
   for (const key of Object.keys(values)) {
     const nodeKey = key.split(':')[0];
@@ -164,7 +171,7 @@ export function filterDirtyResult(
     }
   }
 
-  return { values, errors, failed, settled, dirty };
+  return { values, errors, failed, durations, settled, dirty };
 }
 
 // True when `base` already covers every executable node in `current` with zero dirty, failed or unsettled nodes.

@@ -9,6 +9,8 @@ export interface CalcContextValue {
   values: Record<string, CalcValue>;
   // Error message of each node that failed in the last run.
   errors: Record<string, string>;
+  // Real time each node spent computing in the run that produced its result, in milliseconds.
+  durations: Record<string, number>;
   // Texts of the note nodes connected to each node of the open graph.
   notes: Record<string, readonly string[]>;
   // Ids of the delay nodes that are counting down their wait right now.
@@ -27,6 +29,7 @@ export const CalcContext = createContext<CalcContextValue>({
   kinds: [],
   values: {},
   errors: {},
+  durations: {},
   notes: {},
   running: new Set<string>(),
   updateNode: () => {},

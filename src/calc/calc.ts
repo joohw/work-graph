@@ -78,6 +78,23 @@ export interface CalcTiming {
   end: number;
 }
 
+// Compact display of a node's measured compute time. A real computation is never shown as "0ms" or "0s".
+export function formatElapsed(ms: number): string {
+  if (!(ms >= 1)) return '<1ms';
+  if (ms < 1000) {
+    const rounded = Math.round(ms);
+    return rounded < 1000 ? `${rounded}ms` : '1.0s';
+  }
+  if (ms < 60_000) {
+    const seconds = (ms / 1000).toFixed(1);
+    return seconds === '60.0' ? '1m 0s' : `${seconds}s`;
+  }
+  const totalSeconds = Math.floor(ms / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  if (minutes < 60) return `${minutes}m ${totalSeconds % 60}s`;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
 // The backend's answer to a run: one value, one timing, and at most one error per node.
 export interface RunResult {
   values: Record<string, CalcValue>;
@@ -85,6 +102,9 @@ export interface RunResult {
   errors: Record<string, string>;
   // Keys of nodes that failed on their own computation (blocked nodes are not included).
   failed?: string[];
+  // Real time each node spent computing, in milliseconds. Missing for nodes that did not run, and for results saved
+  // before this field existed.
+  durations?: Record<string, number>;
 }
 
 export const MAX_DELAY_MS = 60000;

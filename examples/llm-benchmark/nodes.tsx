@@ -3,7 +3,7 @@ import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { displayValue } from '../../src/calc/calc';
 import { CalcContext } from '../../src/calc/context';
 import { PixelArt } from '../../src/calc/PixelIcon';
-import { InputHandles, NodeError, RunningBadge } from '../../src/calc/CalcNodes';
+import { InputHandles, NodeElapsed, NodeError, RunningBadge } from '../../src/calc/CalcNodes';
 
 const ICON_HTTP_REQUEST = ['#.....#', '##...##', '#.#.#.#', '#..#..#', '#.#.#.#', '##...##', '#.....#'];
 
@@ -33,6 +33,7 @@ export function CalcHttpRequestNode({ id, data }: NodeProps) {
         <PixelArt rows={ICON_HTTP_REQUEST} />
         {d.label ?? 'HTTP 请求'}
         <RunningBadge running={isRunning} />
+        <NodeElapsed id={id} />
       </span>
       <div className="calc-row">
         <label className="calc-label">
