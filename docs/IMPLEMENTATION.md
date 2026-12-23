@@ -123,7 +123,7 @@ This page tracks what is actually implemented in the repository and where the co
 - `npm test` — engine, protocol conformance, layout, server store/connector tests.
 - `npm run check` — client and server TypeScript checks.
 - `npm run build` — type-check and production build.
-- `npm run server` — local API on port 8787.
+- `npm run server` — local API on port 55554.
 - `npm run llm-benchmark-server` — local OpenAI-compatible mock for `examples/llm-benchmark` on port 8788.
 - `npm run opencode-gateway` — local gateway that injects `OPENCODE_API_KEY` and forwards benchmark calls to OpenCode inference on port 8788.
 - `npm run dev` — Vite client on port 55555 (proxies `/api`).

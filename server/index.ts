@@ -32,7 +32,7 @@ import {
 
 // Local calculation backend. The browser sends the graph to POST /api/run (or /api/test); the Vite dev server proxies /api here.
 // It also owns the project folder: which folder is open, its graph files, and file watching for other windows.
-const PORT = Number(process.env.PORT ?? 8787);
+const PORT = Number(process.env.PORT ?? 55554);
 const MAX_BODY_BYTES = 20 * 1024 * 1024;
 const DATA_DIR = process.env.WORK_GRAPH_DATA_DIR
   ? path.resolve(process.env.WORK_GRAPH_DATA_DIR)

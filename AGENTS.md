@@ -27,7 +27,7 @@ work-graph is an open-source, minimalist web app for visualizing and editing dat
 
 - Install: `npm install`
 - Dev server: `npm run dev`
-- Calculation backend: `npm run server` (port 8787). Run it alongside the dev server; Vite proxies `/api` to it.
+- Calculation backend: `npm run server` (port 55554). Run it alongside the dev server (port 55555); Vite proxies `/api` to it.
 - Type check: `npm run check`
 - Build: `npm run build`
 
