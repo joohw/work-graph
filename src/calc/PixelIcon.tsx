@@ -2,7 +2,7 @@ import { useContext } from 'react';
 import { kindOf } from '../../engine/registry';
 import { BOUNDARY_IN, BOUNDARY_OUT, CLUSTER } from '../graph/boundary';
 import { GRAPH_REF } from '../graphRef';
-import { CALC_DELAY, CALC_EXEC, CALC_NUMBER, CALC_TEST_INPUT, CALC_TEXT, PREVIEW } from './calc';
+import { CALC_DELAY, CALC_EXEC, CALC_NUMBER, CALC_TEST_INPUT, CALC_TEXT, HTTP_REQUEST, PREVIEW } from './calc';
 import { CalcContext } from './context';
 
 // Each icon is a 7×7 grid; '#' is a lit pixel. Every node kind has its own pattern. These are the system kinds' icons;
@@ -12,6 +12,7 @@ const ICON_ROWS: Record<string, string[]> = {
   [CALC_TEXT]: ['#######', '...#...', '...#...', '...#...', '...#...', '...#...', '...#...'],
   [CALC_DELAY]: ['#######', '.#####.', '..###..', '...#...', '..###..', '.#####.', '#######'],
   [CALC_EXEC]: ['#......', '.#.....', '..#....', '.#.....', '#......', '.......', '#####..'],
+  [HTTP_REQUEST]: ['#.....#', '##...##', '#.#.#.#', '#..#..#', '#.#.#.#', '##...##', '#.....#'],
   [CALC_TEST_INPUT]: ['..###..', '...#...', '...#...', '..#.#..', '.#...#.', '#.....#', '#######'],
   [BOUNDARY_IN]: ['#......', '#....#.', '#...##.', '#######', '#...##.', '#....#.', '#......'],
   [BOUNDARY_OUT]: ['......#', '.#....#', '.##...#', '#######', '.##...#', '.#....#', '......#'],

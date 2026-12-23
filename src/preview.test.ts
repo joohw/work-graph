@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { markdownToHtml, previewDocumentHtml } from './preview';
+import { markdownToHtml, previewDocumentHtml, previewUrl } from './preview';
 
 test('markdownToHtml renders headings, lists, tables, code and inline styles', () => {
   const html = markdownToHtml(
@@ -55,4 +55,14 @@ test('previewDocumentHtml wraps fragments with styles and keeps full HTML docume
 
   const full = previewDocumentHtml('<!doctype html><html><body>full</body></html>', 'html');
   assert.equal(full, '<!doctype html><html><body>full</body></html>');
+});
+
+test('previewUrl accepts only full http(s) URLs and trims surrounding whitespace', () => {
+  assert.equal(previewUrl(' https://example.com/path '), 'https://example.com/path');
+  assert.equal(previewUrl('http://localhost:3000'), 'http://localhost:3000/');
+  assert.equal(previewUrl('javascript:alert(1)'), undefined);
+  assert.equal(previewUrl('file:///C:/report.html'), undefined);
+  assert.equal(previewUrl('example.com'), undefined);
+  assert.equal(previewUrl(''), undefined);
+  assert.equal(previewUrl(undefined), undefined);
 });

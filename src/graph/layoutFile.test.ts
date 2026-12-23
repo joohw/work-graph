@@ -29,10 +29,12 @@ test('the layout holds the positions of every level, rounded and sorted by id', 
 });
 
 test('a layout file of another format or version is refused, and a missing one is empty', () => {
-  assert.equal(readLayout(null).size, 0);
+  assert.equal(readLayout(null).positions.size, 0);
+  assert.equal(readLayout(null).heights.size, 0);
   assert.throws(() => readLayout({ format: 'other', version: 1, positions: {} }), /布局文件/);
   assert.throws(() => readLayout({ format: 'work-graph-layout', version: 2, positions: {} }), /版本/);
   assert.throws(() => readLayout({ format: 'work-graph-layout', version: 1, positions: { a: { x: 'left', y: 0 } } }), /位置无效/);
+  assert.throws(() => readLayout({ format: 'work-graph-layout', version: 1, positions: {}, heights: { a: 961 } }), /高度无效/);
 });
 
 test('a round trip gives every node back its position', () => {
@@ -60,4 +62,17 @@ test('a node the layout does not name is placed to the right of the named ones, 
   assert.deepEqual(at('b'), { x: 100, y: 50 });
   assert.ok(at('u1').x >= 100 + 320, 'unplaced nodes start right of the placed ones');
   assert.notDeepEqual(at('u1'), at('u2'));
+});
+
+test('height overrides live in the layout file, round-trip, and stay out of the graph document', () => {
+  const doc = docOf([{ ...node('a', 10, 20), heightOverride: 240 } as Node & { heightOverride: number }]);
+  assert.doesNotMatch(JSON.stringify(serializeDocument(doc)), /heightOverride/);
+  const layout = serializeLayout(doc);
+  assert.deepEqual(layout.heights, { a: 240 });
+  const loaded = applyLayout(
+    readDocument(JSON.parse(JSON.stringify(serializeDocument(doc)))),
+    readLayout(JSON.parse(JSON.stringify(layout))),
+  );
+  assert.equal((loaded.nodes[0] as Node & { heightOverride?: number }).heightOverride, 240);
+  assert.doesNotMatch(JSON.stringify(serializeLayout(docOf([node('a', 10, 20)]))), /heights/);
 });

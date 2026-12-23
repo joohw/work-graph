@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState, type ComponentType } from 'rea
 import * as Tooltip from '@radix-ui/react-tooltip';
 import type { NodeProps } from '@xyflow/react';
 import { CalcContext } from './calc/context';
+import { useI18n } from './i18n';
 
 // Equips a node with the top-right note badge driven by its built-in `data.note` property.
 export function withNoteSlot(Component: ComponentType<NodeProps>): ComponentType<NodeProps> {
@@ -21,7 +22,8 @@ export function withNoteSlot(Component: ComponentType<NodeProps>): ComponentType
 
 // Top-right circular indicator on any node that has a built-in `data.note`; hovering shows the note, clicking edits it.
 export function NoteBadge({ id, note }: { id: string; note: string }) {
-  const { editNote } = useContext(CalcContext);
+  const { editNote, readOnly } = useContext(CalcContext);
+  const { t } = useI18n();
   if (!note.trim()) return null;
   return (
     <Tooltip.Root>
@@ -29,7 +31,8 @@ export function NoteBadge({ id, note }: { id: string; note: string }) {
         <button
           type="button"
           className="nodrag nokey note-badge"
-          aria-label="查看或编辑注释"
+          disabled={readOnly}
+          aria-label={t('note.viewOrEdit')}
           onClick={(e) => {
             e.stopPropagation();
             editNote(id);
@@ -62,6 +65,7 @@ export function NoteDialog({
   onSave: (next: string | undefined) => void;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
   const [draft, setDraft] = useState(note);
   const field = useRef<HTMLTextAreaElement>(null);
 
@@ -89,13 +93,13 @@ export function NoteDialog({
         className="dialog dialog-note"
         role="dialog"
         aria-modal="true"
-        aria-label="编辑注释"
+        aria-label={t('note.edit')}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <header className="dialog-header">
-          <strong>编辑注释（{title}）</strong>
-          <span className="muted">Ctrl+Enter 保存</span>
-          <button type="button" className="dialog-close" onClick={onClose} aria-label="关闭">
+          <strong>{t('note.editTitle', { title })}</strong>
+          <span className="muted">{t('note.shortcut')}</span>
+          <button type="button" className="dialog-close" onClick={onClose} aria-label={t('common.close')}>
             ×
           </button>
         </header>
@@ -103,7 +107,7 @@ export function NoteDialog({
           <textarea
             ref={field}
             className="note-dialog-editor"
-            placeholder="输入节点注释…"
+            placeholder={t('note.placeholder')}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
@@ -123,14 +127,14 @@ export function NoteDialog({
                   onClose();
                 }}
               >
-                清除注释
+                {t('note.clear')}
               </button>
             )}
             <button type="button" className="alert-secondary" onClick={onClose}>
-              取消
+              {t('common.cancel')}
             </button>
             <button type="button" onClick={commit}>
-              保存
+              {t('common.save')}
             </button>
           </div>
         </div>

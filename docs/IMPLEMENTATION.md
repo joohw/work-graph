@@ -27,14 +27,33 @@ This page tracks what is actually implemented in the repository and where the co
   - `addCheckpoint` / `listCheckpoints`.
 - `server/runStore.ts`: `FileRunStore` under `data/runs` (JSON records, JSONL event logs, checkpoint files). Replacing a
   record retries Windows lock errors (`EPERM`, `EBUSY`, `EACCES`) that occur while it is being read.
-- `server/index.ts` run API:
-  - `POST /api/runs` (optional `paused`), `GET /api/runs`, `GET /api/runs/:id`;
-  - `GET /api/runs/:id/result`: `{ run, running, result, error? }`, the settled results and the nodes running now; an
-    active run is read from memory, not from its record file;
-  - `GET /api/runs/:id/events?after=N`, SSE with `follow=1`;
-  - `GET /api/runs/:id/checkpoints`;
-  - `POST /api/runs/:id/{pause,resume,step,layer,stop,retry}`;
-  - legacy `POST /api/run` and `POST /api/test` wrappers.
+- `server/app.ts` + `server/index.ts`:
+  - managed project APIs: `GET/POST /api/projects`, `GET/PATCH/DELETE /api/projects/:id`, `/api/projects/:id/{graphs,interfaces,graph,events,weights,kinds}`, `/api/projects/:id/secrets` (`GET` keys only, `PUT/POST`, `DELETE /:key`), `/api/projects/:id/runs*`, `/api/projects/:id/{run,test}`;
+  - legacy run/project endpoints routed through `ProjectRuntimeManager` (`POST /api/runs`, `GET /api/runs`, `GET /api/runs/:id*`, `POST /api/runs/:id/{pause,resume,step,layer,stop,retry}`, `POST /api/run`, `POST /api/test`).
+
+### Backend project isolation and secrets
+
+- `server/runtime.ts` (`ProjectRuntime`, `ProjectRuntimeManager`):
+  - manages projects under `DATA_DIR/projects/<id>/{repo, runtime}` and `DATA_DIR/projects.json`;
+  - supports creating blank projects and copying shipped examples into editable managed projects;
+  - isolates `FileRunStore`, `FileStateStore`, `SecretStore`, `ProjectKindRegistry` (`kind-cache`), `ProcessConnectorRuntime`, and child-process `work/` directory per project (and per ad-hoc directory via `DATA_DIR/ad-hoc/<hash>`).
+- `server/secretStore.ts` (`SecretStore`):
+  - per-project JSON store under `runtime/secrets.json` (never written into `repo/` or graph documents);
+  - resolves `secretRefs` and `{{secret:KEY}}` placeholders in `ProcessConnectorRuntime` (`server/connector.ts`), failing `secret.missing` when absent.
+- `engine/isolation.ts` (`buildIsolatedEnv`, `redactText`, `redactValue`, `redactFaultInfo`):
+  - `runWorkerTask` (`engine/worker.ts`) and `runExec` (`engine/exec.ts`) support `isolateEnv`, `cwd`, `env`, and `redact`;
+  - `isolateEnv` strips host `process.env` down to safe OS essentials, binds `TMP`/`TEMP`/`HOME` to the project's `work/` directory, and injects only the project's secrets/env;
+  - worker logs, task errors, and `RunManager` records/events redact project secret values (`***`).
+
+### Frontend runtime platform console
+
+- `src/route.ts`: adds `/projects/:id` (`managed` route) alongside `/`, `/examples/:name`, and legacy `/?project=...`.
+- `src/HomePage.tsx`, `src/project/ProjectDialog.tsx` (`CreateProjectDialog`), `src/project/SecretsDialog.tsx`:
+  - project dashboard listing backend-managed projects with create (blank or from example template) and delete actions;
+  - read-only example preview cards with one-click fork into an editable managed project;
+  - per-project Secrets manager dialog (lists configured keys without exposing values).
+- `src/project/useProject.ts`, `src/project/api.ts`, `src/calc/api.ts`, `src/calc/follow.ts`, `src/App.tsx`:
+  - project-scoped graph, kind, run, and SSE endpoints (`/api/projects/:id/...`).
 - Per-node elapsed time: a `done` or `failed` node result carries `elapsedMs`, measured with a monotonic clock around
   the computation (the inner graph for a block). It is exposed through `/api/runs/:id/result` and `node.state` events,
   and the canvas shows it at the end of the node title once the node settles (`src/calc/calc.ts` `formatElapsed`).
@@ -107,6 +126,14 @@ This page tracks what is actually implemented in the repository and where the co
 - No worker pool yet: one child process per task.
 - Docs: [protocol/worker.md](../protocol/worker.md).
 
+### Single-writer project lease & live read-only viewers
+
+- `server/lease.ts`: `ProjectLeaseManager` maintains an active in-memory single-writer control lease per managed project (25 s TTL renewed by client heartbeats every 10 s; 60 s pending request TTL), plus edit-request / accept handover / decline flows and automatic promotion when an active host releases while a request is pending.
+- `server/runtime.ts` & `server/app.ts`: attaches a `ProjectLeaseManager` and `run.started` notifier to each `ProjectRuntime`; exposes `GET /api/projects/:id/lease` and `POST /lease/{acquire,heartbeat,release,request,respond}`; streams `event: lease` and `event: run` over `GET /api/projects/:id/events`; enforces `x-wg-client-id` on managed project mutations, secrets writes, kind tests, and run starts/controls (returning HTTP `423 Locked` to non-holders when a lease is active).
+- `src/project/client.ts`, `src/project/api.ts`, `src/calc/api.ts`, `src/project/useProject.ts`: sends a per-tab `x-wg-client-id`, acquires/heartbeats/releases leases (`keepalive` on page close), requests control from read-only tabs, responds to handover prompts, and cancels pending autosaves on demotion.
+- `src/App.tsx`, `src/styles.css`, `src/i18n/messages.ts`: positions historical run banner top-left (`run-snapshot-banner`), positions read-only status top-center (`只读` for built-in examples; `只读 | 由 <label> 控制` + request-edit control for managed projects), blocks editing, secrets modification, and run controls for viewers, pops up a confirmation modal on the active host when another device requests edit permission, and auto-follows host-started runs on read-only viewers.
+- Tests: `server/test/lease.test.ts`.
+
 ## Examples
 
 - `examples/llm-benchmark/`: comprehensive LLM benchmark project:
@@ -138,17 +165,18 @@ This page tracks what is actually implemented in the repository and where the co
 
 ## Not implemented yet
 
-- Connector secret providers/references, batch/stream connector lifecycle (`poll`, `ack`, checkpoint-bound offsets), automatic retry metadata for connector kinds beyond `httpRequest`.
+- Per-project Git repository lifecycle (`git init`, `clone`, `status`, `diff`, `commit`, `pull`/`push`, pinning `RunRecord` to commit SHA).
+- Connector batch/stream lifecycle (`poll`, `ack`, checkpoint-bound offsets), automatic retry metadata for connector kinds beyond `httpRequest`.
 - Worker pools, long-lived workers, registration/heartbeat/drain, concurrency limits, container/Kubernetes and cloud-function backends.
 - FlowChannel integration into engine execution; streaming credits/acks, watermarks, dead-letter, order by partition.
 - File/object artifact store (only in-memory artifact store exists).
 - Checkpoint restore/rollback, node-level retry in place, effectful replay confirmation.
-- Run history, event trace and checkpoint views in the UI. The canvas controls runs through `/api/runs*` and follows the run's event stream: each event asks `/result` once, and nothing is polled on a timer.
+- Event trace and checkpoint detail views in the UI (the canvas now auto-restores/attaches the latest backend run per graph via `/api/projects/:id/runs*`, provides a dedicated Stop control, and includes a Runs history dropdown for read-only snapshot inspection).
 - Auth, multi-user, RBAC, remote deployment.
 
 ## Suggested next slices
 
-1. Secret provider + `secretRefs` resolution, without writing secrets into graph documents or logs.
+1. Per-project Git repository lifecycle (`git init`, `clone`, `status`, `diff`, `commit`, `log`, run commit pinning) and MCP `projectId` binding.
 2. Worker profile registry/pooling while keeping `runWorkerTask` as the single-task interface; add container/function adapters behind the same protocol.
 3. State-bound connector lifecycle: lease in task assignment, stateOps/checkpoint messages, resume support.
 4. Flow integration: batch mode node execution, channel wiring/stats in run events, artifact file store.
@@ -160,4 +188,6 @@ This page tracks what is actually implemented in the repository and where the co
 - Every other kind belongs to a use case, the example folder it is used in: `examples/<name>/kinds.ts` (engine side: ports, data, compute) and `examples/<name>/nodes.tsx` (canvas components and icons). A kind shared by use cases is copied into each of them.
 - `examples/kinds.ts` lists the use cases. A project gets the system kinds plus its use case's; the server sets this from the project folder (`usecaseOf`, `host.kinds`), and the browser gets `usecase` in the project state.
 - A node of a kind the project does not have draws as an unknown node, and the run reports `node.unknown_kind`.
+- Project-defined kind packages can set `ui.height`: a pixel number is the node's minimum height, `"auto"` keeps at least `(ports + 1) × 18px` (14px handle + 4px gap) using the wider of the input/output sides, and an omitted height defaults to 180px. Built-in and use-case kinds without `ui.height` keep their content-driven height; the shipped project kind packages set `"auto"` explicitly so their compact layouts stay compact. The dynamic height is applied by `NodeShell` (`src/calc/NodeShell.tsx`, `src/graph/nodeHeight.ts`); `graphRef` nodes use the same port spacing automatically.
+- Editable visualization/preview nodes (`preview` and `role: 'preview'` kinds) have a centered bottom-edge handle for vertical-only drag resizing (`src/calc/NodeHeightHandle.tsx`). A drag sets a layout-owned minimum height, keeps the auto/content minimum, is clamped to `MAX_NODE_HEIGHT = 960`, and is saved as the optional `heights` map in the layout file (never in the graph document). One drag is one undo step. Read-only built-in examples do not show the handle.
 - Nodes are added from the right-click menu on the canvas. The palette is gone.

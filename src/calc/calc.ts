@@ -3,6 +3,8 @@ import { newId } from '../../engine/document';
 import { kindOf, type KindSpec } from '../../engine/registry';
 import { BOUNDARY_IN, CLUSTER, clusterPorts } from '../graph/boundary';
 import { GRAPH_REF } from '../graphRef';
+import { getLocale, translate, type Locale } from '../i18n';
+import { customNodeLabel } from '../i18n/kinds';
 
 // Node types of the calculator's system kinds, the ones every project has. Use-case kinds are defined under examples/.
 // They are ordinary React Flow nodes, so they save and load with the graph. Values are computed by the engine
@@ -12,6 +14,7 @@ export const CALC_TEXT = 'calcText';
 export const CALC_DELAY = 'calcDelay';
 export const CALC_EXEC = 'calcExec';
 export const CALC_TEST_INPUT = 'calcTestInput';
+export const HTTP_REQUEST = 'httpRequest';
 export const PREVIEW = 'preview';
 
 export interface NumberData {
@@ -54,6 +57,16 @@ export interface ExecData {
   label?: string;
   // Body of a function that receives the input values as `inputs` and returns the output.
   code: string;
+}
+
+export interface HttpRequestData {
+  label?: string;
+  method?: string;
+  url?: string;
+  headers?: Record<string, string>;
+  body?: string;
+  timeoutMs?: number;
+  secretRefs?: string[];
 }
 
 export type Matrix = number[][];
@@ -125,7 +138,7 @@ export function trimFloat(n: number): number {
 
 export function formatNumber(value: number, precision: number, grouping: boolean): string {
   const digits = clampPrecision(precision);
-  return new Intl.NumberFormat('en-US', {
+  return new Intl.NumberFormat(getLocale() === 'zh' ? 'zh-CN' : 'en-US', {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
     useGrouping: grouping,
@@ -231,9 +244,11 @@ export function testBindingEdges(nodes: Node[]): Edge[] {
 }
 
 // The 入口 nodes a test input can feed, in document order. A label that several 入口 share gets a number.
-export function testEntries(nodes: Node[]): { id: string; label: string }[] {
+export function testEntries(nodes: Node[], locale: Locale = getLocale()): { id: string; label: string }[] {
   const entries = nodes.filter((n) => n.type === BOUNDARY_IN);
-  const labelOf = (n: Node) => (n.data as { label?: string }).label ?? '入口';
+  const fallback = translate('kind.boundaryIn', undefined, locale);
+  const entryKind = { type: BOUNDARY_IN, label: fallback };
+  const labelOf = (n: Node) => customNodeLabel(entryKind, n.data as Record<string, unknown>) ?? fallback;
   const total = new Map<string, number>();
   for (const n of entries) total.set(labelOf(n), (total.get(labelOf(n)) ?? 0) + 1);
   const seen = new Map<string, number>();

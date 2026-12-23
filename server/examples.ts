@@ -9,10 +9,17 @@ const EXAMPLES_DIR = fileURLToPath(new URL('../examples', import.meta.url));
 const MAIN_GRAPH = 'main.wg.json';
 const EXAMPLE_NAME = /^[\w-]+$/;
 
+// Whether a folder is one of the built-in examples: a direct child of examples/ in the repository. Those projects are
+// read-only in the app; changing them is a development-time source edit.
+export function isBuiltInExample(dir: string | null): boolean {
+  if (!dir) return false;
+  return path.dirname(path.resolve(dir)).toLowerCase() === path.resolve(EXAMPLES_DIR).toLowerCase();
+}
+
 // The use case a project folder is: its name when the folder is one of the shipped examples, else null.
 export function usecaseOf(dir: string | null): string | null {
-  if (!dir || path.dirname(path.resolve(dir)).toLowerCase() !== path.resolve(EXAMPLES_DIR).toLowerCase()) return null;
-  const name = path.basename(dir);
+  if (!isBuiltInExample(dir)) return null;
+  const name = path.basename(path.resolve(dir!));
   return isUsecase(name) ? name : null;
 }
 

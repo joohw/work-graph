@@ -62,9 +62,9 @@ function parseProfile(raw: string): GeoProfile {
   try {
     value = JSON.parse(raw);
   } catch {
-    throw new Error('品牌档案不是有效 JSON');
+    throw new Error('Brand profile is not valid JSON');
   }
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('品牌档案必须是对象');
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Brand profile must be an object');
   const record = value as Record<string, unknown>;
   return {
     brand: typeof record.brand === 'string' ? record.brand.trim() : '',

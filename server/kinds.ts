@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import * as esbuild from 'esbuild';
 import {
   Fault,
+  MAX_NODE_HEIGHT,
   runWorkerTask,
   type Context,
   type ControlOption,
@@ -296,10 +297,23 @@ function parseUI(raw: unknown): NodeUISpec | undefined {
   const width = raw.width === undefined ? undefined : raw.width === 'default' || raw.width === 'wide' ? raw.width : (() => {
     throw new Fault('kind.invalid', `ui.width 无效：${String(raw.width)}`);
   })();
+  const height = raw.height === undefined
+    ? undefined
+    : raw.height === 'auto'
+      ? 'auto'
+      : typeof raw.height === 'number' && Number.isFinite(raw.height) && raw.height > 0 && raw.height <= MAX_NODE_HEIGHT
+        ? Math.round(raw.height)
+        : (() => {
+            throw new Fault(
+              'kind.invalid',
+              `ui.height 无效：${String(raw.height)}（应为 "auto" 或 1–${MAX_NODE_HEIGHT} 的像素值）`,
+            );
+          })();
   return {
     ...(controls ? { controls } : {}),
     ...(typeof raw.showOutput === 'boolean' ? { showOutput: raw.showOutput } : {}),
     ...(width ? { width } : {}),
+    ...(height !== undefined ? { height } : {}),
   };
 }
 
@@ -773,7 +787,7 @@ export class ProjectKindRegistry {
                       inputs: inputsList,
                       timeoutMs,
                     },
-                    { signal: ctx.control?.signal },
+                    { signal: ctx.control?.signal, ...ctx.isolation },
                   );
                   if (res.status === 'cancelled') {
                     throw new Fault('run.cancelled', res.error?.message ?? '运行已停止');

@@ -56,7 +56,7 @@ export function createOpenCodeGateway({
   upstream = process.env.OPENCODE_BASE_URL || DEFAULT_UPSTREAM,
   session = process.env.OPENCODE_SESSION_ID || `work-graph-${randomUUID()}`,
 } = {}) {
-  if (!apiKey) throw new Error('缺少 OPENCODE_API_KEY（环境变量或项目根目录 .env.local）');
+  if (!apiKey) throw new Error('Missing OPENCODE_API_KEY (set it in the environment or in .env.local at the project root)');
   const base = upstream.replace(/\/+$/, '');
   return createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');

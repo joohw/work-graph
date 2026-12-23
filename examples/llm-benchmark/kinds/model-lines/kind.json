@@ -1,24 +1,25 @@
 {
   "defaultData": {
     "value": "deepseek-v4.1-flash\nglm-5.3\nkimi-k3",
-    "label": "模型列表"
+    "label": "Model list"
   },
   "ui": {
     "controls": [
       {
         "field": "value",
-        "label": "模型 ID（每行一个）",
+        "label": "Model IDs (one per line)",
         "rows": 4,
-        "placeholder": "每行输入一个模型 ID",
+        "placeholder": "Enter one model ID per line",
         "type": "textarea"
       }
     ],
-    "showOutput": false
+    "showOutput": false,
+    "height": "auto"
   },
   "output": "text",
   "inputs": [],
   "version": 1,
-  "label": "多行模型输入",
+  "label": "Model Lines",
   "role": "compute",
   "icon": [
     "#######",

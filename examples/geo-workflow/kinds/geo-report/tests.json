@@ -5,7 +5,7 @@
       "inputs": [],
       "expectError": {
         "code": "compute.failed",
-        "messageContains": "没有可汇总的 GEO 评估结果"
+        "messageContains": "No GEO evaluation results to summarize"
       }
     }
   ]

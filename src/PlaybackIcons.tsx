@@ -59,3 +59,32 @@ export function ResetIcon() {
     </svg>
   );
 }
+
+export function StopIcon() {
+  return (
+    <svg {...base} fill="currentColor" stroke="none">
+      <rect x="6" y="6" width="12" height="12" rx="1.5" />
+    </svg>
+  );
+}
+
+export function HistoryIcon() {
+  return (
+    <svg {...base}>
+      <circle cx="12" cy="12" r="9" />
+      <polyline points="12 7 12 12 15.5 14" />
+    </svg>
+  );
+}
+
+export function McpIcon() {
+  return (
+    <svg {...base} width={15} height={15}>
+      <path d="M12 3v6" />
+      <path d="M9 5v4" />
+      <path d="M15 5v4" />
+      <path d="M7 9h10v3a5 5 0 0 1-10 0V9z" />
+      <path d="M12 17v4" />
+    </svg>
+  );
+}

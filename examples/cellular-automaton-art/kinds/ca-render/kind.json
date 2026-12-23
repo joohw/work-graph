@@ -1,7 +1,7 @@
 {
   "type": "caRender",
   "version": 1,
-  "label": "调色板渲染",
+  "label": "Palette Render",
   "role": "compute",
   "icon": [
     ".#####.",
@@ -25,7 +25,7 @@
   "output": "text",
   "timeoutMs": 15000,
   "defaultData": {
-    "label": "调色板渲染",
+    "label": "Palette Render",
     "palette": "Blue-Cream-Red",
     "alpha": 0.65
   },
@@ -34,7 +34,7 @@
       {
         "type": "select",
         "field": "palette",
-        "label": "调色板",
+        "label": "Palette",
         "options": [
           "Blue-Cream-Red",
           "Viridis",
@@ -46,12 +46,13 @@
       {
         "type": "slider",
         "field": "alpha",
-        "label": "平滑层透明度",
+        "label": "Overlay opacity",
         "min": 0,
         "max": 1,
         "step": 0.05
       }
     ],
-    "showOutput": false
+    "showOutput": false,
+    "height": "auto"
   }
 }

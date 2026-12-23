@@ -79,12 +79,12 @@ function asMatrix(value: unknown, name: string): number[][] {
     !Array.isArray(value[0]) ||
     value[0].length === 0
   ) {
-    throw new Error(`调色板渲染的 ${name} 输入必须是非空二维矩阵`);
+    throw new Error(`Palette render input "${name}" must be a non-empty 2D matrix`);
   }
   const cols = value[0].length;
   for (const row of value) {
     if (!Array.isArray(row) || row.length !== cols) {
-      throw new Error(`${name} 矩阵每行长度必须一致`);
+    throw new Error(`${name} matrix rows must all have the same length`);
     }
   }
   return value as number[][];
@@ -173,7 +173,9 @@ export default function compute(data: RenderData, inputs: unknown[]): string {
   const rows = base.length;
   const cols = base[0].length;
   if (overlay.length !== rows || overlay[0].length !== cols) {
-    throw new Error(`base (${rows}×${cols}) 与 overlay (${overlay.length}×${overlay[0].length}) 尺寸不一致`);
+    throw new Error(
+      `base (${rows}×${cols}) and overlay (${overlay.length}×${overlay[0].length}) dimensions do not match`,
+    );
   }
 
   let maxState = 0;
@@ -184,7 +186,7 @@ export default function compute(data: RenderData, inputs: unknown[]): string {
       const bv = Math.round(Number(bRow[c]));
       const ov = Math.round(Number(oRow[c]));
       if (bv < 0 || ov < 0 || !Number.isFinite(bv) || !Number.isFinite(ov)) {
-        throw new Error('网格状态值必须是非负整数');
+    throw new Error('Grid states must be non-negative integers');
       }
       if (bv > maxState) maxState = bv;
       if (ov > maxState) maxState = ov;

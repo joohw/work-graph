@@ -6,7 +6,7 @@
       "id": "X",
       "type": "calcMatrix",
       "data": {
-        "label": "输入 X",
+        "label": "Input X",
         "text": "0.5 -1"
       }
     },

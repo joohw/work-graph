@@ -114,8 +114,8 @@ test('the LLM benchmark example runs against the local mock model server', async
     assert.equal(report.nodes['benchReasoning/score']?.value, 0);
     const html = String(report.nodes.previewReport?.value ?? '');
     assert.equal(html, report.nodes.leaderboard?.value);
-    assert.match(html, /<h3>大模型基准评测<\/h3>/);
-    assert.match(html, /<strong>平均分：<\/strong>61\.7/);
+    assert.match(html, /<h3>LLM Benchmark<\/h3>/);
+    assert.match(html, /<strong>Average score: <\/strong>61\.7/);
     assert.match(html, /<td>1<\/td><td>deepseek-v4\.1-flash<\/td><td>100\.0<\/td>/);
     assert.match(html, /<td>2<\/td><td>glm-5\.3<\/td><td>85\.0<\/td>/);
     assert.match(html, /<td>3<\/td><td>kimi-k3<\/td><td>0\.0<\/td>/);

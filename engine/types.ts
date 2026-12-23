@@ -1,3 +1,4 @@
+import type { ExecutionIsolation } from './isolation';
 import type { KindSpec } from './registry';
 
 export type PortType = 'number' | 'matrix' | 'text' | 'any';
@@ -111,6 +112,7 @@ export interface ConnectorRequest {
   signal?: AbortSignal;
   retry?: ConnectorRetry;
   idempotency?: 'none' | 'key' | 'natural';
+  secretRefs?: string[];
 }
 
 export interface ConnectorRuntime {
@@ -131,6 +133,7 @@ export interface Context {
   host: Host;
   control?: RunControl;
   connector?: ConnectorRuntime;
+  isolation?: ExecutionIsolation;
   runExec(code: string, inputs: Value[], timeoutMs: number): Promise<Value>;
   runConnector(request: ConnectorRequest): Promise<Value>;
 }

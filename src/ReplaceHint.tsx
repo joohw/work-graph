@@ -1,8 +1,10 @@
 import { useStore } from '@xyflow/react';
+import { useI18n } from './i18n';
 
 // Shown above a node that is waiting for a replacement line. Right-click the node to apply it.
 // Placed in screen space by applying the viewport transform to the node's flow position.
 export function ReplaceHint({ targetId }: { targetId: string | null }) {
+  const { t } = useI18n();
   const transform = useStore((s) => s.transform);
   const node = useStore((s) => (targetId ? s.nodeLookup.get(targetId) : undefined));
   if (!targetId || !node) return null;
@@ -13,7 +15,7 @@ export function ReplaceHint({ targetId }: { targetId: string | null }) {
   const top = abs.y * zoom + ty - 8;
   return (
     <div className="replace-hint" style={{ left, top }}>
-      Right click to replace
+      {t('replaceHint')}
     </div>
   );
 }

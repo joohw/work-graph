@@ -7,15 +7,15 @@
       "type": "modelLines",
       "data": {
         "value": "deepseek-v4.1-flash\nglm-5.3\nkimi-k3",
-        "label": "模型列表",
-        "note": "大模型基准评测：支持多行输入（每行一个模型 ID，默认 deepseek-v4.1-flash / glm-5.3 / kimi-k3），拆分后分别送入 model-benchmark 子图提取回复、自动判分，并汇总平均分与排行榜。离线演示运行 npm run llm-benchmark-server；使用真实 OpenCode key 运行 npm run opencode-gateway（默认 http://127.0.0.1:8788）。"
+        "label": "Model list",
+        "note": "LLM benchmark: accepts multiline input (one model ID per line; defaults are deepseek-v4.1-flash / glm-5.3 / kimi-k3). Each line is split off and sent to the model-benchmark subgraph to extract the reply and score it, then the average and leaderboard are summarized. For the offline demo run npm run llm-benchmark-server; to use a real OpenCode key run npm run opencode-gateway (default http://127.0.0.1:8788)."
       }
     },
     {
       "id": "model1",
       "type": "calcExec",
       "data": {
-        "label": "模型 1",
+        "label": "Model 1",
         "code": "const lines = String(inputs[0] ?? '').split(/\\r?\\n/).map((s) => s.trim()).filter(Boolean);\nreturn lines[0] ?? '';",
         "timeoutMs": 5000
       }
@@ -24,7 +24,7 @@
       "id": "model2",
       "type": "calcExec",
       "data": {
-        "label": "模型 2",
+        "label": "Model 2",
         "code": "const lines = String(inputs[0] ?? '').split(/\\r?\\n/).map((s) => s.trim()).filter(Boolean);\nreturn lines[1] ?? '';",
         "timeoutMs": 5000
       }
@@ -33,7 +33,7 @@
       "id": "model3",
       "type": "calcExec",
       "data": {
-        "label": "模型 3",
+        "label": "Model 3",
         "code": "const lines = String(inputs[0] ?? '').split(/\\r?\\n/).map((s) => s.trim()).filter(Boolean);\nreturn lines[2] ?? '';",
         "timeoutMs": 5000
       }
@@ -42,16 +42,16 @@
       "id": "prompt",
       "type": "calcText",
       "data": {
-        "label": "评测题目",
-        "initial": "请计算 17 × 23，只给出最终数字答案。",
-        "value": "请计算 17 × 23，只给出最终数字答案。"
+        "label": "Benchmark prompt",
+        "initial": "Please calculate 17 × 23 and give only the final numeric answer.",
+        "value": "Please calculate 17 × 23 and give only the final numeric answer."
       }
     },
     {
       "id": "expected",
       "type": "calcText",
       "data": {
-        "label": "期望答案",
+        "label": "Expected answer",
         "initial": "391",
         "value": "391"
       }
@@ -60,9 +60,9 @@
       "id": "leaderboard",
       "type": "calcExec",
       "data": {
-        "code": "const rows = [];\nfor (let i = 0; i + 1 < inputs.length; i += 2) {\n  const model = String(inputs[i] ?? '').trim();\n  if (!model) continue;\n  rows.push({ model, score: Number(inputs[i + 1] ?? 0) });\n}\nrows.sort((a, b) => b.score - a.score || a.model.localeCompare(b.model));\nconst avg = rows.length ? rows.reduce((sum, row) => sum + row.score, 0) / rows.length : 0;\nconst esc = (value) => String(value).replace(/[&<>\"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[ch]));\nconst rowsHtml = rows.map((row, i) => `<tr><td>${i + 1}</td><td>${esc(row.model)}</td><td>${row.score.toFixed(1)}</td></tr>`).join('');\nreturn `<h3>大模型基准评测</h3><p><strong>平均分：</strong>${avg.toFixed(1)}</p><table><thead><tr><th>排名</th><th>模型</th><th>得分</th></tr></thead><tbody>${rowsHtml}</tbody></table>`;",
-        "label": "汇总与排行榜",
-        "note": "判分规则：完全匹配 100 分；包含期望答案 85 分；其他按字符覆盖率给 0-70 分（见 model-benchmark 子图的 score 节点）。排行榜按（模型, 得分）成对接收输入，自动计算平均分并排序。示例模型：deepseek-v4.1-flash、glm-5.3、kimi-k3。替换子图 call.url 为真实 OpenAI 兼容网关即可评测真实模型，API Key 由网关注入，不要写进图文件。"
+        "code": "const rows = [];\nfor (let i = 0; i + 1 < inputs.length; i += 2) {\n  const model = String(inputs[i] ?? '').trim();\n  if (!model) continue;\n  rows.push({ model, score: Number(inputs[i + 1] ?? 0) });\n}\nrows.sort((a, b) => b.score - a.score || a.model.localeCompare(b.model));\nconst avg = rows.length ? rows.reduce((sum, row) => sum + row.score, 0) / rows.length : 0;\nconst esc = (value) => String(value).replace(/[&<>\"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[ch]));\nconst rowsHtml = rows.map((row, i) => `<tr><td>${i + 1}</td><td>${esc(row.model)}</td><td>${row.score.toFixed(1)}</td></tr>`).join('');\nreturn `<h3>LLM Benchmark</h3><p><strong>Average score: </strong>${avg.toFixed(1)}</p><table><thead><tr><th>Rank</th><th>Model</th><th>Score</th></tr></thead><tbody>${rowsHtml}</tbody></table>`;",
+        "label": "Summary & Leaderboard",
+        "note": "Scoring: exact match 100; contains the expected answer 85; otherwise 0–70 by character coverage (see the score node in the model-benchmark subgraph). The leaderboard receives (model, score) pairs, computes the average and sorts the rows. Example models: deepseek-v4.1-flash, glm-5.3, kimi-k3. Replace call.url in the subgraph with a real OpenAI-compatible gateway to benchmark real models; the API key is injected by the gateway — never write it into a graph file."
       }
     },
     {
@@ -70,7 +70,7 @@
       "type": "preview",
       "data": {
         "format": "html",
-        "label": "评测报告"
+        "label": "Benchmark report"
       }
     },
     {

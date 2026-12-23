@@ -3,12 +3,12 @@ import { pathToFileURL } from 'node:url';
 
 const defaultAnswers = {
   'deepseek-v4.1-flash': '391',
-  'glm-5.3': '17 × 23 = 391，所以最终答案是 391。',
-  'kimi-k3': '大约 400',
+  'glm-5.3': '17 × 23 = 391, so the final answer is 391.',
+  'kimi-k3': 'About 400',
   // Aliases kept for older local copies of the example.
   'fast-1': '391',
-  'balanced-1': '17 × 23 = 391，所以最终答案是 391。',
-  'reasoning-1': '大约 400',
+  'balanced-1': '17 × 23 = 391, so the final answer is 391.',
+  'reasoning-1': 'About 400',
 };
 
 function answerFor(model, prompt) {

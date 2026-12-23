@@ -1,4 +1,5 @@
 import type { ControlOption, KindSpec, NodeControlSpec } from '../../engine/registry';
+import { translate } from '../i18n';
 
 export interface NormalizedOption {
   value: string;
@@ -40,13 +41,17 @@ export function parseJsonPatch(raw: string, field?: string): JsonParseResult {
   try {
     parsed = JSON.parse(raw);
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : '无效 JSON' };
+    const detail = err instanceof Error ? err.message : '';
+    return {
+      ok: false,
+      error: detail ? translate('calc.invalidJson', { message: detail }) : translate('calc.invalidJsonFallback'),
+    };
   }
   if (field) {
     return { ok: true, patch: { [field]: parsed } };
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    return { ok: false, error: '配置必须是 JSON 对象' };
+    return { ok: false, error: translate('calc.configMustBeObject') };
   }
   return { ok: true, patch: parsed as Record<string, unknown> };
 }
@@ -67,7 +72,7 @@ export function resolveDeclarativeControls(kind: KindSpec | undefined, data: Rec
   const controls: NodeControlSpec[] = [];
   const editable = editableJsonObject(data, kind?.defaultData);
   if (Object.keys(editable).length > 0) {
-    controls.push({ type: 'json', label: '配置 (JSON)' });
+    controls.push({ type: 'json', label: translate('calc.configJson') });
   }
   const hasOutput = Boolean(kind?.output) || kind?.ui?.showOutput === true;
   if (hasOutput && kind?.ui?.showOutput !== false) {

@@ -5,6 +5,7 @@ import { kindOf, type KindSpec } from '../../engine/registry';
 import { keyOf, type GraphRecord, type Host } from '../../engine/types';
 import type { CalcValue, RunResult } from '../calc/calc';
 import { serializeDocument, type GraphDocument } from './store';
+import { translate } from '../i18n';
 
 export type RunModeName = 'play' | 'test';
 
@@ -93,7 +94,7 @@ function treeHost(modules: Readonly<Record<string, GraphRecord>>, kinds: readonl
     kinds,
     readModule: (path: string) => {
       if (Object.hasOwn(modules, path)) return modules[path];
-      throw new Error(`读不到子图：${path}`);
+      throw new Error(translate('error.missingSubgraph', { path }));
     },
     readWeights: () => ({}),
   };

@@ -3,6 +3,7 @@ import { contextFor } from './context';
 import { collectModules, dirtyBetween, hostWithModules, seedReport } from './dirty';
 import { newId } from './document';
 import { layersOf, runGraph, type BaseReuse } from './graph';
+import { redactFaultInfo, redactText, type ExecutionIsolation } from './isolation';
 import { kindOf, type KindSpec } from './registry';
 import type { StateScope, StateValue } from './state';
 import {
@@ -44,6 +45,7 @@ export interface RunRecord {
   id: string;
   mode: RunMode;
   status: RunStatus;
+  graphPath?: string;
   graph: GraphRecord;
   modules?: Record<string, GraphRecord>;
   kinds?: Record<string, KindVersionInfo>;
@@ -61,6 +63,7 @@ export interface RunSummary {
   id: string;
   mode: RunMode;
   status: RunStatus;
+  graphPath?: string;
   createdAt: number;
   startedAt?: number;
   endedAt?: number;
@@ -113,18 +116,22 @@ export interface RunManagerOptions {
   store: RunStore;
   host: Host;
   connector?: ConnectorRuntime;
+  isolation?: ExecutionIsolation | (() => ExecutionIsolation | undefined);
   now?: () => number;
 }
 
 export interface StartOptions {
   runId?: string;
   retryOf?: string;
+  graphPath?: string;
   // Previous run whose settled results should be reused for nodes unaffected by edits since that run.
   baseRunId?: string;
   // Pre-captured subgraph modules (used by retry); collected from the host when omitted.
   modules?: Record<string, GraphRecord>;
   // Optional per-run host override (for multi-project servers); defaults to the manager's host.
   host?: Host;
+  // Optional per-run isolation override (cwd, env, isolateEnv, redact).
+  isolation?: ExecutionIsolation;
   // Start holding before the first node, so the run is advanced by step or layer commands.
   paused?: boolean;
 }
@@ -269,6 +276,7 @@ class RunGate {
 interface ActiveRun {
   record: RunRecord;
   host: Host;
+  isolation?: ExecutionIsolation;
   base?: BaseReuse;
   gate: RunGate;
   chain: Promise<void>;
@@ -325,6 +333,7 @@ export function summaryOfRun(run: RunRecord): RunSummary {
     id: run.id,
     mode: run.mode,
     status: run.status,
+    ...(run.graphPath ? { graphPath: run.graphPath } : {}),
     createdAt: run.createdAt,
     ...(run.startedAt !== undefined ? { startedAt: run.startedAt } : {}),
     ...(run.endedAt !== undefined ? { endedAt: run.endedAt } : {}),
@@ -342,6 +351,7 @@ export class RunManager {
   private readonly store: RunStore;
   private readonly host: Host;
   private readonly connector?: ConnectorRuntime;
+  private readonly isolation?: ExecutionIsolation | (() => ExecutionIsolation | undefined);
   private readonly now: () => number;
   private readonly active = new Map<string, ActiveRun>();
   private readonly listeners = new Map<string, Set<RunListener>>();
@@ -350,7 +360,20 @@ export class RunManager {
     this.store = options.store;
     this.host = options.host;
     this.connector = options.connector;
+    this.isolation = options.isolation;
     this.now = options.now ?? (() => Date.now());
+  }
+
+  private resolveIsolation(override?: ExecutionIsolation): ExecutionIsolation | undefined {
+    const base = typeof this.isolation === 'function' ? this.isolation() : this.isolation;
+    if (!base) return override;
+    if (!override) return base;
+    return {
+      ...base,
+      ...override,
+      ...(base.env || override.env ? { env: { ...base.env, ...override.env } } : {}),
+      ...(base.redact || override.redact ? { redact: [...(base.redact ?? []), ...(override.redact ?? [])] } : {}),
+    };
   }
 
   async start(mode: RunMode, graph: GraphRecord, options: StartOptions = {}): Promise<RunRecord> {
@@ -384,6 +407,7 @@ export class RunManager {
       id,
       mode,
       status: 'pending',
+      ...(options.graphPath ? { graphPath: options.graphPath } : {}),
       graph: graphCopy,
       ...(hasModules ? { modules: snap.modules } : {}),
       ...(kindVersions ? { kinds: kindVersions } : {}),
@@ -395,7 +419,8 @@ export class RunManager {
     };
     await this.store.save(record);
     const runHost = hostWithModules(baseHost, snap.modules, snap.errors);
-    const active = this.createActive(record, runHost, base);
+    const runIsolation = this.resolveIsolation(options.isolation);
+    const active = this.createActive(record, runHost, base, runIsolation);
     this.active.set(id, active);
     await this.enqueue(active, 'run.state', { state: 'pending' });
     record.startedAt = this.now();
@@ -548,6 +573,7 @@ export class RunManager {
     if (!isTerminalRun(source.status)) throw new Fault('run.state', '运行尚未结束，不能重试');
     return this.start(source.mode, source.graph, {
       retryOf: id,
+      ...(source.graphPath ? { graphPath: source.graphPath } : {}),
       ...(source.modules ? { modules: source.modules } : {}),
       ...(host ? { host } : {}),
     });
@@ -597,7 +623,7 @@ export class RunManager {
     };
   }
 
-  private createActive(record: RunRecord, host: Host, base?: BaseReuse): ActiveRun {
+  private createActive(record: RunRecord, host: Host, base?: BaseReuse, isolation?: ExecutionIsolation): ActiveRun {
     let resolveDone!: () => void;
     const done = new Promise<void>((resolve) => {
       resolveDone = resolve;
@@ -610,6 +636,7 @@ export class RunManager {
     active = {
       record,
       host,
+      ...(isolation ? { isolation } : {}),
       ...(base ? { base } : {}),
       gate,
       chain: Promise.resolve(),
@@ -694,14 +721,20 @@ export class RunManager {
   }
 
   private onResult(active: ActiveRun, bucket: 'nodes' | 'ports', key: string, result: Result): void {
+    const secrets = active.isolation?.redact;
+    const sanitized =
+      secrets && secrets.length > 0 && result.error
+        ? { ...result, error: redactFaultInfo(result.error, secrets) }
+        : result;
     const report = (active.record.report ??= { nodes: {}, ports: {} });
-    report[bucket][key] = result;
+    report[bucket][key] = sanitized;
     const type: RunEventType = bucket === 'nodes' ? 'node.state' : 'port.state';
-    void this.enqueue(active, type, { key, ...nodeEventData(result) });
+    void this.enqueue(active, type, { key, ...nodeEventData(sanitized) });
   }
 
   private async execute(active: ActiveRun): Promise<void> {
     const { record, gate } = active;
+    const secrets = active.isolation?.redact;
     const control: RunControl = {
       signal: gate.controller.signal,
       beforeNode: async (id, path) => {
@@ -715,7 +748,10 @@ export class RunManager {
       onNode: (key, result) => this.onResult(active, 'nodes', key, result),
       onPort: (key, result) => this.onResult(active, 'ports', key, result),
     };
-    const ctx: Context = contextFor(active.host, control, { ...(this.connector ? { connector: this.connector } : {}) });
+    const ctx: Context = contextFor(active.host, control, {
+      ...(this.connector ? { connector: this.connector } : {}),
+      ...(active.isolation ? { isolation: active.isolation } : {}),
+    });
     let status: RunStatus = 'succeeded';
     let error: FaultInfo | undefined;
 
@@ -724,6 +760,16 @@ export class RunManager {
         mode: record.mode,
         ...(active.base ? { base: active.base } : {}),
       });
+      if (secrets && secrets.length > 0) {
+        for (const key of Object.keys(report.nodes)) {
+          const item = report.nodes[key];
+          if (item?.error) report.nodes[key] = { ...item, error: redactFaultInfo(item.error, secrets) };
+        }
+        for (const key of Object.keys(report.ports)) {
+          const item = report.ports[key];
+          if (item?.error) report.ports[key] = { ...item, error: redactFaultInfo(item.error, secrets) };
+        }
+      }
       record.report = report;
       if (gate.controller.signal.aborted) {
         status = 'stopped';
@@ -739,13 +785,15 @@ export class RunManager {
         status = 'stopped';
       } else {
         status = 'failed';
-        error = faultInfo(err);
+        error = redactFaultInfo(faultInfo(err), secrets);
       }
     }
 
     await active.chain;
     record.report ??= { nodes: {}, ports: {} };
-    if (error) record.error = error;
+    if (error) {
+      record.error = { ...error, message: redactText(error.message, secrets) };
+    }
     record.endedAt = this.now();
     active.finished = true;
     active.running.clear();

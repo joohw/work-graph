@@ -6,7 +6,7 @@
       "id": "engine",
       "type": "boundaryIn",
       "data": {
-        "label": "引擎（显示名|模型ID）",
+        "label": "Engine (display name | model ID)",
         "type": "text"
       }
     },
@@ -14,7 +14,7 @@
       "id": "profile",
       "type": "boundaryIn",
       "data": {
-        "label": "品牌档案 JSON",
+        "label": "Brand profile JSON",
         "type": "text"
       }
     },
@@ -22,7 +22,7 @@
       "id": "q1",
       "type": "boundaryIn",
       "data": {
-        "label": "问题 1",
+        "label": "Question 1",
         "type": "text"
       }
     },
@@ -30,7 +30,7 @@
       "id": "q2",
       "type": "boundaryIn",
       "data": {
-        "label": "问题 2",
+        "label": "Question 2",
         "type": "text"
       }
     },
@@ -38,7 +38,7 @@
       "id": "q3",
       "type": "boundaryIn",
       "data": {
-        "label": "问题 3",
+        "label": "Question 3",
         "type": "text"
       }
     },
@@ -46,14 +46,14 @@
       "id": "req1",
       "type": "geoRequest",
       "data": {
-        "label": "构造请求 1"
+        "label": "Build request 1"
       }
     },
     {
       "id": "call1",
       "type": "httpRequest",
       "data": {
-        "label": "调用引擎 1",
+        "label": "Call engine 1",
         "method": "POST",
         "url": "http://127.0.0.1:8790/v1/chat/completions",
         "headers": {
@@ -67,21 +67,21 @@
       "id": "eval1",
       "type": "geoEvaluate",
       "data": {
-        "label": "评估回答 1"
+        "label": "Evaluate answer 1"
       }
     },
     {
       "id": "req2",
       "type": "geoRequest",
       "data": {
-        "label": "构造请求 2"
+        "label": "Build request 2"
       }
     },
     {
       "id": "call2",
       "type": "httpRequest",
       "data": {
-        "label": "调用引擎 2",
+        "label": "Call engine 2",
         "method": "POST",
         "url": "http://127.0.0.1:8790/v1/chat/completions",
         "headers": {
@@ -95,21 +95,21 @@
       "id": "eval2",
       "type": "geoEvaluate",
       "data": {
-        "label": "评估回答 2"
+        "label": "Evaluate answer 2"
       }
     },
     {
       "id": "req3",
       "type": "geoRequest",
       "data": {
-        "label": "构造请求 3"
+        "label": "Build request 3"
       }
     },
     {
       "id": "call3",
       "type": "httpRequest",
       "data": {
-        "label": "调用引擎 3",
+        "label": "Call engine 3",
         "method": "POST",
         "url": "http://127.0.0.1:8790/v1/chat/completions",
         "headers": {
@@ -123,14 +123,14 @@
       "id": "eval3",
       "type": "geoEvaluate",
       "data": {
-        "label": "评估回答 3"
+        "label": "Evaluate answer 3"
       }
     },
     {
       "id": "r1",
       "type": "boundaryOut",
       "data": {
-        "label": "回答评估 1",
+        "label": "Answer evaluation 1",
         "type": "text"
       }
     },
@@ -138,7 +138,7 @@
       "id": "r2",
       "type": "boundaryOut",
       "data": {
-        "label": "回答评估 2",
+        "label": "Answer evaluation 2",
         "type": "text"
       }
     },
@@ -146,7 +146,7 @@
       "id": "r3",
       "type": "boundaryOut",
       "data": {
-        "label": "回答评估 3",
+        "label": "Answer evaluation 3",
         "type": "text"
       }
     }

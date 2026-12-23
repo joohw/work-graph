@@ -84,6 +84,10 @@ test('the GEO workflow kinds pass tests and the graph renders a visibility repor
     for (const type of ['geoLines', 'geoProfile', 'geoRequest', 'geoEvaluate', 'geoReport']) {
       const kindReport = await registry.testKind(type);
       assert.ok(kindReport.ok, `${type} kind tests failed: ${JSON.stringify(kindReport.cases)}`);
+      if (type === 'geoReport') {
+        assert.equal(kindReport.view.checked, true);
+        assert.equal(kindReport.view.ok, true);
+      }
     }
 
     const kinds = [...baseKinds, ...registry.specs()];
@@ -141,7 +145,9 @@ test('the GEO workflow kinds pass tests and the graph renders a visibility repor
 
     const html = String(report.nodes.report?.value ?? '');
     assert.equal(html, report.nodes.preview?.value);
-    assert.match(html, /<h2>GEO 可见度审计<\/h2>/);
+    assert.match(html, /<h2>GEO Visibility Audit<\/h2>/);
+    assert.match(html, /\.geo-report\{[^}]*border-radius:0;/);
+    assert.doesNotMatch(html, /\.geo-report\{[^}]*border-radius:18px/);
     assert.match(html, /data-metric="visibility-index">60\.0</);
     assert.match(html, /data-metric="mention-rate">66\.7%</);
     assert.match(html, /data-metric="citation-rate">44\.4%</);
@@ -155,11 +161,11 @@ test('the GEO workflow kinds pass tests and the graph renders a visibility repor
       /<tr><td class="geo-strong">Perplexity<\/td><td class="geo-num">3<\/td><td class="geo-num">33\.3%<\/td><td class="geo-num">0\.0%<\/td><td class="geo-num geo-strong">23\.3<\/td><\/tr>/,
     );
     assert.match(html, /<strong>make\.com<\/strong>/);
-    assert.match(html, /FlowPilot<em>本品牌<\/em>/);
+    assert.match(html, /FlowPilot<em>This brand<\/em>/);
     assert.match(html, /title="n8n">n8n<\/span>.*?geo-bar-count">8</s);
-    assert.match(html, /补齐低可见度问题/);
-    assert.match(html, /如何自动处理发票审批流程/);
-    assert.match(html, /口径：/);
+    assert.match(html, /Improve low-visibility questions/);
+    assert.match(html, /How to automate invoice approval workflows/);
+    assert.match(html, /Method:/);
 
     const engineModule = readGraph(readJson('geo-engine.wg.json'));
     assert.ok(!(engineModule instanceof Fault), 'GEO engine module graph should be valid');

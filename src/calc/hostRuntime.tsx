@@ -11,6 +11,7 @@ import { NodeSelect } from './NodeSelect';
 import { NodeShell, withNodeShell, type NodeContentProps } from './NodeShell';
 import { PixelArt, PixelIcon } from './PixelIcon';
 import { PortHandle } from './PortHandle';
+import { translate, useI18n } from '../i18n';
 
 declare global {
   // Host runtime shared with dynamically compiled view.tsx modules so React hooks and React Flow handles share one instance.
@@ -53,7 +54,10 @@ export function installHostRuntime(): void {
   };
 }
 
-class ViewRenderBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+class ViewRenderBoundaryImpl extends Component<
+  { children: ReactNode; formatError: (message: string) => string },
+  { error: Error | null }
+> {
   state: { error: Error | null } = { error: null };
 
   static getDerivedStateFromError(error: Error) {
@@ -62,10 +66,19 @@ class ViewRenderBoundary extends Component<{ children: ReactNode }, { error: Err
 
   render() {
     if (this.state.error) {
-      return <div className="calc-json-error">视图渲染失败：{this.state.error.message}</div>;
+      return <div className="calc-json-error">{this.props.formatError(this.state.error.message)}</div>;
     }
     return this.props.children;
   }
+}
+
+function ViewRenderBoundary({ children }: { children: ReactNode }) {
+  const { t } = useI18n();
+  return (
+    <ViewRenderBoundaryImpl formatError={(message) => t('calc.viewRenderFailed', { message })}>
+      {children}
+    </ViewRenderBoundaryImpl>
+  );
 }
 
 function viewErrorComponent(message: string): ComponentType<NodeProps> {
@@ -87,7 +100,7 @@ export async function loadKindViewComponent(type: string, viewUrl: string): Prom
     };
     const View = mod.default;
     if (typeof View !== 'function') {
-      return viewErrorComponent(`kind "${type}" 的 view 模块没有默认导出组件`);
+      return viewErrorComponent(translate('calc.viewNoDefaultExport', { type }));
     }
     if (mod.rawShell) {
       const Raw = View as ComponentType<NodeProps>;
@@ -118,6 +131,6 @@ export async function loadKindViewComponent(type: string, viewUrl: string): Prom
     } catch {
       // Keep the original dynamic import failure message.
     }
-    return viewErrorComponent(`视图加载失败：${message}`);
+    return viewErrorComponent(translate('calc.viewLoadFailed', { message }));
   }
 }

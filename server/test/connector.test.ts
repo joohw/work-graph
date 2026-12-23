@@ -156,3 +156,62 @@ test('ProcessConnectorRuntime stops retry backoff when the run is aborted', asyn
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test('ProcessConnectorRuntime honors HTTP 429 retry_after hints and surfaces JSON detail on exhaustion', async () => {
+  let calls = 0;
+  const server = createServer((_req, res) => {
+    calls += 1;
+    if (calls === 1) {
+      res.writeHead(429, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ detail: 'Request was throttled', retry_after: 0.1 }));
+    } else {
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      res.end('ok-after-limit');
+    }
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as AddressInfo).port;
+  try {
+    const runtime = new ProcessConnectorRuntime();
+    const started = Date.now();
+    const value = await runtime.run({
+      kind: 'httpRequest',
+      driver: 'http',
+      operation: 'request',
+      data: { url: `http://127.0.0.1:${port}/limited`, method: 'POST', body: 'hi' },
+      inputs: [],
+      timeoutMs: 3000,
+      retry: { maxAttempts: 2, backoffMs: 5 },
+    });
+    assert.equal(value, 'ok-after-limit');
+    assert.equal(calls, 2);
+    assert.ok(Date.now() - started >= 350);
+
+    calls = 0;
+    const exhaustedServer = createServer((_req, res) => {
+      res.writeHead(429, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ detail: 'Rate limit exceeded' }));
+    });
+    await new Promise<void>((resolve) => exhaustedServer.listen(0, '127.0.0.1', resolve));
+    const exhaustedPort = (exhaustedServer.address() as AddressInfo).port;
+    try {
+      await assert.rejects(
+        runtime.run({
+          kind: 'httpRequest',
+          driver: 'http',
+          operation: 'request',
+          data: { url: `http://127.0.0.1:${exhaustedPort}/limited` },
+          inputs: [],
+          timeoutMs: 3000,
+          retry: { maxAttempts: 1, backoffMs: 0 },
+        }),
+        (err: unknown) =>
+          err instanceof Fault && err.code === 'connector.rate_limited' && err.message.includes('Rate limit exceeded'),
+      );
+    } finally {
+      await new Promise<void>((resolve) => exhaustedServer.close(() => resolve()));
+    }
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});

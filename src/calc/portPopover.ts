@@ -2,6 +2,8 @@ import type { Edge, Node } from '@xyflow/react';
 import { kindOf, type KindSpec } from '../../engine/registry';
 import type { PortType } from '../../engine/types';
 import { trimFloat, type CalcValue } from './calc';
+import { getLocale, translate, type Locale } from '../i18n';
+import { nodeDisplayTitle } from '../i18n/kinds';
 
 export interface PortHoverValue {
   summary: string;
@@ -24,7 +26,7 @@ function truncate(text: string, maxLen: number): string {
   return `${text.slice(0, maxLen)}…`;
 }
 
-export function formatPortValue(value: CalcValue): PortHoverValue | undefined {
+export function formatPortValue(value: CalcValue, locale: Locale = getLocale()): PortHoverValue | undefined {
   if (value === undefined) return undefined;
   if (typeof value === 'number') {
     return { summary: String(trimFloat(value)) };
@@ -35,7 +37,7 @@ export function formatPortValue(value: CalcValue): PortHoverValue | undefined {
       return { summary: value };
     }
     return {
-      summary: `${lines.length} 行，${value.length} 字符`,
+      summary: translate('calc.linesChars', { lines: lines.length, chars: value.length }, locale),
       detail: truncate(value, 600),
     };
   }
@@ -46,15 +48,23 @@ export function formatPortValue(value: CalcValue): PortHoverValue | undefined {
     .map((row) => `[${row.slice(0, 6).map((n) => trimFloat(n)).join(', ')}${row.length > 6 ? ', …' : ''}]`)
     .join('\n');
   return {
-    summary: `${rows} × ${cols} 矩阵`,
+    summary: translate('calc.matrix', { rows, cols }, locale),
     detail: rows > 4 ? `${previewRows}\n…` : previewRows,
   };
 }
 
-export function nodeDisplayLabel(node: Pick<Node, 'id' | 'type' | 'data'> | undefined, kinds: readonly KindSpec[]): string {
-  if (!node) return '未知节点';
-  const label = typeof node.data?.label === 'string' && node.data.label.trim() ? node.data.label.trim() : undefined;
-  return label ?? kindOf(kinds, node.type)?.label ?? node.type ?? node.id;
+export function nodeDisplayLabel(
+  node: Pick<Node, 'id' | 'type' | 'data'> | undefined,
+  kinds: readonly KindSpec[],
+  locale: Locale = getLocale(),
+): string {
+  if (!node) return translate('calc.unknownNode', undefined, locale);
+  return nodeDisplayTitle(
+    kindOf(kinds, node.type),
+    (node.data ?? {}) as Record<string, unknown>,
+    node.type ?? node.id,
+    locale,
+  );
 }
 
 export function resolveSourceValue(
@@ -84,6 +94,7 @@ export function buildPortHoverInfo(params: {
   kinds: readonly KindSpec[];
   values: Record<string, CalcValue>;
   errors: Record<string, string>;
+  locale?: Locale;
 }): PortHoverInfo {
   const {
     nodeId,
@@ -97,6 +108,7 @@ export function buildPortHoverInfo(params: {
     kinds,
     values,
     errors,
+    locale = getLocale(),
   } = params;
 
   const resolvedHandle = handleId ?? (direction === 'in' ? 'in' : 'out');
@@ -111,7 +123,7 @@ export function buildPortHoverInfo(params: {
     });
     const peers = outgoing.map((e) => {
       const dst = nodeById.get(e.target);
-      const dstName = nodeDisplayLabel(dst, kinds);
+      const dstName = nodeDisplayLabel(dst, kinds, locale);
       const dstPort = e.targetHandle ?? 'in';
       return `${dstName} (${dstPort})`;
     });
@@ -119,12 +131,12 @@ export function buildPortHoverInfo(params: {
     const rawValue = valKey in values ? values[valKey] : values[nodeId];
     return {
       direction,
-      directionText: '输出',
+      directionText: translate('calc.output', undefined, locale),
       portLabel: resolvedLabel,
       portType,
       connected: outgoing.length > 0,
       peers,
-      value: formatPortValue(rawValue),
+      value: formatPortValue(rawValue, locale),
       ...(errors[nodeId] !== undefined ? { error: errors[nodeId] } : {}),
     };
   }
@@ -136,7 +148,7 @@ export function buildPortHoverInfo(params: {
   });
   const peers = incoming.map((e) => {
     const src = nodeById.get(e.source);
-    const srcName = nodeDisplayLabel(src, kinds);
+    const srcName = nodeDisplayLabel(src, kinds, locale);
     const srcPort = e.sourceHandle ?? 'out';
     return `${srcName} (${srcPort})`;
   });
@@ -146,12 +158,12 @@ export function buildPortHoverInfo(params: {
 
   return {
     direction,
-    directionText: '输入',
+    directionText: translate('calc.input', undefined, locale),
     portLabel: resolvedLabel,
     portType,
     connected: incoming.length > 0,
     peers,
-    value: formatPortValue(rawValue),
+    value: formatPortValue(rawValue, locale),
     ...(upstreamError !== undefined ? { error: upstreamError } : {}),
   };
 }

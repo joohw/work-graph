@@ -3,6 +3,7 @@ export * from './run';
 export * from './state';
 export * from './flow';
 export * from './worker';
+export * from './isolation';
 export {
   collectModules,
   dirtyBetween,
@@ -18,6 +19,7 @@ export { applyCommand, type Applied, type Command, type CommandContext, type Poi
 export { FORMAT_NAME, FORMAT_VERSION, newId, readGraph } from './document';
 export { checkConnection, shapeOf, type Candidate, type Shape } from './ports';
 export {
+  MAX_NODE_HEIGHT,
   SYSTEM_KINDS,
   flagOf,
   kindOf,

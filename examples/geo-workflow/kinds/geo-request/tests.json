@@ -4,17 +4,17 @@
       "name": "builds an OpenAI-compatible neutral question request",
       "inputs": [
         "ChatGPT|geo-chatgpt",
-        "推荐几个小团队工作流自动化工具"
+        "Recommend some workflow automation tools for small teams"
       ],
-      "expected": "{\"model\":\"geo-chatgpt\",\"messages\":[{\"role\":\"system\",\"content\":\"你是一个生成式搜索与回答引擎。请用简体中文直接、客观地回答用户问题，覆盖主流的可选方案，并在提到具体产品、工具或数据时给出可核验的来源 URL，不要编造来源。\"},{\"role\":\"user\",\"content\":\"推荐几个小团队工作流自动化工具\"}],\"temperature\":0,\"stream\":false}"
+      "expected": "{\"model\":\"geo-chatgpt\",\"messages\":[{\"role\":\"system\",\"content\":\"You are a generative search and answer engine. Answer the user's question directly and objectively in English, cover the mainstream options, and provide verifiable source URLs when mentioning specific products, tools or data. Do not invent sources.\"},{\"role\":\"user\",\"content\":\"Recommend some workflow automation tools for small teams\"}],\"temperature\":0,\"stream\":false}"
     },
     {
       "name": "a line without a display name uses the model id for both",
       "inputs": [
         "geo-perplexity",
-        "如何自动处理发票审批"
+        "How to automate invoice approval"
       ],
-      "expected": "{\"model\":\"geo-perplexity\",\"messages\":[{\"role\":\"system\",\"content\":\"你是一个生成式搜索与回答引擎。请用简体中文直接、客观地回答用户问题，覆盖主流的可选方案，并在提到具体产品、工具或数据时给出可核验的来源 URL，不要编造来源。\"},{\"role\":\"user\",\"content\":\"如何自动处理发票审批\"}],\"temperature\":0,\"stream\":false}"
+      "expected": "{\"model\":\"geo-perplexity\",\"messages\":[{\"role\":\"system\",\"content\":\"You are a generative search and answer engine. Answer the user's question directly and objectively in English, cover the mainstream options, and provide verifiable source URLs when mentioning specific products, tools or data. Do not invent sources.\"},{\"role\":\"user\",\"content\":\"How to automate invoice approval\"}],\"temperature\":0,\"stream\":false}"
     },
     {
       "name": "refuses an empty query",
@@ -24,18 +24,18 @@
       ],
       "expectError": {
         "code": "compute.failed",
-        "messageContains": "问题不能为空"
+        "messageContains": "Target query cannot be empty"
       }
     },
     {
       "name": "refuses a line without a model id",
       "inputs": [
         "ChatGPT|",
-        "问题"
+        "Question"
       ],
       "expectError": {
         "code": "compute.failed",
-        "messageContains": "缺少模型 ID"
+        "messageContains": "missing a model ID"
       }
     }
   ]

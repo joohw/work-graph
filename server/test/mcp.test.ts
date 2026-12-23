@@ -5,9 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { MemoryRunStore, RunManager } from '../../engine';
+import { createAppServer } from '../app';
 import { clearProjectKinds, host, projectKinds, reloadProjectKinds } from '../host';
 import { createMcpHandler } from '../mcp';
 import { closeProject } from '../project';
+import { ProjectRuntimeManager } from '../runtime';
 
 async function startTestMcpServer(): Promise<{ url: string; close: () => Promise<void> }> {
   const runs = new RunManager({ store: new MemoryRunStore(), host });
@@ -265,5 +267,215 @@ export default function View({ data, updateNode }: NodeContentProps) {
     clearProjectKinds();
     await srv.close();
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('MCP acts as a first-class builder across managed projects: create, secrets.declare, nodes, arrange, run, and clear', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wg-mcp-platform-'));
+  const runtimes = new ProjectRuntimeManager(dataDir);
+  await runtimes.init();
+  const app = createAppServer(runtimes);
+  await new Promise<void>((resolve) => app.listen(0, '127.0.0.1', resolve));
+  const addr = app.address();
+  assert.ok(addr && typeof addr === 'object');
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  const mcpUrl = `${baseUrl}/mcp`;
+
+  try {
+    let seq = 1;
+    const init = await rpc(mcpUrl, seq++, 'initialize', { protocolVersion: '2025-03-26' });
+    assert.ok(init.result);
+
+    // 1. Create a managed project via MCP
+    const created = await callTool<{ project: { id: string; name: string } }>(mcpUrl, seq++, 'projects.create', {
+      id: 'mcp-first-class',
+      name: 'MCP First-Class Workflow',
+    });
+    assert.equal(created.isError, false);
+    assert.equal(created.data.project.id, 'mcp-first-class');
+
+    const listed = await callTool<{ projects: Array<{ id: string }> }>(mcpUrl, seq++, 'projects.list');
+    assert.ok(listed.data.projects.some((p) => p.id === 'mcp-first-class'));
+
+    // 2. Declare required secret key without returning values
+    const declared = await callTool<{ keys: string[]; added: string[] }>(mcpUrl, seq++, 'secrets.declare', {
+      projectId: 'mcp-first-class',
+      keys: ['DEMO_API_KEY'],
+    });
+    assert.equal(declared.isError, false);
+    assert.deepEqual(declared.data.keys, ['DEMO_API_KEY']);
+    assert.deepEqual(declared.data.added, ['DEMO_API_KEY']);
+
+    // 3. Build workflow via per-project /api/projects/:id/mcp endpoint, auto-arrange, run, and clear
+    const projectMcpUrl = `${baseUrl}/api/projects/mcp-first-class/mcp`;
+    const n1 = await callTool<{ id: string }>(projectMcpUrl, seq++, 'node.add', {
+      kind: 'calcNumber',
+      data: { value: 21 },
+    });
+    const n2 = await callTool<{ id: string }>(projectMcpUrl, seq++, 'node.add', {
+      kind: 'calcExec',
+      data: { code: 'return Number(inputs[0]) * 2;' },
+    });
+    await callTool(projectMcpUrl, seq++, 'edge.connect', {
+      source: n1.data.id,
+      target: n2.data.id,
+      targetHandle: 'in-0',
+    });
+
+    const autoLayouted = await callTool<{
+      layout?: { positions?: Record<string, { x: number; y: number }> };
+    }>(projectMcpUrl, seq++, 'graph.open', { path: 'main.wg.json' });
+    const p1 = autoLayouted.data.layout?.positions?.[n1.data.id];
+    const p2 = autoLayouted.data.layout?.positions?.[n2.data.id];
+    assert.ok(p1 && p2, 'edge.connect should auto-populate layout positions');
+    assert.ok(p2.x > p1.x, 'target node should be automatically placed to the right of source node');
+
+    const arranged = await callTool<{ arranged: boolean; count: number }>(projectMcpUrl, seq++, 'graph.arrange');
+    assert.equal(arranged.isError, false);
+    assert.equal(arranged.data.arranged, true);
+    assert.equal(arranged.data.count, 2);
+
+    const played = await callTool<{ status: string; nodes: Record<string, { value?: unknown }> }>(
+      projectMcpUrl,
+      seq++,
+      'run.play',
+    );
+    assert.equal(played.data.status, 'succeeded');
+    assert.equal(played.data.nodes[n2.data.id].value, 42);
+
+    const runsBeforeClear = await callTool<{ runs: unknown[]; clearedGraphs: Record<string, number> }>(
+      projectMcpUrl,
+      seq++,
+      'runs.list',
+    );
+    assert.equal(runsBeforeClear.data.runs.length, 1);
+
+    const cleared = await callTool<{ clearedGraphs: Record<string, number> }>(projectMcpUrl, seq++, 'runs.clear');
+    assert.ok(typeof cleared.data.clearedGraphs['main.wg.json'] === 'number');
+  } finally {
+    for (const rt of runtimes.allRuntimes()) await rt.dispose();
+    await new Promise<void>((resolve) => app.close(() => resolve()));
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('MCP exposes self-documenting resources/guide, node.get edges, incremental baseRunId, and isolated run.node', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wg-mcp-debug-'));
+  const runtimes = new ProjectRuntimeManager(dataDir);
+  await runtimes.init();
+  const app = createAppServer(runtimes);
+  await new Promise<void>((resolve) => app.listen(0, '127.0.0.1', resolve));
+  const addr = app.address();
+  assert.ok(addr && typeof addr === 'object');
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  // Local HTTP counter to prove upstream httpRequest is NOT re-invoked during run.node or incremental run.play
+  let httpHits = 0;
+  const counterSrv = createServer((_req, res) => {
+    httpHits += 1;
+    res.writeHead(200, { 'content-type': 'text/plain' });
+    res.end(`hit-${httpHits}`);
+  });
+  await new Promise<void>((resolve) => counterSrv.listen(0, '127.0.0.1', resolve));
+  const counterAddr = counterSrv.address();
+  assert.ok(counterAddr && typeof counterAddr === 'object');
+  const counterUrl = `http://127.0.0.1:${counterAddr.port}/ping`;
+
+  try {
+    let seq = 1;
+    const globalMcp = `${baseUrl}/mcp`;
+    const init = await rpc(globalMcp, seq++, 'initialize', { protocolVersion: '2025-03-26' });
+    assert.equal(typeof init.result?.instructions, 'string');
+    assert.ok((init.result?.instructions as string).includes('kind.guide'));
+    assert.ok((init.result?.capabilities as { resources?: unknown })?.resources);
+
+    const resList = await rpc(globalMcp, seq++, 'resources/list');
+    const uris = ((resList.result?.resources as Array<{ uri: string }>) ?? []).map((r) => r.uri);
+    assert.ok(uris.includes('work-graph://docs/kind-authoring'));
+    assert.ok(uris.includes('work-graph://docs/builtin-kinds'));
+
+    const resRead = await rpc(globalMcp, seq++, 'resources/read', { uri: 'work-graph://docs/kind-authoring' });
+    const contents = (resRead.result?.contents as Array<{ text: string }>) ?? [];
+    assert.ok(contents[0]?.text.includes('createPortal'));
+
+    const guide = await callTool<{
+      viewContract: { hostExternals: Record<string, unknown> };
+      roles: Array<{ role: string }>;
+    }>(globalMcp, seq++, 'kind.guide');
+    assert.equal(guide.isError, false);
+    assert.ok(guide.data.viewContract.hostExternals['react-dom']);
+    assert.ok(guide.data.roles.some((r) => r.role === 'preview'));
+
+    await callTool(globalMcp, seq++, 'projects.create', { id: 'debug-proj', name: 'Debug Project' });
+    const projMcp = `${baseUrl}/api/projects/debug-proj/mcp`;
+
+    await callTool(projMcp, seq++, 'graph.save', {
+      path: 'main.wg.json',
+      document: {
+        format: 'work-graph',
+        version: 1,
+        nodes: [
+          { id: 'up', type: 'httpRequest', data: { method: 'GET', url: counterUrl } },
+          { id: 'down', type: 'calcExec', data: { code: 'return `v1:${inputs[0]}`;' } },
+        ],
+        edges: [{ id: 'e1', source: 'up', target: 'down', targetHandle: 'in-0' }],
+      },
+    });
+
+    const nodeInfo = await callTool<{
+      node: { id: string };
+      incoming: Array<{ id: string }>;
+      outgoing: Array<{ id: string }>;
+    }>(projMcp, seq++, 'node.get', { id: 'down' });
+    assert.equal(nodeInfo.data.node.id, 'down');
+    assert.equal(nodeInfo.data.incoming.length, 1);
+    assert.equal(nodeInfo.data.outgoing.length, 0);
+
+    const first = await callTool<{ runId: string; status: string; nodes: Record<string, { value?: unknown }> }>(
+      projMcp,
+      seq++,
+      'run.play',
+    );
+    assert.equal(first.data.status, 'succeeded');
+    assert.equal(first.data.nodes.down.value, 'v1:hit-1');
+    assert.equal(httpHits, 1);
+
+    // run.node reuses upstream output from "latest" without hitting counterUrl again
+    const single = await callTool<{
+      nodeId: string;
+      fromRunId: string;
+      status: string;
+      value?: unknown;
+    }>(projMcp, seq++, 'run.node', {
+      nodeId: 'down',
+      fromRunId: 'latest',
+      data: { code: 'return `mock:${inputs[0]}`;' },
+    });
+    assert.equal(single.isError, false);
+    assert.equal(single.data.status, 'done');
+    assert.equal(single.data.fromRunId, first.data.runId);
+    assert.equal(single.data.value, 'mock:hit-1');
+    assert.equal(httpHits, 1);
+
+    // Modify downstream node and incrementally run via baseRunId: "latest"
+    await callTool(projMcp, seq++, 'node.update', {
+      id: 'down',
+      patch: { code: 'return `v2:${inputs[0]}`;' },
+    });
+    const second = await callTool<{
+      runId: string;
+      baseRunId?: string;
+      status: string;
+      nodes: Record<string, { value?: unknown }>;
+    }>(projMcp, seq++, 'run.play', { baseRunId: 'latest' });
+    assert.equal(second.data.status, 'succeeded');
+    assert.equal(second.data.baseRunId, first.data.runId);
+    assert.equal(second.data.nodes.down.value, 'v2:hit-1');
+    assert.equal(httpHits, 1, 'upstream httpRequest should be reused from baseRunId');
+  } finally {
+    await new Promise<void>((resolve) => counterSrv.close(() => resolve()));
+    for (const rt of runtimes.allRuntimes()) await rt.dispose();
+    await new Promise<void>((resolve) => app.close(() => resolve()));
+    fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });

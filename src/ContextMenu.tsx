@@ -3,6 +3,8 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 export interface MenuItem {
   label: string;
   hint?: string;
+  // For choices in a group (for example the languages): the chosen item shows a check mark.
+  checked?: boolean;
   disabled?: boolean;
   onSelect: () => void;
   // Items shown in a submenu to the right. When set, the item opens the submenu instead of running onSelect.
@@ -26,10 +28,17 @@ export function ContextMenu({
       key={item.label}
       className="context-menu-item"
       disabled={item.disabled}
+      {...(item.checked !== undefined ? { role: 'menuitemradio', 'aria-checked': item.checked } : {})}
       onSelect={() => item.onSelect()}
     >
       <span>{item.label}</span>
-      {item.hint && <kbd>{item.hint}</kbd>}
+      {item.checked ? (
+        <span className="context-menu-check" aria-hidden="true">
+          ✓
+        </span>
+      ) : (
+        item.hint && <kbd>{item.hint}</kbd>
+      )}
     </DropdownMenu.Item>
   );
 

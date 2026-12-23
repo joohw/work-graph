@@ -13,14 +13,15 @@ interface NodeSelectProps {
   // Shown while no option is selected, i.e. while value is ''.
   placeholder?: string;
   onOpenChange?: (open: boolean) => void;
+  disabled?: boolean;
 }
 
 // A dropdown for a node's setting, built on Radix Select, which supplies the keyboard, typeahead, focus and placement.
 // The list is portalled to the body, so the canvas zoom does not scale it. `nodrag` keeps a press from moving the node,
 // and `nokey` keeps Delete and Backspace in the control from deleting the node.
-export function NodeSelect({ label, value, options, onChange, placeholder, onOpenChange }: NodeSelectProps) {
+export function NodeSelect({ label, value, options, onChange, placeholder, onOpenChange, disabled }: NodeSelectProps) {
   return (
-    <Select.Root value={value} onValueChange={onChange} onOpenChange={onOpenChange}>
+    <Select.Root value={value} onValueChange={onChange} onOpenChange={onOpenChange} disabled={disabled}>
       <Select.Trigger className="nodrag nokey node-select" aria-label={label}>
         <Select.Value className="node-select-value" placeholder={placeholder} />
         <Select.Icon className="node-select-icon">

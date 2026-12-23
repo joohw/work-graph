@@ -1,7 +1,7 @@
 {
   "type": "caVoter",
   "version": 1,
-  "label": "Voter 自动机",
+  "label": "Voter Automaton",
   "role": "compute",
   "icon": [
     "##.##..",
@@ -16,7 +16,7 @@
   "output": "matrix",
   "timeoutMs": 30000,
   "defaultData": {
-    "label": "Voter 自动机",
+    "label": "Voter Automaton",
     "seed": 42,
     "nStates": 14,
     "gridSize": 200,
@@ -28,7 +28,7 @@
       {
         "type": "slider",
         "field": "seed",
-        "label": "随机种子",
+        "label": "Random seed",
         "min": 0,
         "max": 200,
         "step": 1
@@ -36,7 +36,7 @@
       {
         "type": "slider",
         "field": "nStates",
-        "label": "状态数",
+        "label": "Number of states",
         "min": 4,
         "max": 20,
         "step": 1
@@ -44,7 +44,7 @@
       {
         "type": "slider",
         "field": "gridSize",
-        "label": "网格尺寸",
+        "label": "Grid size",
         "min": 60,
         "max": 400,
         "step": 20
@@ -52,7 +52,7 @@
       {
         "type": "slider",
         "field": "steps",
-        "label": "演化步数",
+        "label": "Steps",
         "min": 20,
         "max": 600,
         "step": 20
@@ -60,12 +60,13 @@
       {
         "type": "slider",
         "field": "blockSize",
-        "label": "初始块大小",
+        "label": "Initial block size",
         "min": 1,
         "max": 16,
         "step": 1
       }
     ],
-    "showOutput": true
+    "showOutput": true,
+    "height": "auto"
   }
 }

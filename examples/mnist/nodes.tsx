@@ -17,7 +17,7 @@ const ICON_MATMUL = ['#.....#', '.#...#.', '..#.#..', '...#...', '..#.#..', '.#.
 const ICON_MATADD = ['#######', '#......', '.#.....', '..#....', '.#.....', '#......', '#######'];
 const ICON_ACTIVATE = ['.....##', '....#..', '...#...', '..#....', '.#.....', '##.....', '.......'];
 
-// 画板 ink: 1 for a painted cell, 0 for an empty one, in row order. DRAW_PIXELS long.
+// Draw ink: 1 for a painted cell, 0 for an empty one, in row order. DRAW_PIXELS long.
 interface DrawData {
   pixels: number[];
 }
@@ -28,7 +28,7 @@ interface ActivateData {
   fn: ActivationName;
 }
 
-// A key of a 读取 node: its id is the output handle, and key is the matrix name inside the file.
+// A key of a Load node: its id is the output handle, and key is the matrix name inside the file.
 interface LoadKey {
   id: string;
   key: string;
@@ -39,7 +39,7 @@ interface LoadData {
   keys: LoadKey[];
 }
 
-// 画板: the user paints on a DRAW_SIZE grid; the node outputs the grid as one row of values.
+// Draw: the user paints on a DRAW_SIZE grid; the node outputs the grid as one row of values.
 const CELL_PX = 8;
 const CANVAS_PX = DRAW_SIZE * CELL_PX;
 const BRUSH: [number, number][] = [
@@ -51,7 +51,7 @@ const BRUSH: [number, number][] = [
 ];
 
 export function CalcDrawNode({ id, data }: NodeProps) {
-  const { values, updateNode } = useContext(CalcContext);
+  const { values, updateNode, readOnly } = useContext(CalcContext);
   const d = data as Partial<DrawData>;
   const pixels = d.pixels ?? [];
   const out = values[id];
@@ -73,6 +73,7 @@ export function CalcDrawNode({ id, data }: NodeProps) {
   }, [pixels]);
 
   const paint = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (readOnly) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const col = Math.floor(((event.clientX - rect.left) / rect.width) * DRAW_SIZE);
     const row = Math.floor(((event.clientY - rect.top) / rect.height) * DRAW_SIZE);
@@ -88,14 +89,15 @@ export function CalcDrawNode({ id, data }: NodeProps) {
   };
 
   return (
-    <NodeShell id={id} type="calcDraw" data={(data ?? {}) as Record<string, unknown>} title="画板" icon={ICON_DRAW}>
+    <NodeShell id={id} type="calcDraw" data={(data ?? {}) as Record<string, unknown>} title="Draw" icon={ICON_DRAW}>
       <canvas
         ref={canvas}
         className="nodrag calc-canvas"
         width={CANVAS_PX}
         height={CANVAS_PX}
-        aria-label="手写画板"
+        aria-label="Handwriting canvas"
         onPointerDown={(e) => {
+          if (readOnly) return;
           drawing.current = true;
           e.currentTarget.setPointerCapture(e.pointerId);
           paint(e);
@@ -114,9 +116,10 @@ export function CalcDrawNode({ id, data }: NodeProps) {
         <button
           type="button"
           className="nodrag calc-clear"
+          disabled={readOnly}
           onClick={() => updateNode(id, { pixels: new Array<number>(DRAW_PIXELS).fill(0) })}
         >
-          清空
+          Clear
         </button>
       </div>
       <output className="calc-output">{displayValue(out)}</output>
@@ -126,17 +129,18 @@ export function CalcDrawNode({ id, data }: NodeProps) {
 
 const ACTIVATION_OPTIONS: ActivationName[] = ['sigmoid', 'relu', 'tanh', 'softmax'];
 
-// 激活: applies a function to every element of its input, a number or a matrix.
+// Activation: applies a function to every element of its input, a number or a matrix.
 export function CalcActivateNode({ id, data }: NodeProps) {
-  const { values, updateNode } = useContext(CalcContext);
+  const { values, updateNode, readOnly } = useContext(CalcContext);
   const d = data as Partial<ActivateData>;
   const out = values[id];
   return (
-    <NodeShell id={id} type="calcActivate" data={(data ?? {}) as Record<string, unknown>} title="激活函数" icon={ICON_ACTIVATE}>
+    <NodeShell id={id} type="calcActivate" data={(data ?? {}) as Record<string, unknown>} title="Activation" icon={ICON_ACTIVATE}>
       <NodeSelect
-        label="函数"
+        label="Function"
         value={d.fn ?? 'sigmoid'}
         options={ACTIVATION_OPTIONS.map((f) => ({ value: f, label: f }))}
+        disabled={readOnly}
         onChange={(fn) => updateNode(id, { fn: fn as ActivationName })}
       />
       <output className="calc-output">{displayValue(out)}</output>
@@ -149,10 +153,10 @@ function newKeyId(): string {
   return Math.random().toString(36).slice(2, 10);
 }
 
-// 读取: matrices from one JSON file in weights/. The file is picked from the list in that folder;
+// Load: matrices from one JSON file in weights/. The file is picked from the list in that folder;
 // each key is one matrix, with its own output on the right.
 export function CalcLoadNode({ id, data }: NodeProps) {
-  const { projectPath, values, running, updateNode } = useContext(CalcContext);
+  const { projectPath, values, running, updateNode, readOnly } = useContext(CalcContext);
   const d = data as Partial<LoadData>;
   const keys = d.keys ?? [];
   const file = d.file ?? '';
@@ -167,15 +171,16 @@ export function CalcLoadNode({ id, data }: NodeProps) {
     <div className={`calc-node${isRunning ? ' running' : ''}`} aria-busy={isRunning}>
       <span className="calc-title">
         <PixelArt rows={ICON_LOAD} />
-        读取
+        Load
         <RunningBadge running={isRunning} />
         <NodeElapsed id={id} />
       </span>
       <NodeSelect
-        label="文件"
-        placeholder="选择文件…"
+        label="File"
+        placeholder="Select a file…"
         value={file}
         options={options.map((f) => ({ value: f, label: f }))}
+        disabled={readOnly}
         onOpenChange={(open) => {
           if (open) refreshFiles();
         }}
@@ -186,7 +191,8 @@ export function CalcLoadNode({ id, data }: NodeProps) {
           <input
             className="nodrag calc-input calc-small"
             spellCheck={false}
-            placeholder="键"
+            placeholder="Key"
+            disabled={readOnly}
             value={k.key}
             onChange={(e) =>
               updateNode(id, { keys: keys.map((x) => (x.id === k.id ? { ...x, key: e.target.value } : x)) })
@@ -196,7 +202,8 @@ export function CalcLoadNode({ id, data }: NodeProps) {
           <button
             type="button"
             className="nodrag calc-clear"
-            aria-label="删除这个键"
+            aria-label="Delete this key"
+            disabled={readOnly}
             onClick={() => updateNode(id, { keys: keys.filter((x) => x.id !== k.id) })}
           >
             ×
@@ -216,33 +223,34 @@ export function CalcLoadNode({ id, data }: NodeProps) {
       <button
         type="button"
         className="nodrag calc-clear"
+        disabled={readOnly}
         onClick={() => updateNode(id, { keys: [...keys, { id: newKeyId(), key: '' }] })}
       >
-        + 键
+        + Key
       </button>
       <NodeError id={id} />
     </div>
   );
 }
 
-// 取最大: the position of the largest value, counted from 0 over all elements in row order.
+// Argmax: the position of the largest value, counted from 0 over all elements in row order.
 export function CalcArgmaxNode({ id, data }: NodeProps) {
   return (
-    <NodeShell id={id} type="calcArgmax" data={(data ?? {}) as Record<string, unknown>} title="取最大" icon={ICON_ARGMAX} showOutput />
+    <NodeShell id={id} type="calcArgmax" data={(data ?? {}) as Record<string, unknown>} title="Argmax" icon={ICON_ARGMAX} showOutput />
   );
 }
 
-// 矩阵乘: A × B, where A is the first input and B the second.
+// MatMul: A × B, where A is the first input and B the second.
 export function CalcMatMulNode({ id, data }: NodeProps) {
   return (
-    <NodeShell id={id} type="calcMatMul" data={(data ?? {}) as Record<string, unknown>} title="矩阵乘 · A×B" icon={ICON_MATMUL} showOutput />
+    <NodeShell id={id} type="calcMatMul" data={(data ?? {}) as Record<string, unknown>} title="MatMul · A×B" icon={ICON_MATMUL} showOutput />
   );
 }
 
-// 矩阵加: the element-wise sum of all connected matrices.
+// MatAdd: the element-wise sum of all connected matrices.
 export function CalcMatAddNode({ id, data }: NodeProps) {
   return (
-    <NodeShell id={id} type="calcMatAdd" data={(data ?? {}) as Record<string, unknown>} title="矩阵加" icon={ICON_MATADD} showOutput />
+    <NodeShell id={id} type="calcMatAdd" data={(data ?? {}) as Record<string, unknown>} title="MatAdd" icon={ICON_MATADD} showOutput />
   );
 }
 

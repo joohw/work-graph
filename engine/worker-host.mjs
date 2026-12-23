@@ -10,10 +10,11 @@ const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const seqs = new Map();
 
 class TaskError extends Error {
-  constructor(code, message, { retryable = false, line } = {}) {
+  constructor(code, message, { retryable = false, retryAfterMs, line } = {}) {
     super(message);
     this.code = code;
     this.retryable = retryable;
+    if (retryAfterMs !== undefined) this.retryAfterMs = retryAfterMs;
     if (line !== undefined) this.line = line;
   }
 }
@@ -179,7 +180,45 @@ async function runHttp(task, config) {
   if (!response.ok) {
     const retryable = response.status === 429 || response.status >= 500;
     const code = response.status === 429 ? 'connector.rate_limited' : 'connector.http_status';
-    throw new TaskError(code, `HTTP ${response.status}`, { retryable });
+    let detail = '';
+    let retryAfterMs;
+    try {
+      const parsedBody = JSON.parse(text);
+      if (isObject(parsedBody)) {
+        const msg =
+          typeof parsedBody.detail === 'string'
+            ? parsedBody.detail
+            : typeof parsedBody.message === 'string'
+              ? parsedBody.message
+              : typeof parsedBody.error === 'string'
+                ? parsedBody.error
+                : isObject(parsedBody.error) && typeof parsedBody.error.message === 'string'
+                  ? parsedBody.error.message
+                  : '';
+        if (msg.trim()) detail = msg.trim().slice(0, 240);
+        if (typeof parsedBody.retry_after === 'number' && Number.isFinite(parsedBody.retry_after) && parsedBody.retry_after > 0) {
+          retryAfterMs = Math.ceil(parsedBody.retry_after * 1000);
+        }
+      }
+    } catch {
+      // Non-JSON error body; keep status summary.
+    }
+    const headerRetryAfter = response.headers.get('retry-after');
+    if (headerRetryAfter) {
+      const secs = Number(headerRetryAfter);
+      if (Number.isFinite(secs) && secs > 0) {
+        retryAfterMs = Math.ceil(secs * 1000);
+      } else {
+        const dateMs = Date.parse(headerRetryAfter);
+        if (Number.isFinite(dateMs) && dateMs > Date.now()) {
+          retryAfterMs = dateMs - Date.now();
+        }
+      }
+    }
+    throw new TaskError(code, detail ? `HTTP ${response.status}: ${detail}` : `HTTP ${response.status}`, {
+      retryable,
+      ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+    });
   }
   return { outputs: { out: text }, metrics: { http_status: response.status } };
 }
@@ -267,6 +306,7 @@ async function handleTask(task) {
             code: err.code,
             message: err.message,
             retryable: err.retryable,
+            ...(err.retryAfterMs !== undefined ? { retryAfterMs: err.retryAfterMs } : {}),
             ...(err.line !== undefined ? { line: err.line } : {}),
           }
         : {

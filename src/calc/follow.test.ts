@@ -128,3 +128,31 @@ test('a request that cannot reach the backend rejects the follow and closes the 
     restore();
   }
 });
+
+test('direct SSE progress events update state with zero GET /result round-trips', async () => {
+  setup();
+  const listeners: Record<string, Array<(ev: { data: string }) => void>> = {};
+  class PushEventSource extends FakeEventSource {
+    addEventListener(type: string, cb: (ev: { data: string }) => void) {
+      (listeners[type] ??= []).push(cb);
+    }
+  }
+  globalThis.EventSource = PushEventSource as unknown as typeof EventSource;
+  try {
+    const seen: string[] = [];
+    const follow = followRun('run-1', (next) => seen.push(next.run.status));
+    const source = FakeEventSource.instances[0];
+    assert.equal(requests.length, 0);
+
+    for (const cb of listeners.progress ?? []) cb({ data: JSON.stringify(progress('running')) });
+    for (const cb of listeners.progress ?? []) cb({ data: JSON.stringify(progress('succeeded')) });
+
+    const final = await follow.done;
+    assert.equal(final?.run.status, 'succeeded');
+    assert.deepEqual(seen, ['running', 'succeeded']);
+    assert.equal(requests.length, 0);
+    assert.equal(source.closed, true);
+  } finally {
+    restore();
+  }
+});

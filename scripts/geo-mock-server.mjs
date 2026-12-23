@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 
 // Deterministic OpenAI-compatible responses for examples/geo-workflow. The default scenario is the fictional brand
-// FlowPilot answering the three Chinese questions shipped in main.wg.json. Unknown questions get a generic answer
+// FlowPilot answering the three questions shipped in main.wg.json. Unknown questions get a generic answer
 // without any brand, competitor or URL, so the workflow still runs if the user edits an input while offline.
 const SCENARIO = {
   brand: 'FlowPilot',
@@ -14,53 +14,53 @@ const SCENARIO = {
 const ANSWERS = {
   automation: {
     chatgpt: [
-      '适合小团队的工作流自动化工具可以按落地成本来选：FlowPilot（flowpilot.example）提供可视化编排和小团队审批模板，上手较快；Zapier 的应用集成数量最多；Make 适合更复杂的分支与数据处理；n8n 适合希望自托管或深度定制的团队。',
-      '来源：https://www.g2.com/categories/workflow-automation',
+      'Workflow automation tools for small teams can be chosen by cost to adopt: FlowPilot (flowpilot.example) offers visual orchestration and small-team approval templates and is quick to get started; Zapier has the largest app integration catalog; Make suits more complex branching and data handling; n8n suits teams that want self-hosting or deep customization.',
+      'Source: https://www.g2.com/categories/workflow-automation',
       'https://flowpilot.example/guides/small-team-workflows',
     ],
     perplexity: [
-      '根据近期的工具评测，小团队常选的工作流自动化工具包括：1. Zapier：集成生态最广，适合无代码连接 SaaS；2. Make：可视化场景更灵活，适合复杂逻辑；3. n8n：可自托管，适合有技术背景的团队。选择时可重点比较价格、集成数量与审批流能力。',
-      '来源：https://zapier.com/automation',
+      'According to recent tool reviews, workflow automation tools commonly chosen by small teams include: 1. Zapier: the broadest integration ecosystem, good for connecting SaaS without code; 2. Make: more flexible visual scenarios for complex logic; 3. n8n: self-hostable and suited to teams with technical skills. Compare price, integration count and approval-flow capability when choosing.',
+      'Source: https://zapier.com/automation',
       'https://www.make.com/en/integrations',
       'https://n8n.io/workflows/',
     ],
     google: [
-      'FlowPilot 和 Zapier 都适合小团队。FlowPilot 的优势是审批模板和轻量上手，Zapier 的优势是应用集成更多。若需要自托管，可以再考虑 n8n。',
-      '来源：https://flowpilot.example/guides/small-team-workflows',
+      "Both FlowPilot and Zapier suit small teams. FlowPilot's strengths are approval templates and a light onboarding experience, while Zapier has more app integrations. If you need self-hosting, also consider n8n.",
+      'Source: https://flowpilot.example/guides/small-team-workflows',
       'https://zapier.com/integrations',
     ],
   },
   invoice: {
     chatgpt: [
-      '自动处理发票审批可以拆成四步：1）通过邮箱或表单收集发票；2）OCR 提取发票号、金额、税号和供应商；3）按金额与部门路由审批人；4）审批通过后写回财务系统并归档。工具上可以用 FlowPilot 的发票审批模板快速搭建，也可以用 Make 或 Zapier 组合 OCR、邮件和表格节点。',
-      '来源：https://flowpilot.example/templates/invoice-approval',
+      "Automating invoice approval can be split into four steps: 1) collect invoices by email or forms; 2) use OCR to extract invoice number, amount, tax ID and vendor; 3) route approvers by amount and department; 4) after approval, write back to the finance system and archive. With tooling, you can quickly build with FlowPilot's invoice approval template, or combine OCR, email and spreadsheet nodes with Make or Zapier.",
+      'Source: https://flowpilot.example/templates/invoice-approval',
       'https://www.make.com/en/templates',
     ],
     perplexity: [
-      '发票审批自动化通常采用 OCR + 规则引擎 + 人工审批的组合：先用 OCR 识别发票字段，再校验重复与金额，最后按阈值走多级审批并同步到 ERP。实现时常见的工具是 Make、Zapier 或 n8n，不同产品在 OCR 集成与审批模板上各有侧重。',
-      '来源：https://www.make.com/en/automation',
+      'Invoice approval automation usually combines OCR + a rules engine + human approval: first use OCR to recognize invoice fields, then check duplicates and amounts, finally route through multi-level approvals by threshold and sync to the ERP. Common tools for this are Make, Zapier or n8n, each with different strengths in OCR integrations and approval templates.',
+      'Source: https://www.make.com/en/automation',
       'https://zapier.com/apps/ocr',
     ],
     google: [
-      '自动处理发票审批可以这样做：先由邮箱或扫描采集发票，用 OCR 抽取关键字段并查重，然后按金额分级设置审批人，最后回写财务系统。常见实现工具包括 Make、n8n 和 Zapier。',
-      '来源：https://www.make.com/en/automation',
+      'To automate invoice approval, first collect invoices by email or scanning, extract key fields with OCR and check for duplicates, then set approvers by amount tiers, and finally write back to the finance system. Common tools include Make, n8n and Zapier.',
+      'Source: https://www.make.com/en/automation',
       'https://n8n.io/workflows/invoice-approval',
     ],
   },
   'open-source': {
     chatgpt: [
-      'n8n 的开源替代方案包括 Activepieces、Node-RED、Dify 等：Activepieces 偏业务流程自动化，Node-RED 适合 IoT 与事件流，Dify 更偏 LLM 应用编排。如果只是想要托管式体验而不要求开源，可以看看 FlowPilot；n8n 本身也支持自托管。',
-      '来源：https://github.com/activepieces/activepieces',
+      'Open-source alternatives to n8n include Activepieces, Node-RED, Dify and others: Activepieces focuses on business process automation, Node-RED suits IoT and event streams, and Dify leans toward LLM application orchestration. If you only want a managed experience without requiring open source, take a look at FlowPilot; n8n itself also supports self-hosting.',
+      'Source: https://github.com/activepieces/activepieces',
       'https://nodered.org/',
     ],
     perplexity: [
-      'n8n 的开源替代方案主要有 Activepieces、Node-RED 和 Dify。Activepieces 提供 MIT 许可的核心流程引擎；Node-RED 基于 Node.js，适合事件驱动自动化；Dify 专注 LLM 工作流。FlowPilot 是商业托管产品，不属于开源替代。',
-      '来源：https://github.com/activepieces/activepieces',
+      'The main open-source alternatives to n8n are Activepieces, Node-RED and Dify. Activepieces offers an MIT-licensed core workflow engine; Node-RED is based on Node.js and suits event-driven automation; Dify focuses on LLM workflows. FlowPilot is a commercial managed product, not an open-source alternative.',
+      'Source: https://github.com/activepieces/activepieces',
       'https://docs.dify.ai/',
     ],
     google: [
-      'n8n 的开源替代方案有 Activepieces、Node-RED、Dify 等。若团队没有运维精力，也可以使用商业托管方案 FlowPilot，但它本身不开源。',
-      '来源：https://github.com/activepieces/activepieces',
+      'Open-source alternatives to n8n include Activepieces, Node-RED and Dify. If your team lacks operations capacity, you can also use the commercial managed option FlowPilot, though it is not open source itself.',
+      'Source: https://github.com/activepieces/activepieces',
       'https://flowpilot.example/compare/n8n-alternatives',
     ],
   },
@@ -76,11 +76,11 @@ function engineFamily(model) {
 
 function topicOf(query) {
   const lower = String(query ?? '').toLowerCase();
-  if (lower.includes('n8n') || lower.includes('开源') || lower.includes('open source') || lower.includes('alternative')) {
+  if (lower.includes('n8n') || lower.includes('open source') || lower.includes('open-source') || lower.includes('alternative')) {
     return 'open-source';
   }
-  if (lower.includes('发票') || lower.includes('invoice')) return 'invoice';
-  if (lower.includes('工作流') || lower.includes('workflow') || lower.includes('自动化')) return 'automation';
+  if (lower.includes('invoice')) return 'invoice';
+  if (lower.includes('workflow') || lower.includes('automation')) return 'automation';
   return '';
 }
 
@@ -89,7 +89,7 @@ function answerFor(model, query) {
   const topic = topicOf(query);
   const parts = family && topic ? ANSWERS[topic]?.[family] : undefined;
   if (parts) return parts.join('\n');
-  return `关于「${query}」，建议先明确流程目标、预算和团队的技术能力，再对比候选工具。当前离线示例没有这个问题的样本答案，请换用默认问题，或通过真实模型网关获取回答。`;
+  return `For "${query}", start by clarifying the process goals, budget and your team's technical skills, then compare candidate tools. This offline example has no sample answer for that question; use the default questions or get an answer through a real model gateway.`;
 }
 
 function readBody(req, limit = 1024 * 1024) {

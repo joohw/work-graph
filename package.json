@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "server": "tsx server/index.ts",
+    "server": "tsx watch --clear-screen=false --exclude \"data/**\" --exclude \"dist/**\" --exclude \"ref/**\" --exclude \"weights/**\" server/index.ts",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "check": "tsc --noEmit && tsc --noEmit -p tsconfig.server.json",

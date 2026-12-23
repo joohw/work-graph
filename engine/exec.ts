@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { buildIsolatedEnv, redactText, type ExecutionIsolation } from './isolation';
 import { Fault, type Value } from './types';
 import { isMatrix, trimFloat } from './values';
 
@@ -14,13 +15,28 @@ interface Reply {
   line?: number;
 }
 
-export function runExec(code: string, inputs: Value[], timeoutMs: number, signal?: AbortSignal): Promise<Value> {
+export function runExec(
+  code: string,
+  inputs: Value[],
+  timeoutMs: number,
+  signal?: AbortSignal,
+  isolation: ExecutionIsolation = {},
+): Promise<Value> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(new Fault('run.cancelled', '运行已停止'));
       return;
     }
-    const child = spawn(process.execPath, [CHILD], { stdio: ['pipe', 'pipe', 'ignore'] });
+    const env = isolation.isolateEnv
+      ? buildIsolatedEnv({ env: isolation.env, workDir: isolation.cwd })
+      : isolation.env
+        ? { ...process.env, ...isolation.env }
+        : process.env;
+    const child = spawn(process.execPath, [CHILD], {
+      stdio: ['pipe', 'pipe', 'ignore'],
+      ...(isolation.cwd ? { cwd: isolation.cwd } : {}),
+      env,
+    });
     let stdout = '';
     let timedOut = false;
     let cancelled = false;
@@ -57,7 +73,7 @@ export function runExec(code: string, inputs: Value[], timeoutMs: number, signal
         return;
       }
       try {
-        resolve(valueOf(stdout));
+        resolve(valueOf(stdout, isolation.redact));
       } catch (err) {
         reject(err);
       }
@@ -66,14 +82,14 @@ export function runExec(code: string, inputs: Value[], timeoutMs: number, signal
   });
 }
 
-function valueOf(stdout: string): Value {
+function valueOf(stdout: string, redact?: readonly string[]): Value {
   let reply: Reply;
   try {
     reply = JSON.parse(stdout) as Reply;
   } catch {
     throw new Fault('exec.error', '执行进程异常退出');
   }
-  if (!reply.ok) throw new Fault('exec.error', reply.message ?? '执行失败', reply.line);
+  if (!reply.ok) throw new Fault('exec.error', redactText(reply.message ?? '执行失败', redact), reply.line);
   if (!reply.hasValue) throw new Fault('exec.no_return', '执行代码没有 return 结果');
   return valueFrom(reply.value);
 }

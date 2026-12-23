@@ -25,7 +25,7 @@
       "type": "calcFormat",
       "data": {
         "precision": 4,
-        "grouping": false
+        "grouping": true
       }
     },
     {

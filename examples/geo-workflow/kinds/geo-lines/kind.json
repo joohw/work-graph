@@ -1,7 +1,7 @@
 {
   "type": "geoLines",
   "version": 1,
-  "label": "GEO 多行输入",
+  "label": "GEO Multiline Input",
   "role": "compute",
   "icon": [
     "#######",
@@ -16,7 +16,7 @@
   "output": "text",
   "timeoutMs": 5000,
   "defaultData": {
-    "label": "多行输入",
+    "label": "Multiline input",
     "value": ""
   },
   "ui": {
@@ -25,10 +25,11 @@
         "type": "textarea",
         "field": "value",
         "rows": 4,
-        "placeholder": "每行一项"
+        "placeholder": "One item per line"
       }
     ],
     "showOutput": false,
-    "width": "default"
+    "width": "default",
+    "height": "auto"
   }
 }

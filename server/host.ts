@@ -23,18 +23,27 @@ const DATA_DIR = process.env.WORK_GRAPH_DATA_DIR
 const KIND_CACHE_DIR = path.join(DATA_DIR, 'kind-cache');
 
 const fallbackKinds = new ProjectKindRegistry(KIND_CACHE_DIR);
-const registries = new Map<string, ProjectKindRegistry>();
+const registries = new Map<string, { registry: ProjectKindRegistry; usecase?: string | null }>();
 
-export function projectKindsFor(dir?: string | null): ProjectKindRegistry {
+export function projectKindsFor(
+  dir?: string | null,
+  cacheDir?: string,
+  usecase?: string | null,
+): ProjectKindRegistry {
   const target = dir === undefined ? projectDir() : projectDir(dir);
   if (!target) return fallbackKinds;
   const key = projectKey(target);
-  let registry = registries.get(key);
-  if (!registry) {
-    registry = new ProjectKindRegistry(KIND_CACHE_DIR);
-    registries.set(key, registry);
+  let entry = registries.get(key);
+  if (!entry) {
+    entry = {
+      registry: new ProjectKindRegistry(cacheDir ?? KIND_CACHE_DIR),
+      ...(usecase !== undefined ? { usecase } : {}),
+    };
+    registries.set(key, entry);
+  } else if (usecase !== undefined) {
+    entry.usecase = usecase;
   }
-  return registry;
+  return entry.registry;
 }
 
 // Proxy forwarding to the currently active default project's registry (used by MCP and legacy callers).
@@ -46,10 +55,15 @@ export const projectKinds: ProjectKindRegistry = new Proxy(fallbackKinds, {
   },
 });
 
-export async function reloadProjectKinds(dir?: string | null): Promise<ProjectKindsSnapshot> {
+export async function reloadProjectKinds(
+  dir?: string | null,
+  options: { usecase?: string | null; cacheDir?: string } = {},
+): Promise<ProjectKindsSnapshot> {
   const target = dir === undefined ? projectDir() : projectDir(dir);
-  const registry = projectKindsFor(target);
-  const reserved = new Set(kindsOf(usecaseOf(target)).map((k) => k.type));
+  const registry = projectKindsFor(target, options.cacheDir, options.usecase);
+  const storedUsecase = target ? registries.get(projectKey(target))?.usecase : undefined;
+  const usecase = options.usecase !== undefined ? options.usecase : storedUsecase !== undefined ? storedUsecase : usecaseOf(target);
+  const reserved = new Set(kindsOf(usecase).map((k) => k.type));
   return registry.reload(target, reserved);
 }
 
@@ -60,7 +74,7 @@ export function clearProjectKinds(dir?: string | null): void {
     return;
   }
   const key = projectKey(target);
-  registries.get(key)?.clear();
+  registries.get(key)?.registry.clear();
   registries.delete(key);
 }
 
@@ -118,12 +132,14 @@ function readWeights(file: string, dir?: string | null): Record<string, unknown>
 }
 
 // Returns a Host scoped to the given project directory (or the active default project when omitted).
-export function hostFor(dir?: string | null): Host {
+export function hostFor(dir?: string | null, options: { usecase?: string | null; cacheDir?: string } = {}): Host {
   const target = dir === undefined ? undefined : projectDir(dir);
   return {
     get kinds() {
       const current = target === undefined ? projectDir() : target;
-      return [...kindsOf(usecaseOf(current)), ...projectKindsFor(current).specs()];
+      const registry = projectKindsFor(current, options.cacheDir, options.usecase);
+      const usecase = options.usecase !== undefined ? options.usecase : usecaseOf(current);
+      return [...kindsOf(usecase), ...registry.specs()];
     },
     readModule: (file) => readGraph(file, target),
     readWeights: (file) => readWeights(file, target),

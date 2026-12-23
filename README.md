@@ -10,7 +10,7 @@ npm run server
 npm run dev
 ```
 
-Open the URL printed by Vite. The calculation backend (`npm run server`) runs in its own terminal and must be running for 播放 to work.
+Open the URL printed by Vite. The calculation backend (`npm run server`) runs in its own terminal and must be running for Play to work.
 
 ## Handwritten digit weights
 

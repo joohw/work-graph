@@ -1,48 +1,164 @@
+import { useState } from 'react';
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { ConfirmDialog } from './AlertDialog';
 import { EXAMPLES } from './examples';
+import { useI18n } from './i18n';
+import type { ProjectMeta } from './project/api';
 
 interface HomePageProps {
   loading: boolean;
+  projects: ProjectMeta[];
+  recentProjects: ProjectMeta[];
   error: string | null;
-  onOpenFolder: () => void;
+  onNewProject: (template?: string, defaultName?: string) => void;
+  onOpenProject: (id: string) => void;
+  onDeleteProject: (id: string) => Promise<void>;
   onOpenExample: (folder: string) => void;
   onClearError: () => void;
 }
 
-const EXAMPLE_SUMMARIES: Record<string, string> = {
-  'cellular-automaton-art': 'Voter 模型元胞自动机、众数平滑、高斯柔化与调色板生成艺术',
-  'geo-workflow': '多引擎回答采样、品牌提及与引用分析、竞品声量及 GEO 行动建议',
-  'llm-benchmark': '多模型并行调用、答案评分与排行榜汇总（含子图复用）',
-  'neural-network': '基础标量加权、激活与格式化计算流',
-  'matrix-network': '多层矩阵运算与激活函数数据流',
-  mnist: '手写数字画板与两层 MLP 推理识别',
-};
+export function HomePage({
+  loading,
+  projects,
+  recentProjects,
+  error,
+  onNewProject,
+  onOpenProject,
+  onDeleteProject,
+  onOpenExample,
+  onClearError,
+}: HomePageProps) {
+  const { t } = useI18n();
+  const [confirmDelete, setConfirmDelete] = useState<ProjectMeta | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
-export function HomePage({ loading, error, onOpenFolder, onOpenExample, onClearError }: HomePageProps) {
+  const handleConfirmDelete = async () => {
+    if (!confirmDelete || deleting) return;
+    setDeleting(true);
+    try {
+      await onDeleteProject(confirmDelete.id);
+      setConfirmDelete(null);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <main className="home-page">
       <div className="home-shell">
         <section className="home-hero">
           <h1 className="home-heading">work-graph</h1>
-          <p className="home-subtitle">极简可视化数据流图编辑器与本地运行台</p>
+          <p className="home-subtitle">{t('home.subtitle')}</p>
           <div className="home-actions">
-            <button type="button" className="home-primary-btn" onClick={onOpenFolder} disabled={loading}>
-              打开本地项目文件夹…
+            <button type="button" className="home-primary-btn" onClick={() => onNewProject()} disabled={loading}>
+              {t('home.newProject')}
             </button>
           </div>
           {error && (
             <div className="home-error" role="alert">
               <span>{error}</span>
-              <button type="button" className="home-error-close" onClick={onClearError} aria-label="关闭错误提示">
+              <button
+                type="button"
+                className="home-error-close"
+                onClick={onClearError}
+                aria-label={t('home.dismissError')}
+              >
                 ×
               </button>
             </div>
           )}
         </section>
 
-        <section className="home-section" aria-label="内置示例">
+        {recentProjects.length > 0 && (
+          <section className="home-section" aria-label={t('home.recent')}>
+            <div className="home-section-head">
+              <h2>{t('home.recent')}</h2>
+              {loading && <span>{t('home.opening')}</span>}
+            </div>
+            <div className="home-grid">
+              {recentProjects.map((proj) => (
+                <button
+                  key={`recent-${proj.id}`}
+                  type="button"
+                  className="home-card"
+                  disabled={loading}
+                  onClick={() => onOpenProject(proj.id)}
+                >
+                  <div className="home-card-top">
+                    <strong>{proj.name}</strong>
+                    <span className="home-card-route">/projects/{proj.id}</span>
+                  </div>
+                  {proj.template && (
+                    <p className="home-card-desc">{t('home.templateTag', { template: proj.template })}</p>
+                  )}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        <section className="home-section" aria-label={t('home.projects')}>
           <div className="home-section-head">
-            <h2>内置示例</h2>
-            <span>{loading ? '正在打开…' : '点击直接打开对应示例路由'}</span>
+            <h2>{t('home.projects')}</h2>
+            {loading && <span>{t('home.opening')}</span>}
+          </div>
+          {projects.length === 0 ? (
+            <p className="home-empty">{t('home.noProjects')}</p>
+          ) : (
+            <div className="home-grid">
+              {projects.map((proj) => (
+                <div key={proj.id} className="home-card home-project-card">
+                  <button
+                    type="button"
+                    className="home-card-main"
+                    disabled={loading}
+                    onClick={() => onOpenProject(proj.id)}
+                  >
+                    <div className="home-card-top home-card-top-with-more">
+                      <strong>{proj.name}</strong>
+                      <span className="home-card-route">/projects/{proj.id}</span>
+                    </div>
+                    {proj.template && (
+                      <p className="home-card-desc">{t('home.templateTag', { template: proj.template })}</p>
+                    )}
+                  </button>
+                  <DropdownMenu.Root modal={false}>
+                    <DropdownMenu.Trigger asChild>
+                      <button
+                        type="button"
+                        className="home-card-more"
+                        disabled={loading || deleting}
+                        aria-label={t('home.moreActions')}
+                        title={t('home.moreActions')}
+                      >
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                          <circle cx="3.5" cy="8" r="1.25" />
+                          <circle cx="8" cy="8" r="1.25" />
+                          <circle cx="12.5" cy="8" r="1.25" />
+                        </svg>
+                      </button>
+                    </DropdownMenu.Trigger>
+                    <DropdownMenu.Portal>
+                      <DropdownMenu.Content className="context-menu" side="bottom" align="end" sideOffset={4}>
+                        <DropdownMenu.Item
+                          className="context-menu-item context-menu-danger"
+                          onSelect={() => setConfirmDelete(proj)}
+                        >
+                          <span>{t('home.deleteProject')}</span>
+                        </DropdownMenu.Item>
+                      </DropdownMenu.Content>
+                    </DropdownMenu.Portal>
+                  </DropdownMenu.Root>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="home-section" aria-label={t('home.examples')}>
+          <div className="home-section-head">
+            <h2>{t('home.examples')}</h2>
+            {loading && <span>{t('home.opening')}</span>}
           </div>
           <div className="home-grid">
             {EXAMPLES.map((ex) => (
@@ -57,12 +173,22 @@ export function HomePage({ loading, error, onOpenFolder, onOpenExample, onClearE
                   <strong>{ex.label}</strong>
                   <span className="home-card-route">/examples/{ex.folder}</span>
                 </div>
-                <p className="home-card-desc">{EXAMPLE_SUMMARIES[ex.folder] ?? `打开 ${ex.folder} 示例`}</p>
+                <p className="home-card-desc">{ex.summary || t('home.openExample', { folder: ex.folder })}</p>
               </button>
             ))}
           </div>
         </section>
       </div>
+
+      {confirmDelete && (
+        <ConfirmDialog
+          message={t('home.deleteConfirm', { name: confirmDelete.name, id: confirmDelete.id })}
+          confirmLabel={t('home.deleteProject')}
+          cancelLabel={t('common.cancel')}
+          onConfirm={() => void handleConfirmDelete()}
+          onCancel={() => setConfirmDelete(null)}
+        />
+      )}
     </main>
   );
 }

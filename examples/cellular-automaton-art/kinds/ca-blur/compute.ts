@@ -9,12 +9,12 @@ function asMatrix(value: unknown): number[][] {
     !Array.isArray(value[0]) ||
     value[0].length === 0
   ) {
-    throw new Error('高斯柔化需要非空二维矩阵输入');
+    throw new Error('Gaussian blur needs a non-empty 2D matrix input');
   }
   const cols = value[0].length;
   for (const row of value) {
     if (!Array.isArray(row) || row.length !== cols) {
-      throw new Error('输入矩阵每行长度必须一致');
+    throw new Error('Matrix rows must all have the same length');
     }
   }
   return value as number[][];
@@ -60,7 +60,7 @@ export default function compute(data: BlurData, inputs: unknown[]): number[][] {
     for (let c = 0; c < cols; c++) {
       const v = Math.round(Number(row[c]));
       if (!Number.isFinite(v) || v < 0 || v > 255) {
-        throw new Error('网格状态值必须是 0–255 的非负整数');
+    throw new Error('Grid states must be non-negative integers in 0–255');
       }
       flat[base + c] = v;
       if (v > maxState) maxState = v;

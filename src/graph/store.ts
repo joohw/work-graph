@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Edge, Node } from '@xyflow/react';
-import { applyLayout, readLayout, serializeLayout } from './layoutFile';
+import { applyLayout, emptyLayout, readLayout, serializeLayout } from './layoutFile';
+import { translate } from '../i18n';
 
 // File identity and the current document version. A change to the format bumps the version.
 export const FORMAT_NAME = 'work-graph';
@@ -74,12 +75,12 @@ export function serializeDocument(doc: GraphDocument): GraphDocument {
 
 // Checks a parsed file or autosave. Only the current version is accepted; other versions are refused.
 export function readDocument(raw: unknown): GraphDocument {
-  if (typeof raw !== 'object' || raw === null) throw new Error('不是有效的 work-graph 文件');
+  if (typeof raw !== 'object' || raw === null) throw new Error(translate('error.graphInvalidDocument'));
   const file = raw as Partial<Record<keyof GraphDocument, unknown>>;
-  if (file.format !== FORMAT_NAME) throw new Error('不是 work-graph 文件');
-  if (!Array.isArray(file.nodes) || !Array.isArray(file.edges)) throw new Error('不是有效的 work-graph 文件');
+  if (file.format !== FORMAT_NAME) throw new Error(translate('error.graphNotWorkGraph'));
+  if (!Array.isArray(file.nodes) || !Array.isArray(file.edges)) throw new Error(translate('error.graphInvalidDocument'));
   if (file.version !== FORMAT_VERSION) {
-    throw new Error(`不支持的文件版本 ${String(file.version)}，当前支持的版本是 ${FORMAT_VERSION}`);
+    throw new Error(translate('error.graphUnsupportedVersion', { version: String(file.version), supported: FORMAT_VERSION }));
   }
   return { format: FORMAT_NAME, version: FORMAT_VERSION, nodes: file.nodes as Node[], edges: file.edges as Edge[] };
 }
@@ -89,9 +90,9 @@ export function parseDocument(text: string): GraphDocument {
   try {
     raw = JSON.parse(text);
   } catch {
-    throw new Error('文件不是有效的 JSON');
+    throw new Error(translate('error.graphInvalidJson'));
   }
-  return applyLayout(readDocument(raw), new Map());
+  return applyLayout(readDocument(raw), emptyLayout());
 }
 
 // Saves the document as a .wg.json file download.
@@ -113,7 +114,7 @@ function snapshotText(doc: GraphDocument): string {
 function readSnapshot(text: string): GraphDocument {
   const raw = JSON.parse(text) as { document?: unknown; layout?: unknown };
   // A copy saved before the layout had its own file carries the positions inline.
-  if (raw.document === undefined) return applyLayout(readDocument(raw), new Map());
+  if (raw.document === undefined) return applyLayout(readDocument(raw), emptyLayout());
   return applyLayout(readDocument(raw.document), readLayout(raw.layout));
 }
 

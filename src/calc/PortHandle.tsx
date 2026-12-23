@@ -4,6 +4,7 @@ import { Handle, useEdges, useNodes, useUpdateNodeInternals, type HandleProps } 
 import type { PortType } from '../../engine/types';
 import { CalcContext } from './context';
 import { buildPortHoverInfo } from './portPopover';
+import { useI18n } from '../i18n';
 
 export interface PortHandleProps extends Omit<HandleProps, 'id'> {
   id?: string;
@@ -30,6 +31,7 @@ export function PortHandle({
   ...rest
 }: PortHandleProps) {
   const { kinds, values, errors } = useContext(CalcContext);
+  const { t, locale } = useI18n();
   const nodes = useNodes();
   const edges = useEdges();
   const updateNodeInternals = useUpdateNodeInternals();
@@ -53,6 +55,7 @@ export function PortHandle({
     kinds,
     values,
     errors,
+    locale,
   });
 
   return (
@@ -75,12 +78,14 @@ export function PortHandle({
             </code>
           </div>
           <div className="port-popover-peer">
-            {info.connected ? `${info.direction === 'in' ? '←' : '→'} ${info.peers.join('、')}` : '未连接'}
+            {info.connected
+              ? `${info.direction === 'in' ? '←' : '→'} ${info.peers.join(t('calc.separator'))}`
+              : t('calc.notConnected')}
           </div>
           {info.value && (
             <div className="port-popover-section">
               <div className="port-popover-row">
-                <span className="port-popover-label">值</span>
+                <span className="port-popover-label">{t('calc.value')}</span>
                 <span className="port-popover-text">{info.value.summary}</span>
               </div>
               {info.value.detail && <pre className="port-popover-pre">{info.value.detail}</pre>}
@@ -88,7 +93,9 @@ export function PortHandle({
           )}
           {info.error !== undefined && (
             <div className="port-popover-section port-popover-error">
-              <span className="port-popover-label">{info.direction === 'in' ? '上游错误' : '错误'}</span>
+              <span className="port-popover-label">
+                {info.direction === 'in' ? t('calc.upstreamError') : t('calc.error')}
+              </span>
               <pre className="port-popover-pre">{info.error}</pre>
             </div>
           )}

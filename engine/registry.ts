@@ -49,7 +49,13 @@ export interface NodeUISpec {
   controls?: NodeControlSpec[];
   showOutput?: boolean;
   width?: 'default' | 'wide';
+  // Minimum node height in px, or 'auto' to derive it from the number of ports. Project-defined kinds without a
+  // height default to 180px; a number overrides the default and 'auto' keeps (ports + 1) * 18px as the minimum.
+  // MAX_NODE_HEIGHT is the built-in upper bound for both the manifest value and canvas drag-resizing.
+  height?: 'auto' | number;
 }
+
+export const MAX_NODE_HEIGHT = 960;
 
 export interface KindSpec {
   type: string;
@@ -78,6 +84,7 @@ export interface KindSpec {
 }
 
 const PORT_TYPES: PortType[] = ['number', 'matrix', 'text', 'any'];
+const HTTP_RETRY: ConnectorRetry = { maxAttempts: 3, backoffMs: 250 };
 
 export function numberOf(data: Data, key: string, fallback: number): number {
   const v = data[key];
@@ -149,6 +156,37 @@ export const SYSTEM_KINDS: KindSpec[] = [
     defaultData: { label: '执行', code: 'return inputs.reduce((sum, v) => sum + Number(v), 0);', timeoutMs: 10000 },
     compute: (data, inputs, ctx) =>
       ctx.runExec(typeof data.code === 'string' ? data.code : '', inputs, numberOf(data, 'timeoutMs', 10000)),
+  },
+  {
+    type: 'httpRequest',
+    label: 'HTTP 请求',
+    role: 'connector',
+    inputs: [],
+    variadic: 'text',
+    output: 'text',
+    defaultData: { label: 'HTTP 请求', method: 'GET', url: '', headers: {}, body: '', timeoutMs: 10000 },
+    connector: {
+      driver: 'http',
+      operation: 'request',
+      effects: true,
+      idempotency: 'key',
+      timeoutMs: 10000,
+      retry: HTTP_RETRY,
+    },
+    compute: (data, inputs, ctx) => {
+      const timeoutMs = Math.max(1, Math.round(numberOf(data, 'timeoutMs', 10000)));
+      return ctx.runConnector({
+        kind: 'httpRequest',
+        driver: 'http',
+        operation: 'request',
+        data,
+        inputs,
+        timeoutMs,
+        retry: HTTP_RETRY,
+        idempotency: 'key',
+        ...(ctx.control?.signal ? { signal: ctx.control.signal } : {}),
+      });
+    },
   },
   {
     type: 'preview',

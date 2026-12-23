@@ -5,25 +5,25 @@ import { activate, addMatrices, asMatrix, multiply, parseMatrix, transpose } fro
 export const KINDS: KindSpec[] = [
   {
     type: 'calcMatrix',
-    label: '矩阵',
+    label: 'Matrix',
     role: 'compute',
     inputs: [],
     output: 'matrix',
-    defaultData: { label: '矩阵', text: '1 0; 0 1' },
+    defaultData: { label: 'Matrix', text: '1 0; 0 1' },
     compute: (data) => parseMatrix(typeof data.text === 'string' ? data.text : ''),
   },
   {
     type: 'calcTranspose',
-    label: '转置',
+    label: 'Transpose',
     role: 'compute',
     inputs: [{ id: 'in', type: 'matrix' }],
     output: 'matrix',
     defaultData: {},
-    compute: (_data, [a]) => transpose(asMatrix(a, '转置')),
+    compute: (_data, [a]) => transpose(asMatrix(a, 'Transpose')),
   },
   {
     type: 'calcMatMul',
-    label: '矩阵乘',
+    label: 'MatMul',
     role: 'compute',
     inputs: [
       { id: 'a', type: 'matrix' },
@@ -31,24 +31,24 @@ export const KINDS: KindSpec[] = [
     ],
     output: 'matrix',
     defaultData: {},
-    compute: (_data, [a, b]) => multiply(asMatrix(a, '矩阵乘'), asMatrix(b, '矩阵乘')),
+    compute: (_data, [a, b]) => multiply(asMatrix(a, 'MatMul'), asMatrix(b, 'MatMul')),
   },
   {
     type: 'calcMatAdd',
-    label: '矩阵加',
+    label: 'MatAdd',
     role: 'compute',
     inputs: [],
     variadic: 'matrix',
     output: 'matrix',
     defaultData: {},
     compute: (_data, inputs) => {
-      if (inputs.length === 0) throw new Error('矩阵加需要至少 1 个输入');
-      return addMatrices(inputs.map((v) => asMatrix(v, '矩阵加')));
+      if (inputs.length === 0) throw new Error('MatAdd needs at least 1 input');
+      return addMatrices(inputs.map((v) => asMatrix(v, 'MatAdd')));
     },
   },
   {
     type: 'calcActivate',
-    label: '激活函数',
+    label: 'Activation',
     role: 'compute',
     inputs: [{ id: 'in', type: 'any' }],
     output: 'any',

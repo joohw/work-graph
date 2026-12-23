@@ -7,12 +7,15 @@ import { PortHandle } from './calc/PortHandle';
 import { ProjectContext } from './project/context';
 import { GRAPH_REF } from './graphRef';
 import { graphName } from './graph/name';
+import { minHeightForPorts } from './graph/nodeHeight';
+import { useI18n } from './i18n';
 
 // 子图: a reference to another graph file in the same project. Its handles mirror the referenced
 // graph's interface: one target per 入口 on the left, one source per 出口 on the right.
 // Double-click opens the referenced graph.
 export function GraphRefNode({ id, data }: NodeProps) {
-  const { running, updateNode } = useContext(CalcContext);
+  const { running, updateNode, readOnly, heightOverrides } = useContext(CalcContext);
+  const { t } = useI18n();
   const { graphs, active, interfaces, openGraph } = useContext(ProjectContext);
   const target = (data as { path?: string }).path ?? '';
   const name = graphName(target);
@@ -20,6 +23,9 @@ export function GraphRefNode({ id, data }: NodeProps) {
   const iface = interfaces.find((entry) => entry.path === target);
   const inputs = iface?.inputs ?? [];
   const outputs = iface?.outputs ?? [];
+  const portCount = Math.max(inputs.length, outputs.length);
+  const baseMinHeight = minHeightForPorts(portCount);
+  const minHeight = Math.max(baseMinHeight, heightOverrides[id] ?? 0);
   const isRunning = running.has(id);
 
   // Handles arrive after the interface loads; React Flow must measure them before edges can attach.
@@ -33,23 +39,25 @@ export function GraphRefNode({ id, data }: NodeProps) {
     <div
       className={`graph-ref-node${isRunning ? ' running' : ''}`}
       aria-busy={isRunning}
+      style={minHeight > 0 ? { minHeight } : undefined}
       onDoubleClick={() => {
         if (target) openGraph(target);
       }}
     >
       <span className="graph-ref-title">
         <PixelIcon kind={GRAPH_REF} />
-        {name || '子图'}
+        {name || t('kind.graphRef')}
         <NodeElapsed id={id} />
-        {target === active && <span className="graph-ref-current">当前</span>}
+        {target === active && <span className="graph-ref-current">{t('calc.currentGraph')}</span>}
         <RunningBadge running={isRunning} />
       </span>
       <select
         className="nodrag graph-ref-select"
+        disabled={readOnly}
         value={target}
         onChange={(event) => updateNode(id, { path: event.target.value })}
       >
-        <option value="">选择图…</option>
+        <option value="">{t('calc.selectGraph')}</option>
         {options.map((graph) => (
           <option key={graph} value={graph}>
             {graph}

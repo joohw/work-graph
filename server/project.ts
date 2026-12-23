@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { isGraphRecord } from '../engine/blocks';
-import type { GraphRecord } from '../engine';
-import { usecaseOf } from './examples';
+import { Fault, type GraphRecord } from '../engine';
+import { isBuiltInExample, usecaseOf } from './examples';
 
 // A project folder holds many graph documents. Any *.wg.json file is a graph; the
 // single-document work-graph.json from the first version is still accepted as one.
@@ -24,6 +24,8 @@ export interface ProjectState {
   // The use case the folder is, which decides the node kinds it has; null for any other folder.
   usecase: string | null;
   graphs: string[];
+  // Built-in examples are read-only in the app; editing them is a development-time source change.
+  readOnly: boolean;
 }
 
 export interface GraphPort {
@@ -37,6 +39,16 @@ export interface GraphInterface {
   outputs: GraphPort[];
 }
 
+export interface ProjectGraphEvent {
+  type: 'graph.updated' | 'graph.deleted';
+  path: string;
+  document?: unknown;
+  layout?: unknown;
+  sourceClientId?: string;
+  graphs: string[];
+  interfaces: GraphInterface[];
+}
+
 interface ProjectSession {
   key: string;
   dir: string;
@@ -46,6 +58,7 @@ interface ProjectSession {
   // Last seen text per file, so a watch event only notifies when the content actually changed.
   knownText: Map<string, string | null>;
   listeners: Set<(changed: string) => void>;
+  snapshotListeners: Set<(event: ProjectGraphEvent) => void>;
 }
 
 // Each opened folder gets its own session so multiple browser tabs can work on different projects simultaneously.
@@ -83,6 +96,7 @@ function ensureSession(dir: string): ProjectSession {
     pendingChanges: new Set(),
     knownText: new Map(),
     listeners: new Set(),
+    snapshotListeners: new Set(),
   };
   sessions.set(key, session);
   startWatching(session);
@@ -149,12 +163,21 @@ export function listProjectJsonFiles(dir?: string | null): string[] {
 
 export function projectState(dir?: string | null): ProjectState {
   const session = resolveSession(dir);
-  if (!session) return { path: null, usecase: null, graphs: [] };
+  if (!session) return { path: null, usecase: null, graphs: [], readOnly: false };
   return {
     path: session.dir,
     usecase: usecaseOf(session.dir),
     graphs: listGraphFiles(session.dir),
+    readOnly: isBuiltInExample(session.dir),
   };
+}
+
+// Refuses every graph write into a built-in example. Kept as the single guard behind the HTTP API and MCP tools.
+export function assertProjectWritable(dir?: string | null): void {
+  const session = resolveSession(dir);
+  if (session && isBuiltInExample(session.dir)) {
+    throw new Fault('project.read_only', '内置示例为只读，只能在开发阶段修改仓库中的示例文件');
+  }
 }
 
 export function openProject(dir: string): ProjectState {
@@ -274,14 +297,47 @@ export function readAllGraphs(dir?: string | null): Record<string, GraphRecord> 
   return out;
 }
 
-// Writes a graph and, when given, its layout. A file whose content is unchanged is not written, so a layout-only
-// change leaves the graph file alone.
-export function saveGraph(relative: string, document: unknown, layout?: unknown, dir?: string | null): void {
-  writeJson(resolveGraphFile(relative, dir), document);
-  if (layout !== undefined) writeJson(resolveProjectFile(layoutPathOf(relative), dir), layout);
+function sessionRel(sessionDir: string, fullPath: string): string {
+  return path.relative(sessionDir, fullPath).split(path.sep).join('/');
 }
 
-function writeJson(file: string, value: unknown): void {
+// Writes a graph and, when given, its layout. A file whose content is unchanged is not written, so a layout-only
+// change leaves the graph file alone. Announces changes immediately to SSE subscribers so viewers do not wait on fs.watch debounce.
+export function saveGraph(
+  relative: string,
+  document: unknown,
+  layout?: unknown,
+  dir?: string | null,
+  sourceClientId?: string,
+): void {
+  assertProjectWritable(dir);
+  const graphFile = resolveGraphFile(relative, dir);
+  const graphText = writeJson(graphFile, document);
+  const layoutFile = layout !== undefined ? resolveProjectFile(layoutPathOf(relative), dir) : null;
+  const layoutText = layoutFile ? writeJson(layoutFile, layout) : null;
+  if (graphText !== null || layoutText !== null) {
+    const session = resolveSession(dir);
+    if (session) {
+      const graphRel = sessionRel(session.dir, graphFile);
+      if (graphText !== null) session.knownText.set(graphRel, graphText);
+      if (layoutFile && layoutText !== null) session.knownText.set(sessionRel(session.dir, layoutFile), layoutText);
+      const resolvedLayout =
+        layout !== undefined ? layout : (() => { try { return readLayout(graphRel, session.dir); } catch { return null; } })();
+      emitGraphSnapshot(session, {
+        type: 'graph.updated',
+        path: graphRel,
+        document,
+        layout: resolvedLayout,
+        ...(sourceClientId ? { sourceClientId } : {}),
+        graphs: listGraphFiles(session.dir),
+        interfaces: listInterfaces(session.dir),
+      });
+      announce(session, graphRel);
+    }
+  }
+}
+
+function writeJson(file: string, value: unknown): string | null {
   const text = `${JSON.stringify(value, null, 2)}\n`;
 
   let existing: string | null = null;
@@ -290,7 +346,7 @@ function writeJson(file: string, value: unknown): void {
   } catch {
     // New file.
   }
-  if (existing === text) return;
+  if (existing === text) return null;
 
   // Never silently destroy a file we cannot parse: keep a backup first.
   if (existing !== null && existing.trim() !== '') {
@@ -302,11 +358,33 @@ function writeJson(file: string, value: unknown): void {
   }
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, text, 'utf8');
+  return text;
 }
 
-export function deleteGraph(relative: string, dir?: string | null): void {
-  fs.unlinkSync(resolveGraphFile(relative, dir));
-  fs.rmSync(resolveProjectFile(layoutPathOf(relative), dir), { force: true });
+export function deleteGraph(relative: string, dir?: string | null, sourceClientId?: string): void {
+  assertProjectWritable(dir);
+  const graphFile = resolveGraphFile(relative, dir);
+  const layoutFile = resolveProjectFile(layoutPathOf(relative), dir);
+  fs.unlinkSync(graphFile);
+  fs.rmSync(layoutFile, { force: true });
+  const session = resolveSession(dir);
+  if (session) {
+    const graphRel = sessionRel(session.dir, graphFile);
+    const layoutRel = sessionRel(session.dir, layoutFile);
+    const hadGraph = session.knownText.get(graphRel) !== null;
+    session.knownText.delete(graphRel);
+    session.knownText.delete(layoutRel);
+    if (hadGraph) {
+      emitGraphSnapshot(session, {
+        type: 'graph.deleted',
+        path: graphRel,
+        ...(sourceClientId ? { sourceClientId } : {}),
+        graphs: listGraphFiles(session.dir),
+        interfaces: listInterfaces(session.dir),
+      });
+      announce(session, graphRel);
+    }
+  }
 }
 
 // Registers a handler called before '__kinds__' is announced to SSE clients when files under kinds/ change.
@@ -322,6 +400,19 @@ export function onProjectChange(listener: (changed: string) => void, dir?: strin
   return () => {
     session.listeners.delete(listener);
   };
+}
+
+export function onProjectSnapshot(listener: (event: ProjectGraphEvent) => void, dir?: string | null): () => void {
+  const session = resolveSession(dir);
+  if (!session) return () => {};
+  session.snapshotListeners.add(listener);
+  return () => {
+    session.snapshotListeners.delete(listener);
+  };
+}
+
+function emitGraphSnapshot(session: ProjectSession, event: ProjectGraphEvent): void {
+  for (const listener of session.snapshotListeners) listener(event);
 }
 
 export function announceProjectChange(changed: string, dir?: string | null): void {
@@ -358,14 +449,42 @@ function announce(session: ProjectSession, rel: string): void {
 function checkChanged(session: ProjectSession, rel: string): void {
   const text = readText(session.dir, rel);
   const known = session.knownText.get(rel) ?? null;
+  const graphRel = rel.endsWith(LAYOUT_SUFFIX) ? `${rel.slice(0, -LAYOUT_SUFFIX.length)}${GRAPH_SUFFIX}` : rel;
+  const isGraphOrLayout = isGraphFile(path.basename(graphRel));
   if (text === null) {
     if (!session.knownText.has(rel) || known === null) return;
     session.knownText.delete(rel);
+    if (isGraphOrLayout && isGraphFile(path.basename(rel))) {
+      emitGraphSnapshot(session, {
+        type: 'graph.deleted',
+        path: graphRel,
+        graphs: listGraphFiles(session.dir),
+        interfaces: listInterfaces(session.dir),
+      });
+    }
     announce(session, rel);
     return;
   }
   session.knownText.set(rel, text);
-  if (text !== known) announce(session, rel);
+  if (text !== known) {
+    if (isGraphOrLayout) {
+      try {
+        const document = readGraph(graphRel, session.dir);
+        const layout = readLayout(graphRel, session.dir);
+        emitGraphSnapshot(session, {
+          type: 'graph.updated',
+          path: graphRel,
+          document,
+          layout,
+          graphs: listGraphFiles(session.dir),
+          interfaces: listInterfaces(session.dir),
+        });
+      } catch {
+        // Ignore transient external write; fall through to announce name-only change.
+      }
+    }
+    announce(session, rel);
+  }
 }
 
 function isKindPath(rel: string): boolean {
@@ -431,11 +550,83 @@ function pickFolderOnce(): Promise<string | null> {
   if (process.platform !== 'win32') {
     return Promise.reject(new Error('当前系统不支持原生文件夹选择，请手动输入路径'));
   }
+  // WinForms opens the picker without an owner and Windows may place it behind the browser. A short-lived helper
+  // thread finds the visible dialog window of this process and makes it topmost + foreground until the user sees it.
+  const helper = [
+    'using System;',
+    'using System.Text;',
+    'using System.Threading;',
+    'using System.Runtime.InteropServices;',
+    'public static class WorkGraphPickerWindow {',
+    '  public delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lparam);',
+    '  [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc proc, IntPtr lparam);',
+    '  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);',
+    '  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);',
+    '  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);',
+    '  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);',
+    '  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);',
+    '  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr hwnd);',
+    '  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int command);',
+    '  static IntPtr Find(int pid) {',
+    '    IntPtr found = IntPtr.Zero;',
+    '    EnumWindows((hwnd, lparam) => {',
+    '      uint owner;',
+    '      GetWindowThreadProcessId(hwnd, out owner);',
+    '      if (owner == (uint)pid && IsWindowVisible(hwnd)) {',
+    '        var title = new StringBuilder(256);',
+    '        GetWindowText(hwnd, title, title.Capacity);',
+    '        if (title.Length > 0) { found = hwnd; return false; }',
+    '      }',
+    '      return true;',
+    '    }, IntPtr.Zero);',
+    '    return found;',
+    '  }',
+    '  public static void KeepOnTop(int pid, int durationMs) {',
+    '    var thread = new Thread(() => {',
+    '      var deadline = Environment.TickCount + durationMs;',
+    '      while (Environment.TickCount < deadline) {',
+    '        IntPtr hwnd = Find(pid);',
+    '        if (hwnd != IntPtr.Zero) {',
+    '          // Keep reasserting topmost/foreground while the common dialog finishes initialising; a single early call can be lost.',
+    '          for (int i = 0; i < 10; i++) {',
+    '            ShowWindow(hwnd, 5);',
+    '            SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040);',
+    '            BringWindowToTop(hwnd);',
+    '            SetForegroundWindow(hwnd);',
+    '            Thread.Sleep(200);',
+    '          }',
+    '          return;',
+    '        }',
+    '        Thread.Sleep(100);',
+    '      }',
+    '    });',
+    '    thread.IsBackground = true;',
+    '    thread.Start();',
+    '  }',
+    '}',
+  ].join('\n');
+  const helperBase64 = Buffer.from(helper, 'utf8').toString('base64');
   const script = [
     'Add-Type -AssemblyName System.Windows.Forms | Out-Null',
+    'Add-Type -AssemblyName System.Drawing | Out-Null',
+    `Add-Type -TypeDefinition ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${helperBase64}')))`,
+    '[WorkGraphPickerWindow]::KeepOnTop([System.Diagnostics.Process]::GetCurrentProcess().Id, 8000) | Out-Null',
+    // A hidden topmost owner keeps the native picker above the browser. Without an owner the dialog can open
+    // behind the browser window, where it is effectively invisible while the pick request waits.
+    '$owner = New-Object System.Windows.Forms.Form',
+    "$owner.StartPosition = 'Manual'",
+    '$owner.Location = New-Object System.Drawing.Point(-32000, -32000)',
+    '$owner.Size = New-Object System.Drawing.Size(1, 1)',
+    '$owner.ShowInTaskbar = $false',
+    '$owner.TopMost = $true',
+    '$owner.Show() | Out-Null',
     '$dialog = New-Object System.Windows.Forms.FolderBrowserDialog',
     "$dialog.Description = '选择 work-graph 项目文件夹'",
-    "if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($dialog.SelectedPath) }",
+    '$dialog.ShowNewFolderButton = $true',
+    '$result = $dialog.ShowDialog($owner)',
+    "$selected = if ($result -eq [System.Windows.Forms.DialogResult]::OK) { $dialog.SelectedPath } else { '' }",
+    '$owner.Close()',
+    '[Console]::Out.Write($selected)',
   ].join('; ');
   return new Promise((resolve, reject) => {
     execFile(

@@ -1,7 +1,7 @@
 import { flagOf, type KindSpec } from '../../engine/registry';
 import { activate, addMatrices, argmax, asMatrix, multiply } from '../../engine/values';
 
-// Board size of the 画板 node: a square grid, read out row by row.
+// Board size of the Draw node: a square grid, read out row by row.
 export const DRAW_SIZE = 28;
 export const DRAW_PIXELS = DRAW_SIZE * DRAW_SIZE;
 
@@ -9,14 +9,14 @@ export const DRAW_PIXELS = DRAW_SIZE * DRAW_SIZE;
 export const KINDS: KindSpec[] = [
   {
     type: 'calcLoad',
-    label: '读取',
+    label: 'Load',
     role: 'load',
     inputs: [],
     defaultData: { file: '', keys: [] },
   },
   {
     type: 'calcDraw',
-    label: '画板',
+    label: 'Draw',
     role: 'compute',
     inputs: [],
     output: 'matrix',
@@ -28,7 +28,7 @@ export const KINDS: KindSpec[] = [
   },
   {
     type: 'calcMatMul',
-    label: '矩阵乘',
+    label: 'MatMul',
     role: 'compute',
     inputs: [
       { id: 'a', type: 'matrix' },
@@ -36,24 +36,24 @@ export const KINDS: KindSpec[] = [
     ],
     output: 'matrix',
     defaultData: {},
-    compute: (_data, [a, b]) => multiply(asMatrix(a, '矩阵乘'), asMatrix(b, '矩阵乘')),
+    compute: (_data, [a, b]) => multiply(asMatrix(a, 'MatMul'), asMatrix(b, 'MatMul')),
   },
   {
     type: 'calcMatAdd',
-    label: '矩阵加',
+    label: 'MatAdd',
     role: 'compute',
     inputs: [],
     variadic: 'matrix',
     output: 'matrix',
     defaultData: {},
     compute: (_data, inputs) => {
-      if (inputs.length === 0) throw new Error('矩阵加需要至少 1 个输入');
-      return addMatrices(inputs.map((v) => asMatrix(v, '矩阵加')));
+      if (inputs.length === 0) throw new Error('MatAdd needs at least 1 input');
+      return addMatrices(inputs.map((v) => asMatrix(v, 'MatAdd')));
     },
   },
   {
     type: 'calcActivate',
-    label: '激活函数',
+    label: 'Activation',
     role: 'compute',
     inputs: [{ id: 'in', type: 'any' }],
     output: 'any',
@@ -62,7 +62,7 @@ export const KINDS: KindSpec[] = [
   },
   {
     type: 'calcArgmax',
-    label: '取最大',
+    label: 'Argmax',
     role: 'compute',
     inputs: [{ id: 'in', type: 'any' }],
     output: 'number',

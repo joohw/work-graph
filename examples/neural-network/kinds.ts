@@ -5,22 +5,22 @@ import { asNumber, formatNumber, trimFloat } from '../../engine/values';
 export const KINDS: KindSpec[] = [
   {
     type: 'calcAdd',
-    label: '加法',
+    label: 'Add',
     role: 'compute',
     inputs: [],
     variadic: 'number',
     output: 'number',
     defaultData: {},
-    compute: (_data, inputs) => trimFloat(inputs.reduce<number>((sum, v) => sum + asNumber(v, '加法'), 0)),
+    compute: (_data, inputs) => trimFloat(inputs.reduce<number>((sum, v) => sum + asNumber(v, 'Add'), 0)),
   },
   {
     type: 'calcFormat',
-    label: '格式化',
+    label: 'Format',
     role: 'compute',
     inputs: [{ id: 'in', type: 'number' }],
     output: 'text',
     defaultData: { precision: 2, grouping: true },
     compute: (data, [v]) =>
-      formatNumber(asNumber(v, '格式化'), numberOf(data, 'precision', 2), flagOf(data, 'grouping', true)),
+      formatNumber(asNumber(v, 'Format'), numberOf(data, 'precision', 2), flagOf(data, 'grouping', true)),
   },
 ];

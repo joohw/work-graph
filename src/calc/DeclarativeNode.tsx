@@ -13,17 +13,20 @@ import {
 } from './declarative';
 import { NodeSelect } from './NodeSelect';
 import { NodeShell } from './NodeShell';
+import { useI18n } from '../i18n';
 
 function JsonControl({
   control,
   data,
   kind,
   onPatch,
+  readOnly,
 }: {
   control: Extract<NodeControlSpec, { type: 'json' }>;
   data: Record<string, unknown>;
   kind?: KindSpec;
   onPatch: (patch: Record<string, unknown>) => void;
+  readOnly: boolean;
 }) {
   const targetValue = control.field ? data[control.field] : editableJsonObject(data, kind?.defaultData);
   const serialized = JSON.stringify(targetValue ?? {}, null, 2);
@@ -55,6 +58,7 @@ function JsonControl({
         className="nodrag nokey calc-textarea calc-json-editor"
         rows={4}
         spellCheck={false}
+        disabled={readOnly}
         value={draft}
         onFocus={() => setFocused(true)}
         onBlur={() => {
@@ -81,6 +85,7 @@ function OutputView({
   format: 'value' | 'text' | 'markdown' | 'html';
   label?: string;
 }) {
+  const { t } = useI18n();
   if (format === 'value') {
     return (
       <div className="calc-control-field">
@@ -94,7 +99,7 @@ function OutputView({
     return (
       <div className="calc-control-field">
         {label && <span className="calc-control-label">{label}</span>}
-        <div className="preview-empty">{text === '' ? '（空）' : '暂无输出'}</div>
+        <div className="preview-empty">{text === '' ? t('calc.empty') : t('calc.noOutput')}</div>
       </div>
     );
   }
@@ -111,7 +116,7 @@ function OutputView({
       {label && <span className="calc-control-label">{label}</span>}
       <iframe
         className="preview-frame"
-        title={label ?? '预览'}
+        title={label ?? t('kind.preview')}
         sandbox=""
         srcDoc={previewDocumentHtml(text, format)}
       />
@@ -125,12 +130,14 @@ function DeclarativeControl({
   value,
   kind,
   onPatch,
+  readOnly,
 }: {
   control: NodeControlSpec;
   data: Record<string, unknown>;
   value: CalcValue;
   kind?: KindSpec;
   onPatch: (patch: Record<string, unknown>) => void;
+  readOnly: boolean;
 }) {
   switch (control.type) {
     case 'number': {
@@ -143,6 +150,7 @@ function DeclarativeControl({
           min={control.min}
           max={control.max}
           step={control.step ?? 'any'}
+          disabled={readOnly}
           value={current}
           onChange={(e) => {
             if (e.target.value === '') return;
@@ -177,6 +185,7 @@ function DeclarativeControl({
             min={control.min}
             max={control.max}
             step={control.step ?? 1}
+            disabled={readOnly}
             value={current}
             onChange={(e) => onPatch({ [control.field]: Number(e.target.value) })}
           />
@@ -201,6 +210,7 @@ function DeclarativeControl({
                   role="radio"
                   aria-checked={active}
                   aria-pressed={active}
+                  disabled={readOnly}
                   className="nodrag nokey calc-segmented-btn"
                   onClick={() => onPatch({ [control.field]: opt.value })}
                 >
@@ -225,6 +235,7 @@ function DeclarativeControl({
             placeholder={control.placeholder}
             value={current}
             options={options}
+            disabled={readOnly}
             onChange={(next) => onPatch({ [control.field]: next })}
           />
         </div>
@@ -239,6 +250,7 @@ function DeclarativeControl({
           className="nodrag nokey calc-input"
           type="text"
           placeholder={control.placeholder}
+          disabled={readOnly}
           value={current}
           onChange={(e) => onPatch({ [control.field]: e.target.value })}
         />
@@ -260,6 +272,7 @@ function DeclarativeControl({
           className="nodrag nokey calc-textarea"
           rows={control.rows ?? 3}
           placeholder={control.placeholder}
+          disabled={readOnly}
           value={current}
           onChange={(e) => onPatch({ [control.field]: e.target.value })}
         />
@@ -280,6 +293,7 @@ function DeclarativeControl({
           <input
             className="nodrag nokey"
             type="checkbox"
+            disabled={readOnly}
             checked={checked}
             onChange={(e) => onPatch({ [control.field]: e.target.checked })}
           />
@@ -299,13 +313,14 @@ function DeclarativeControl({
     }
 
     case 'json':
-      return <JsonControl control={control} data={data} kind={kind} onPatch={onPatch} />;
+      return <JsonControl control={control} data={data} kind={kind} onPatch={onPatch} readOnly={readOnly} />;
   }
 }
 
 // Tier 1 declarative node renderer (plus JSON/Markdown/HTML fallbacks) wrapped in the fixed NodeShell.
 export function DeclarativeNode({ id, type, data }: NodeProps) {
-  const { kinds, values, updateNode } = useContext(CalcContext);
+  const { kinds, values, updateNode, readOnly } = useContext(CalcContext);
+  useI18n();
   const record = (data ?? {}) as Record<string, unknown>;
   const kind = kindOf(kinds, type);
   const controls = resolveDeclarativeControls(kind, record);
@@ -322,6 +337,7 @@ export function DeclarativeNode({ id, type, data }: NodeProps) {
           data={record}
           value={values[id]}
           kind={kind}
+          readOnly={readOnly}
           onPatch={(patch) => updateNode(id, patch)}
         />
       ))}

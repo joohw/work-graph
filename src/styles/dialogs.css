@@ -1,0 +1,596 @@
+/* Modal dialogs: shared dialog frame, code, note, preview, alert, project, secrets, and MCP. */
+
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(0 0 0 / 0.35);
+  backdrop-filter: blur(2px);
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(900px, 92vw);
+  height: min(640px, 84vh);
+  border: 1px solid var(--border);
+  border-radius: var(--dialog-radius);
+  background: var(--card);
+  color: var(--card-foreground);
+  box-shadow: var(--shadow-dialog);
+  overflow: hidden;
+}
+
+.dialog-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 14px 0 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.dialog-header strong {
+  font-size: var(--type-section);
+  font-weight: 650;
+}
+
+.dialog-header .muted {
+  color: var(--muted-foreground);
+  font-size: var(--type-caption);
+}
+
+.dialog-close {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: var(--type-section);
+  line-height: 1;
+}
+
+.dialog-close:hover {
+  background: var(--secondary);
+  color: var(--foreground);
+}
+
+.dialog-canvas {
+  flex: 1;
+  min-height: 0;
+  background: var(--background);
+}
+
+/* Preview expansion dialog. */
+.dialog.preview-dialog {
+  width: min(1280px, 94vw);
+  height: 96vh;
+}
+
+.preview-dialog-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+}
+
+.preview-dialog-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+}
+
+.preview-dialog-text {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 14px 16px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--muted);
+  color: var(--foreground);
+  font-family: var(--font-code);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.preview-dialog-empty {
+  flex: 1;
+  height: auto;
+}
+
+/* Code dialog. */
+.dialog-code {
+  width: min(720px, 92vw);
+  height: min(480px, 70vh);
+}
+
+.code-dialog-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 14px 18px 18px;
+}
+
+.code-editor {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  padding: 10px 12px;
+  border: var(--border-width) solid var(--input);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--foreground);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: var(--type-caption);
+  line-height: 1.5;
+  white-space: pre;
+  tab-size: 2;
+  overflow: auto;
+  resize: none;
+}
+
+.code-dialog-output {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--type-caption);
+}
+
+.code-dialog-output output {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+/* Note dialog. */
+.dialog-note {
+  width: min(480px, 92vw);
+  height: auto;
+  max-height: 84vh;
+}
+
+.note-dialog-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 14px 18px 18px;
+}
+
+.note-dialog-editor {
+  flex: 1;
+  width: 100%;
+  min-height: 140px;
+  padding: 8px 10px;
+  border: var(--border-width) solid var(--input);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--type-body);
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.note-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.note-dialog-actions button {
+  min-height: var(--control-height-sm);
+  padding: 4px 14px;
+  border: var(--border-width) solid var(--input);
+  border-radius: var(--control-radius);
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--type-caption);
+  cursor: pointer;
+}
+
+.note-dialog-actions button:last-child {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
+/* Alert & confirmation dialogs. */
+.alert-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: min(420px, 92vw);
+  padding: 20px 20px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--dialog-radius);
+  background: var(--card);
+  color: var(--card-foreground);
+  box-shadow: var(--shadow-dialog);
+}
+
+.alert-message {
+  margin: 0;
+  font-size: var(--type-body);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.alert-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.alert-actions button {
+  min-height: var(--control-height-sm);
+  padding: 4px 16px;
+  border: var(--border-width) solid var(--primary);
+  border-radius: var(--control-radius);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font: inherit;
+  font-size: var(--type-caption);
+  cursor: pointer;
+}
+
+.alert-actions button.alert-secondary {
+  border-color: var(--input);
+  background: var(--card);
+  color: var(--foreground);
+}
+
+.alert-actions button.alert-secondary:hover {
+  border-color: var(--ring);
+}
+
+/* Project creation & rename dialogs. */
+.project-dialog {
+  width: min(560px, 92vw);
+  height: auto;
+}
+
+.project-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px 18px;
+}
+
+.project-path {
+  width: 100%;
+  min-height: var(--control-height);
+  padding: 6px 10px;
+  border: var(--border-width) solid var(--input);
+  border-radius: var(--control-radius);
+  background: var(--card);
+  color: var(--foreground);
+  font-family: var(--font-code);
+  font-size: var(--type-body);
+  outline: none;
+}
+
+.project-path:focus {
+  border-color: var(--ring);
+}
+
+.project-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.project-actions button {
+  min-height: var(--control-height-sm);
+  padding: 4px 16px;
+  border: var(--border-width) solid var(--input);
+  border-radius: var(--control-radius);
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--type-caption);
+  cursor: pointer;
+}
+
+.project-actions button:hover:not(:disabled) {
+  border-color: var(--ring);
+}
+
+.project-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.project-actions button:last-child {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.project-hint {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--type-caption);
+  line-height: 1.5;
+}
+
+.project-error {
+  margin: 0;
+  color: var(--destructive);
+  font-size: var(--type-caption);
+  line-height: 1.5;
+}
+
+.dialog-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dialog-field span {
+  font-size: var(--type-caption);
+  color: var(--muted-foreground);
+}
+
+/* Secrets dialog. */
+.secrets-dialog {
+  width: min(560px, 92vw);
+  height: auto;
+  max-height: min(520px, 82vh);
+}
+
+.secrets-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 14px 18px 16px;
+}
+
+.secrets-table {
+  display: flex;
+  flex-direction: column;
+  max-height: 220px;
+  overflow-y: auto;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--background);
+}
+
+.secrets-empty {
+  margin: 0;
+  padding: 18px 12px;
+  text-align: center;
+  font-size: var(--type-caption);
+  color: var(--muted-foreground);
+}
+
+.secrets-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 4px 10px 4px 12px;
+  border-bottom: var(--border-width) solid var(--border);
+}
+
+.secrets-row:last-child {
+  border-bottom: none;
+}
+
+.secrets-row.active {
+  background: var(--secondary);
+}
+
+.secrets-key {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-code);
+  font-size: var(--type-caption);
+  color: var(--foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.secrets-mask {
+  font-family: var(--font-code);
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: var(--muted-foreground);
+}
+
+.secrets-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.secrets-row-btn {
+  height: 24px;
+  padding: 0 8px;
+  border: var(--border-width) solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.secrets-row-btn:hover:not(:disabled) {
+  border-color: var(--border);
+  background: var(--card);
+  color: var(--foreground);
+}
+
+.secrets-row-btn.danger:hover:not(:disabled) {
+  border-color: var(--destructive);
+  color: var(--destructive);
+}
+
+.secrets-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.secrets-value-wrap {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+.secrets-input {
+  width: 100%;
+  height: var(--control-height-sm);
+  padding: 0 10px;
+  border: var(--border-width) solid var(--input);
+  border-radius: var(--control-radius);
+  background: var(--card);
+  color: var(--foreground);
+  font-family: var(--font-code);
+  font-size: var(--type-caption);
+  outline: none;
+}
+
+.secrets-input:focus {
+  border-color: var(--ring);
+}
+
+.secrets-input-value {
+  padding-right: 32px;
+}
+
+.secrets-eye-btn {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.secrets-eye-btn:hover {
+  color: var(--foreground);
+}
+
+.secrets-save-btn {
+  flex-shrink: 0;
+  height: var(--control-height-sm);
+  padding: 0 14px;
+  border: var(--border-width) solid var(--primary);
+  border-radius: var(--control-radius);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font: inherit;
+  font-size: var(--type-caption);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.secrets-save-btn:hover:not(:disabled) {
+  opacity: 0.92;
+}
+
+.secrets-save-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* MCP configuration dialog. */
+.mcp-dialog {
+  width: min(560px, 92vw);
+  height: auto;
+  max-height: min(600px, 85vh);
+}
+
+.mcp-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 18px 16px;
+  overflow-y: auto;
+}
+
+.mcp-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mcp-block-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mcp-block-label {
+  font-size: var(--type-caption);
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.mcp-block-hint {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+.mcp-copy-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 10px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--background);
+}
+
+.mcp-url {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-code);
+  font-size: 12px;
+  color: var(--foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: all;
+  cursor: text;
+}
+
+.mcp-tools-note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}

@@ -1,7 +1,7 @@
 {
   "type": "caSmooth",
   "version": 1,
-  "label": "众数平滑",
+  "label": "Mode Smoothing",
   "role": "compute",
   "icon": [
     ".......",
@@ -21,7 +21,7 @@
   "output": "matrix",
   "timeoutMs": 15000,
   "defaultData": {
-    "label": "众数平滑",
+    "label": "Mode Smoothing",
     "radius": 6
   },
   "ui": {
@@ -29,12 +29,13 @@
       {
         "type": "slider",
         "field": "radius",
-        "label": "滤波半径",
+        "label": "Filter radius",
         "min": 0,
         "max": 10,
         "step": 1
       }
     ],
-    "showOutput": true
+    "showOutput": true,
+    "height": "auto"
   }
 }

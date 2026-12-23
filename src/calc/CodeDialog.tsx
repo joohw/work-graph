@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import type { CalcValue } from './calc';
+import { useI18n } from '../i18n';
 
 // Editor for the code of one exec node. Changes go straight to the document through onChange.
 export function CodeDialog({
@@ -13,6 +14,7 @@ export function CodeDialog({
   onChange: (code: string) => void;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
@@ -27,13 +29,13 @@ export function CodeDialog({
         className="dialog dialog-code"
         role="dialog"
         aria-modal="true"
-        aria-label="编辑代码"
+        aria-label={t('code.title')}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <header className="dialog-header">
-          <strong>编辑代码</strong>
-          <span className="muted">inputs 为连入的值，return 为输出</span>
-          <button type="button" className="dialog-close" onClick={onClose} aria-label="关闭">
+          <strong>{t('code.title')}</strong>
+          <span className="muted">{t('code.hint')}</span>
+          <button type="button" className="dialog-close" onClick={onClose} aria-label={t('common.close')}>
             ×
           </button>
         </header>
@@ -46,7 +48,7 @@ export function CodeDialog({
             onChange={(e) => onChange(e.target.value)}
           />
           <div className="code-dialog-output">
-            <span className="muted">上次运行输出</span>
+            <span className="muted">{t('code.lastOutput')}</span>
             <output>{output === undefined ? '—' : String(output)}</output>
           </div>
         </div>

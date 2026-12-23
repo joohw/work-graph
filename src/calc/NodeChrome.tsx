@@ -4,20 +4,24 @@ import { kindOf } from '../../engine/registry';
 import { formatElapsed, inputHandleIds } from './calc';
 import { CalcContext } from './context';
 import { PortHandle } from './PortHandle';
+import { useI18n } from '../i18n';
 
 export function RunningBadge({ running }: { running: boolean }) {
+  const { t } = useI18n();
   if (!running) return null;
-  return <span className="calc-running" role="status" aria-label="运行中" />;
+  return <span className="calc-running" role="status" aria-label={t('calc.runningAria')} />;
 }
 
 // Measured compute time of a node, at the end of its title once the node has settled. Nothing is shown while it runs or
 // when it did not run (blocked, waiting), since there is no elapsed time for those.
 export function NodeElapsed({ id }: { id: string }) {
   const { durations } = useContext(CalcContext);
+  const { t } = useI18n();
   const ms = durations[id];
   if (typeof ms !== 'number' || !Number.isFinite(ms)) return null;
+  const rounded = Math.round(ms * 100) / 100;
   return (
-    <span className="node-elapsed" title={`耗时 ${Math.round(ms * 100) / 100} 毫秒`}>
+    <span className="node-elapsed" title={t('calc.elapsed', { ms: rounded })}>
       {formatElapsed(ms)}
     </span>
   );

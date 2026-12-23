@@ -2,14 +2,57 @@ import type { KindSpec } from '../../engine/registry';
 import type { GraphRecord } from '../../engine/types';
 import type { GraphDocument } from '../graph/store';
 import type { LayoutDocument } from '../graph/layoutFile';
+import { getClientId, getClientLabel } from './client';
 
-// Project folder state as owned by the local backend: a folder with many graph files.
+// Backend-managed project metadata.
+export interface ProjectMeta {
+  id: string;
+  name: string;
+  template?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface ProjectState {
   path: string | null;
-  // The use case the folder is (one of the shipped examples), or null: it decides the node kinds the project has.
+  // The use case the project belongs to (for template/example kinds), or null.
   usecase: string | null;
   graphs: string[];
+  // Built-in examples are read-only in the app; managed projects are always writable.
+  readOnly: boolean;
 }
+
+export interface ManagedProjectDetail {
+  project: ProjectMeta;
+  state: ProjectState;
+}
+
+export interface LeaseHolder {
+  clientId: string;
+  label: string;
+  acquiredAt: number;
+  expiresAt: number;
+}
+
+export interface EditRequest {
+  clientId: string;
+  label: string;
+  requestedAt: number;
+  expiresAt: number;
+}
+
+export interface LeaseSnapshot {
+  holder: LeaseHolder | null;
+  pendingRequest: EditRequest | null;
+}
+
+export type LeaseSseEvent =
+  | { type: 'lease.snapshot' | 'lease.changed' | 'lease.requested'; snapshot?: LeaseSnapshot; lease?: LeaseSnapshot }
+  | { type: 'lease.rejected'; targetClientId: string; snapshot: LeaseSnapshot };
+
+export type ProjectTarget =
+  | { kind: 'managed'; id: string }
+  | { kind: 'path'; path: string };
 
 export interface GraphFile {
   path: string;
@@ -30,57 +73,6 @@ export interface GraphInterface {
   outputs: GraphPort[];
 }
 
-async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, init);
-  const body: unknown = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const message =
-      typeof body === 'object' && body !== null && 'error' in body
-        ? String((body as { error: unknown }).error)
-        : `HTTP ${response.status}`;
-    throw new Error(message);
-  }
-  return body as T;
-}
-
-function postJson(url: string, payload: unknown): RequestInit {
-  return {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(payload),
-  };
-}
-
-function withProject(url: string, project?: string | null): string {
-  if (!project) return url;
-  const sep = url.includes('?') ? '&' : '?';
-  return `${url}${sep}project=${encodeURIComponent(project)}`;
-}
-
-export const getProject = (project?: string | null) => request<ProjectState>(withProject('/api/project', project));
-
-export const examplePath = (name: string) =>
-  request<{ path: string }>(`/api/example?name=${encodeURIComponent(name)}`);
-
-export const openProject = (path: string) =>
-  request<ProjectState>('/api/project/open', postJson('/api/project/open', { path }));
-
-export const closeProject = (project?: string | null) =>
-  request<ProjectState>('/api/project/close', project ? postJson('/api/project/close', { project }) : { method: 'POST' });
-
-export const pickFolder = () => request<{ path: string | null }>('/api/project/pick', { method: 'POST' });
-
-export const readGraph = (path: string, project?: string | null) =>
-  request<GraphFile>(withProject(`/api/project/graph?path=${encodeURIComponent(path)}`, project));
-
-export const saveGraph = (project: string, path: string, document: GraphDocument, layout?: LayoutDocument) =>
-  request<{ saved: boolean }>('/api/project/graph', postJson('/api/project/graph', { project, path, document, layout }));
-
-export const deleteGraph = (path: string, project?: string | null) =>
-  request<{ deleted: boolean }>(withProject(`/api/project/graph?path=${encodeURIComponent(path)}`, project), {
-    method: 'DELETE',
-  });
-
 export interface ProjectKindInfo {
   type: string;
   dir: string;
@@ -100,10 +92,228 @@ export interface KindsResponse {
   errors: Array<{ dir: string; type?: string; code: string; message: string; line?: number }>;
 }
 
-export const getInterfaces = (project?: string | null) =>
-  request<{ graphs: GraphInterface[] }>(withProject('/api/project/interfaces', project));
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (!headers.has('x-wg-client-id')) {
+    headers.set('x-wg-client-id', getClientId());
+  }
+  const response = await fetch(url, { ...init, headers });
+  const body: unknown = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message =
+      typeof body === 'object' && body !== null && 'error' in body
+        ? String((body as { error: unknown }).error)
+        : `HTTP ${response.status}`;
+    throw new Error(message);
+  }
+  return body as T;
+}
 
-export const getProjectGraphs = (project?: string | null) =>
-  request<{ graphs: Record<string, GraphRecord> }>(withProject('/api/project/graphs', project));
+function jsonInit(method: 'POST' | 'PUT' | 'PATCH', payload: unknown): RequestInit {
+  return {
+    method,
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  };
+}
 
-export const getKinds = (project?: string | null) => request<KindsResponse>(withProject('/api/kinds', project));
+function normalizeTarget(project?: ProjectTarget | string | null): ProjectTarget | null {
+  if (!project) return null;
+  if (typeof project === 'string') return { kind: 'path', path: project };
+  return project;
+}
+
+function withProjectQuery(url: string, path?: string | null): string {
+  if (!path) return url;
+  const sep = url.includes('?') ? '&' : '?';
+  return `${url}${sep}project=${encodeURIComponent(path)}`;
+}
+
+function projectEndpoint(
+  target: ProjectTarget | null,
+  managedSubPath: string,
+  legacyPath: string,
+): string {
+  if (target?.kind === 'managed') {
+    return `/api/projects/${encodeURIComponent(target.id)}${managedSubPath}`;
+  }
+  return withProjectQuery(legacyPath, target?.path);
+}
+
+// --- Managed project lifecycle ---
+
+export const listProjects = () => request<{ projects: ProjectMeta[]; recent: ProjectMeta[] }>('/api/projects');
+
+export const createProject = (input: { id?: string; name: string; template?: string }) =>
+  request<{ project: ProjectMeta }>('/api/projects', jsonInit('POST', input));
+
+export const getManagedProject = (id: string) =>
+  request<ManagedProjectDetail>(`/api/projects/${encodeURIComponent(id)}`);
+
+export const updateManagedProject = (id: string, patch: { name?: string }) =>
+  request<{ project: ProjectMeta }>(`/api/projects/${encodeURIComponent(id)}`, jsonInit('PATCH', patch));
+
+export const deleteManagedProject = (id: string) =>
+  request<{ deleted: boolean; id: string }>(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+// --- Single-writer project lease ---
+
+export const getLease = (projectId: string) =>
+  request<{ lease: LeaseSnapshot }>(`/api/projects/${encodeURIComponent(projectId)}/lease`);
+
+export const acquireLease = (projectId: string) =>
+  request<{ granted: boolean; lease: LeaseSnapshot }>(
+    `/api/projects/${encodeURIComponent(projectId)}/lease/acquire`,
+    jsonInit('POST', { clientId: getClientId(), label: getClientLabel() }),
+  );
+
+export const heartbeatLease = (projectId: string) =>
+  request<{ ok: boolean; lease: LeaseSnapshot }>(
+    `/api/projects/${encodeURIComponent(projectId)}/lease/heartbeat`,
+    jsonInit('POST', { clientId: getClientId(), label: getClientLabel() }),
+  );
+
+export const releaseLease = (projectId: string) =>
+  request<{ lease: LeaseSnapshot }>(
+    `/api/projects/${encodeURIComponent(projectId)}/lease/release`,
+    jsonInit('POST', { clientId: getClientId() }),
+  );
+
+export function releaseLeaseKeepalive(projectId: string): void {
+  const url = `/api/projects/${encodeURIComponent(projectId)}/lease/release`;
+  const payload = JSON.stringify({ clientId: getClientId() });
+  try {
+    void fetch(url, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-wg-client-id': getClientId(),
+      },
+      body: payload,
+      keepalive: true,
+    });
+  } catch {
+    // Best-effort release on unload.
+  }
+}
+
+export const requestEditLease = (projectId: string) =>
+  request<{ granted: boolean; lease: LeaseSnapshot }>(
+    `/api/projects/${encodeURIComponent(projectId)}/lease/request`,
+    jsonInit('POST', { clientId: getClientId(), label: getClientLabel() }),
+  );
+
+export const respondLeaseRequest = (projectId: string, requesterId: string, accept: boolean) =>
+  request<{ ok: boolean; lease: LeaseSnapshot }>(
+    `/api/projects/${encodeURIComponent(projectId)}/lease/respond`,
+    jsonInit('POST', { clientId: getClientId(), requesterId, accept }),
+  );
+
+// --- Global secrets (values are never returned) ---
+
+export const listGlobalSecrets = () => request<{ keys: string[] }>('/api/secrets');
+
+export const setGlobalSecrets = (secrets: Record<string, string>) =>
+  request<{ keys: string[] }>('/api/secrets', jsonInit('PUT', { secrets }));
+
+export const deleteGlobalSecret = (key: string) =>
+  request<{ deleted: boolean; keys: string[] }>(`/api/secrets/${encodeURIComponent(key)}`, { method: 'DELETE' });
+
+// --- Project secrets (values are never returned) ---
+
+export const listSecrets = (projectId: string) =>
+  request<{ keys: string[] }>(`/api/projects/${encodeURIComponent(projectId)}/secrets`);
+
+export const setSecrets = (projectId: string, secrets: Record<string, string>) =>
+  request<{ keys: string[] }>(`/api/projects/${encodeURIComponent(projectId)}/secrets`, jsonInit('PUT', { secrets }));
+
+export const deleteSecret = (projectId: string, key: string) =>
+  request<{ deleted: boolean; keys: string[] }>(
+    `/api/projects/${encodeURIComponent(projectId)}/secrets/${encodeURIComponent(key)}`,
+    { method: 'DELETE' },
+  );
+
+// --- Graphs, kinds, and legacy path helpers ---
+
+export const getProject = (project?: ProjectTarget | string | null) => {
+  const target = normalizeTarget(project);
+  if (target?.kind === 'managed') {
+    return getManagedProject(target.id).then((res) => res.state);
+  }
+  return request<ProjectState>(withProjectQuery('/api/project', target?.path));
+};
+
+export const examplePath = (name: string) =>
+  request<{ path: string }>(`/api/example?name=${encodeURIComponent(name)}`);
+
+export const openProject = (path: string) =>
+  request<ProjectState>('/api/project/open', jsonInit('POST', { path }));
+
+export const closeProject = (project?: string | null) =>
+  request<ProjectState>(
+    '/api/project/close',
+    project ? jsonInit('POST', { project }) : { method: 'POST' },
+  );
+
+export const readGraph = (graphPath: string, project?: ProjectTarget | string | null) => {
+  const target = normalizeTarget(project);
+  const query = `path=${encodeURIComponent(graphPath)}`;
+  const url =
+    target?.kind === 'managed'
+      ? `/api/projects/${encodeURIComponent(target.id)}/graph?${query}`
+      : withProjectQuery(`/api/project/graph?${query}`, target?.path);
+  return request<GraphFile>(url);
+};
+
+export const saveGraph = (
+  project: ProjectTarget | string,
+  graphPath: string,
+  document: GraphDocument,
+  layout?: LayoutDocument,
+) => {
+  const target = normalizeTarget(project);
+  if (target?.kind === 'managed') {
+    return request<{ saved: boolean }>(
+      `/api/projects/${encodeURIComponent(target.id)}/graph`,
+      jsonInit('POST', { path: graphPath, document, layout }),
+    );
+  }
+  return request<{ saved: boolean }>(
+    '/api/project/graph',
+    jsonInit('POST', { project: target?.path, path: graphPath, document, layout }),
+  );
+};
+
+export const deleteGraph = (graphPath: string, project?: ProjectTarget | string | null) => {
+  const target = normalizeTarget(project);
+  const query = `path=${encodeURIComponent(graphPath)}`;
+  const url =
+    target?.kind === 'managed'
+      ? `/api/projects/${encodeURIComponent(target.id)}/graph?${query}`
+      : withProjectQuery(`/api/project/graph?${query}`, target?.path);
+  return request<{ deleted: boolean }>(url, { method: 'DELETE' });
+};
+
+export const getInterfaces = (project?: ProjectTarget | string | null) =>
+  request<{ graphs: GraphInterface[] }>(projectEndpoint(normalizeTarget(project), '/interfaces', '/api/project/interfaces'));
+
+export const getProjectGraphs = (project?: ProjectTarget | string | null) =>
+  request<{ graphs: Record<string, GraphRecord> }>(projectEndpoint(normalizeTarget(project), '/graphs', '/api/project/graphs'));
+
+export const getKinds = (project?: ProjectTarget | string | null) =>
+  request<KindsResponse>(projectEndpoint(normalizeTarget(project), '/kinds', '/api/kinds'));
+
+export function projectEventsUrl(project: ProjectTarget): string {
+  if (project.kind === 'managed') {
+    return `/api/projects/${encodeURIComponent(project.id)}/events`;
+  }
+  return `/api/project/events?project=${encodeURIComponent(project.path)}`;
+}
+
+export function kindViewUrl(rawUrl: string, project: ProjectTarget): string {
+  const sep = rawUrl.includes('?') ? '&' : '?';
+  if (project.kind === 'managed') {
+    return `${rawUrl}${sep}projectId=${encodeURIComponent(project.id)}`;
+  }
+  return `${rawUrl}${sep}project=${encodeURIComponent(project.path)}`;
+}

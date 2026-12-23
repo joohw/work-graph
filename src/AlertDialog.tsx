@@ -1,7 +1,9 @@
 import { useEffect } from 'react';
+import { useI18n } from './i18n';
 
 // Message box in place of the browser's alert. It closes with its button, Enter or Escape.
 export function AlertDialog({ message, onClose }: { message: string; onClose: () => void }) {
+  const { t } = useI18n();
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
@@ -16,7 +18,7 @@ export function AlertDialog({ message, onClose }: { message: string; onClose: ()
         className="alert-dialog"
         role="alertdialog"
         aria-modal="true"
-        aria-label="提示"
+        aria-label={t('alert.title')}
         aria-describedby="alert-message"
       >
         <p id="alert-message" className="alert-message">
@@ -24,7 +26,7 @@ export function AlertDialog({ message, onClose }: { message: string; onClose: ()
         </p>
         <div className="alert-actions">
           <button type="button" autoFocus onClick={onClose}>
-            确定
+            {t('common.confirm')}
           </button>
         </div>
       </div>
@@ -35,8 +37,8 @@ export function AlertDialog({ message, onClose }: { message: string; onClose: ()
 // Confirmation box for destructive actions such as clearing cached run results. Escape or clicking the backdrop cancels.
 export function ConfirmDialog({
   message,
-  confirmLabel = '确定',
-  cancelLabel = '取消',
+  confirmLabel,
+  cancelLabel,
   onConfirm,
   onCancel,
 }: {
@@ -46,6 +48,7 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  const { t } = useI18n();
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onCancel();
@@ -60,7 +63,7 @@ export function ConfirmDialog({
         className="alert-dialog"
         role="alertdialog"
         aria-modal="true"
-        aria-label="确认操作"
+        aria-label={t('confirm.title')}
         aria-describedby="confirm-message"
         onClick={(event) => event.stopPropagation()}
       >
@@ -69,10 +72,10 @@ export function ConfirmDialog({
         </p>
         <div className="alert-actions">
           <button type="button" className="alert-secondary" onClick={onCancel}>
-            {cancelLabel}
+            {cancelLabel ?? t('common.cancel')}
           </button>
           <button type="button" autoFocus onClick={onConfirm}>
-            {confirmLabel}
+            {confirmLabel ?? t('common.confirm')}
           </button>
         </div>
       </div>

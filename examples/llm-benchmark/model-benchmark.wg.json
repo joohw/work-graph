@@ -6,7 +6,7 @@
       "id": "prompt",
       "type": "boundaryIn",
       "data": {
-        "label": "题目",
+        "label": "Prompt",
         "type": "text"
       }
     },
@@ -14,7 +14,7 @@
       "id": "model",
       "type": "boundaryIn",
       "data": {
-        "label": "模型 ID",
+        "label": "Model ID",
         "type": "text"
       }
     },
@@ -22,7 +22,7 @@
       "id": "expected",
       "type": "boundaryIn",
       "data": {
-        "label": "期望答案",
+        "label": "Expected answer",
         "type": "text"
       }
     },
@@ -30,16 +30,16 @@
       "id": "body",
       "type": "calcExec",
       "data": {
-        "label": "构造请求",
+        "label": "Build request",
         "code": "const prompt = String(inputs[0] ?? '');\nconst model = String(inputs[1] ?? '');\nreturn JSON.stringify({\n  model,\n  messages: [\n    { role: 'system', content: 'You are a precise benchmark assistant. Answer concisely.' },\n    { role: 'user', content: prompt }\n  ],\n  temperature: 0\n});",
-        "note": "模型基准模块：构造 OpenAI 兼容 chat/completions 请求，调用模型服务，提取回复并按期望答案判分。入口是题目、模型 ID、期望答案三个文本端口，出口是模型回答和得分。默认调用 http://127.0.0.1:8788 的本地服务：离线演示用 npm run llm-benchmark-server，使用真实 OpenCode key 用 npm run opencode-gateway（密钥保存在本地 .env.local，由网关注入）。"
+        "note": "Model benchmark module: builds an OpenAI-compatible chat/completions request, calls the model service, extracts the reply and scores it against the expected answer. Its three text inputs are prompt, model ID and expected answer; its outputs are the model answer and the score. It calls the local service at http://127.0.0.1:8788 by default: for the offline demo run npm run llm-benchmark-server; for a real OpenCode key run npm run opencode-gateway (the key lives in the local .env.local and is injected by the gateway)."
       }
     },
     {
       "id": "call",
       "type": "httpRequest",
       "data": {
-        "label": "模型调用",
+        "label": "Model call",
         "method": "POST",
         "url": "http://127.0.0.1:8788/v1/chat/completions",
         "headers": {
@@ -53,7 +53,7 @@
       "id": "parse",
       "type": "calcExec",
       "data": {
-        "label": "提取回答",
+        "label": "Extract answer",
         "code": "const raw = String(inputs[0] ?? '');\ntry {\n  const data = JSON.parse(raw);\n  const choice = data?.choices?.[0];\n  const content = choice?.message?.content ?? choice?.text ?? data?.content ?? data?.answer;\n  return typeof content === 'string' ? content.trim() : '';\n} catch {\n  return '';\n}"
       }
     },
@@ -61,7 +61,7 @@
       "id": "score",
       "type": "calcExec",
       "data": {
-        "label": "判分",
+        "label": "Score",
         "code": "const normalize = (value) => String(value ?? '').toLowerCase().replace(/[\\s,，。.!！?？:：;；\"'“”‘’()（）\\[\\]【】]/g, '');\nconst expected = normalize(inputs[0]);\nconst answer = normalize(inputs[1]);\nif (!expected || !answer) return 0;\nif (answer === expected) return 100;\nif (answer.includes(expected) || expected.includes(answer)) return 85;\nconst pool = [...answer];\nlet hit = 0;\nfor (const ch of expected) {\n  const i = pool.indexOf(ch);\n  if (i >= 0) {\n    hit += 1;\n    pool.splice(i, 1);\n  }\n}\nreturn Number((Math.min(1, hit / Math.max(1, expected.length)) * 70).toFixed(1));"
       }
     },
@@ -69,7 +69,7 @@
       "id": "answer",
       "type": "boundaryOut",
       "data": {
-        "label": "模型回答",
+        "label": "Model answer",
         "type": "text"
       }
     },
@@ -77,7 +77,7 @@
       "id": "scoreOut",
       "type": "boundaryOut",
       "data": {
-        "label": "得分",
+        "label": "Score",
         "type": "number"
       }
     }

@@ -7,14 +7,14 @@
       "type": "preview",
       "data": {
         "format": "html",
-        "label": "生成画作"
+        "label": "Generated Artwork"
       }
     },
     {
       "id": "blur",
       "type": "caBlur",
       "data": {
-        "label": "高斯柔化",
+        "label": "Gaussian Blur",
         "sigma": 5.5
       }
     },
@@ -23,8 +23,8 @@
       "type": "caRender",
       "data": {
         "alpha": 0.7,
-        "label": "调色板渲染",
-        "note": "仅影响画面风格而不改变底层模拟网格：以原始 Voter 网格为底图（base），叠加经过众数平滑/高斯柔化后的网格（overlay），按调色板与透明度混合渲染为 PNG。",
+        "label": "Palette Render",
+        "note": "Only changes the visual style without changing the underlying simulation grid: use the raw Voter grid as the base, overlay the mode-smoothed / Gaussian-blurred grid, and blend them by palette and opacity into a PNG.",
         "palette": "Blue-Cream-Red"
       }
     },
@@ -32,7 +32,7 @@
       "id": "smooth",
       "type": "caSmooth",
       "data": {
-        "label": "众数平滑",
+        "label": "Mode Smoothing",
         "radius": 8
       }
     },
@@ -42,9 +42,9 @@
       "data": {
         "blockSize": 1,
         "gridSize": 200,
-        "label": "Voter 自动机",
+        "label": "Voter Automaton",
         "nStates": 6,
-        "note": "改编自 marimo gallery 示例 cellular-automaton-art.py（灵感来自 Simone Conradi 的生成艺术）。每步中每个元胞随机复制 8 邻域（Moore 邻域，周期边界）中某一个邻居的状态，自组织形成泼墨般的有机色块。",
+        "note": "Adapted from the marimo gallery example cellular-automaton-art.py (inspired by Simone Conradi's generative art). At each step every cell copies the state of a random neighbor in its 8-neighborhood (Moore neighborhood, periodic boundaries), self-organizing into paint-splatter-like organic color blobs.",
         "seed": 42,
         "steps": 480
       }

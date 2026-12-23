@@ -1,11 +1,15 @@
 import { useContext, useEffect, type ComponentType, type ReactNode } from 'react';
-import { Position, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
+import { Position, useEdges, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
 import { kindOf, type KindSpec } from '../../engine/registry';
+import { DEFAULT_PROJECT_KIND_HEIGHT, resolveNodeMinHeight } from '../graph/nodeHeight';
 import { displayValue, inputModeOf, type CalcValue } from './calc';
 import { CalcContext } from './context';
 import { InputHandles, NodeElapsed, NodeError, RunningBadge } from './NodeChrome';
+import { NodeHeightHandle } from './NodeHeightHandle';
 import { PixelIcon } from './PixelIcon';
 import { PortHandle } from './PortHandle';
+import { useI18n } from '../i18n';
+import { customNodeLabel, localizedKindLabel } from '../i18n/kinds';
 
 export interface NodeShellProps {
   id: string;
@@ -47,25 +51,42 @@ export function NodeShell({
   hideOutputHandle = false,
   children,
 }: NodeShellProps) {
-  const { kinds, values, running } = useContext(CalcContext);
+  const { kinds, values, running, heightOverrides } = useContext(CalcContext);
+  const { locale } = useI18n();
   const kind = kindOf(kinds, type);
   const isRunning = running.has(id);
   const mode = hideInputHandles ? 'none' : inputModeOf(kinds, type);
   const namedInputs = mode === 'named' ? (kind?.inputs ?? []) : [];
   const namedKey = namedInputs.map((p) => p.id).join('|');
   const hasOutput = !hideOutputHandle && Boolean(kind?.output);
+  const edges = useEdges();
+  const inputCount =
+    mode === 'single'
+      ? 1
+      : mode === 'named'
+        ? namedInputs.length
+        : mode === 'multi'
+          ? edges.filter((edge) => edge.target === id).length
+          : 0;
+  const outputCount = hasOutput ? 1 : 0;
+  const baseMinHeight = resolveNodeMinHeight(
+    kind?.ui?.height,
+    Math.max(inputCount, outputCount),
+    kind?.hash ? DEFAULT_PROJECT_KIND_HEIGHT : 0,
+  );
+  const minHeight = Math.max(baseMinHeight, heightOverrides[id] ?? 0);
   const updateNodeInternals = useUpdateNodeInternals();
 
   useEffect(() => {
     updateNodeInternals(id);
-  }, [id, mode, namedKey, hasOutput, updateNodeInternals]);
+  }, [id, mode, namedKey, hasOutput, minHeight, updateNodeInternals]);
 
-  const customLabel = typeof data?.label === 'string' && data.label.trim() ? data.label : undefined;
-  const displayTitle = customLabel ?? title ?? kind?.label ?? type;
+  const customLabel = customNodeLabel(kind, data);
+  const displayTitle = customLabel || title || localizedKindLabel(kind, locale) || type;
   const classes = ['calc-node', className, isRunning ? 'running' : ''].filter(Boolean).join(' ');
 
   return (
-    <div className={classes} aria-busy={isRunning}>
+    <div className={classes} aria-busy={isRunning} style={minHeight > 0 ? { minHeight } : undefined}>
       {mode === 'single' && (
         <PortHandle
           nodeId={id}
@@ -111,6 +132,7 @@ export function NodeShell({
         />
       )}
       <NodeError id={id} />
+      {kind?.role === 'preview' && <NodeHeightHandle id={id} minHeight={baseMinHeight} />}
     </div>
   );
 }

@@ -1,0 +1,450 @@
+/* Global base, sleek scrollbar, header, tab strip, and playback bar styles. */
+
+* {
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--foreground) 20%, transparent) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--foreground) 18%, transparent);
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--foreground) 34%, transparent);
+}
+
+*::-webkit-scrollbar-thumb:active {
+  background: color-mix(in srgb, var(--foreground) 48%, transparent);
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-ui);
+  font-size: var(--type-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* Header: two stacked bars, title above shortcuts, then the canvas. */
+.app-header {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+}
+
+/* Title row: title, project menu, and global right-aligned actions. */
+.title-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.title-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.title-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.title-right .mcp-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.title-right .mcp-btn:hover,
+.title-right .mcp-btn.active {
+  background: var(--secondary);
+}
+
+.title-right .mcp-btn:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* The title is a button that opens the app-level menu. */
+.app-title {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 6px;
+  border: none;
+  border-radius: var(--control-radius);
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.3px;
+}
+
+.app-title:hover {
+  background: var(--secondary);
+}
+
+.app-title:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.title-separator {
+  color: var(--muted-foreground);
+  font-size: 13px;
+  user-select: none;
+  opacity: 0.6;
+}
+
+.project-menu-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 260px;
+  padding: 3px 8px;
+  border: var(--border-width) solid transparent;
+  border-radius: var(--control-radius);
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.project-menu-trigger:hover,
+.project-menu-trigger[data-state='open'] {
+  background: var(--secondary);
+  border-color: var(--border);
+}
+
+.project-menu-trigger:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.project-menu-name {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.menu-chevron {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+
+.project-error-badge {
+  max-width: 320px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgb(from var(--destructive) r g b / 0.12);
+  color: var(--destructive);
+  font-size: var(--type-caption);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* Buttons follow clovapi's .button: card fill, 1px border, 7px radius, hover to secondary. */
+.toolbar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 3px 9px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.toolbar button:hover {
+  background: var(--secondary);
+}
+
+.toolbar button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.toolbar button[aria-pressed='true'] {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
+/* Playback: four square cells at the end of the graph tab strip, only for an open workflow project. */
+.toolbar.playback {
+  --square: 36px;
+  flex: none;
+  flex-wrap: nowrap;
+  gap: 1px;
+  height: var(--square);
+  border-left: var(--border-width) solid var(--border);
+  border-right: var(--border-width) solid var(--border);
+  background: var(--border);
+}
+
+.file-bar > .toolbar.playback {
+  margin-right: 10px;
+}
+
+.toolbar.playback button {
+  justify-content: center;
+  width: var(--square);
+  height: var(--square);
+  min-height: var(--square);
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: var(--card);
+  color: rgb(var(--tone-rgb));
+}
+
+.toolbar.playback button:hover {
+  background: var(--secondary);
+}
+
+/* A disabled cell dims its icon only, so the divider lines stay solid. */
+.toolbar.playback button:disabled {
+  opacity: 1;
+}
+
+.toolbar.playback button:disabled svg {
+  opacity: 0.4;
+}
+
+.toolbar.playback .play {
+  --tone-rgb: var(--success-rgb);
+}
+
+.toolbar.playback .play.paused {
+  --tone-rgb: var(--info-rgb);
+}
+
+.toolbar.playback .step {
+  --tone-rgb: var(--info-rgb);
+}
+
+.toolbar.playback .layer {
+  --tone-rgb: var(--highlight-rgb);
+}
+
+.toolbar.playback .reset {
+  --tone-rgb: var(--warning-rgb);
+}
+
+.toolbar.playback .stop {
+  color: var(--destructive);
+}
+
+.toolbar.playback .runs-history-btn {
+  width: auto;
+  padding: 0 10px;
+  gap: 6px;
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.toolbar.playback .runs-history-btn.active {
+  background: var(--secondary);
+}
+
+.run-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--muted-foreground);
+}
+
+.run-dot.status-succeeded {
+  background: var(--success);
+}
+
+.run-dot.status-failed {
+  background: var(--destructive);
+}
+
+.run-dot.status-stopped {
+  background: rgb(var(--warning-rgb));
+}
+
+.run-dot.status-running,
+.run-dot.status-pending,
+.run-dot.status-paused,
+.run-dot.status-stopping {
+  background: rgb(var(--info-rgb));
+}
+
+/* A running control pulses its icon. */
+.toolbar.playback button[aria-busy='true'] svg {
+  animation: playback-busy 1s ease-in-out infinite;
+}
+
+@keyframes playback-busy {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.4;
+  }
+}
+
+/* Graph tab strip plus the project's playback controls; the active graph reads as the selected tab. */
+.file-bar {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  background: var(--card);
+}
+
+.file-panel {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  min-height: 36px;
+  padding: 0 10px;
+  overflow-x: auto;
+  background: var(--card);
+}
+
+.file-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-family: var(--font-code);
+  font-size: 12px;
+  white-space: nowrap;
+  transition: color 0.15s;
+}
+
+/* The entry graph tab never scrolls out of the strip. */
+.file-tab.pinned {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--card);
+}
+
+.file-tab:hover:not(:disabled) {
+  color: var(--foreground);
+}
+
+.file-tab[aria-pressed='true'] {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.file-tab[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  right: 10px;
+  bottom: 0;
+  left: 10px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--primary);
+}
+
+.file-tab:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -3px;
+}
+
+.muted {
+  color: var(--muted-foreground);
+}
+
+.empty {
+  padding: 24px;
+  font-size: var(--type-caption);
+}

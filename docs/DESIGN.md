@@ -17,23 +17,23 @@ Related documents:
 
 ## 1. Positioning
 
-work-graph is a local-first, minimalist visual dataflow engine and operator console.
+work-graph is a self-hosted, minimalist visual dataflow engine and runtime platform (comparable in deployment model to self-hosted n8n, Prefect, or Jenkins for trusted teams).
 
-It lets a user draw a directed graph, edit it in the browser, save it as plain JSON, run it, and inspect what happened at every node. The target direction is an **executable blueprint / control console**: a graph defines work and operations, while backend services perform the real work.
+It lets a user draw a directed graph, manage backend-hosted projects in the browser, run them in isolated project runtimes, and inspect what happened at every node. The backend owns project creation, workspace storage, runtime isolation, and execution; the browser is the operator console and graph editor.
 
 ### 1.1 What it is
 
 - A visual dataflow language and engine: nodes, typed ports, edges, blocks, runs.
-- A local workbench for building, testing, replaying, and diagnosing data flows.
-- A control and observability surface for information flows and log-processing rules.
-- A tool for Forward Deployed Engineers (FDEs) and developers to turn a business flow into an executable, testable, reviewable artifact.
+- A backend-hosted runtime platform where each project owns an isolated workspace, run history, state store, secret vault, kind cache, and subprocess execution context (`cwd` and sanitized `env`).
+- A control and observability surface for data flows, connectors, and operational rules.
+- A tool for Forward Deployed Engineers (FDEs) and developers to turn a business flow into an executable, testable, versionable artifact (target: one independent Git repository per project).
 
 ### 1.2 What it is not
 
 - **Not Dify.** It is not an LLM application platform, model marketplace, RAG platform, or multi-tenant AI service. An LLM call, if ever needed, is just another connector/worker node, not the center of the product.
 - **Not Unreal Blueprint.** It shares the visual-scripting idea (typed graph, engine, protocol), but does not model actors, events, object lifetimes, or a game world. It is closer to a small dataflow function graph than a full event-driven Blueprint VM.
 - **Not a log platform.** It does not ingest, store, index, or stream terabytes of logs. It defines rules, replays samples, diagnoses incidents, and audits behavior; a data-plane system such as Kafka, Flink, Loki, or ClickHouse does the heavy lifting.
-- **Not a multi-tenant service in v1.** No accounts, RBAC, cloud sync, or collaboration in the first version.
+- **Not a multi-tenant SaaS in v1.** Designed for trusted users in a self-hosted runtime; no multi-tenant accounts, RBAC, or untrusted container sandboxing in the first version (isolation focuses on per-project storage, secrets, `cwd`, and `env`).
 
 ### 1.3 The control-plane / data-plane split
 
@@ -59,7 +59,7 @@ The DJ console / main switchboard analogy is useful: the console shows levels an
 - Support interchangeable execution backends: local processes, containers, and cloud functions.
 - Provide deterministic tests and protocol conformance for engine behavior.
 - Make failures traceable: node state, attempt, root cause, blocked-by, inputs, checkpoints, and replay.
-- Keep the core small and local-first; run the full stack on one machine without external infrastructure.
+- Keep the core self-contained; run the full platform on a single host without external infrastructure, with project creation, management, and runtime isolation owned by the backend.
 
 ### Non-Goals
 
@@ -103,8 +103,9 @@ The DJ console / main switchboard analogy is useful: the console shows levels an
    - Workers are stateless with respect to authority: they receive tasks and propose results/state changes; the engine validates and commits them.
    - Protocol changes are written in `protocol/` before or with implementation.
 
-7. **Local first, production-compatible boundaries.**
-   - Local mode can use child processes, a local SQLite store, and an in-memory channel.
+7. **Single-host runtime first, production-compatible boundaries.**
+   - Self-hosted mode runs with isolated child processes, file-backed per-project `repo/` and `runtime/` directories (`runs/`, `state.json`, `secrets.json`, `work/`), and in-memory channels.
+   - Each project's definition (`repo/`) stays separate from runtime state/secrets (`runtime/`) so each project can be managed as an independent Git repository.
    - The same interfaces can later be backed by a queue, object store, container runtime, or cloud function adapter.
 
 ## 4. Current Architecture

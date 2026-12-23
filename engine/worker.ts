@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { newId } from './document';
 import type { FlowMode } from './flow';
+import { buildIsolatedEnv, redactFaultInfo, redactText, redactValue, type ExecutionIsolation } from './isolation';
 import { Fault, messageOf } from './types';
 
 const HOST = fileURLToPath(new URL('./worker-host.mjs', import.meta.url));
@@ -32,6 +33,7 @@ export interface WorkerErrorInfo {
   code: string;
   message: string;
   retryable?: boolean;
+  retryAfterMs?: number;
   line?: number;
 }
 
@@ -50,12 +52,10 @@ export interface WorkerEnvelope<T = unknown> {
   payload: T;
 }
 
-export interface WorkerRunOptions {
+export interface WorkerRunOptions extends ExecutionIsolation {
   signal?: AbortSignal;
   timeoutMs?: number;
   onEvent?: (event: WorkerEnvelope) => void;
-  cwd?: string;
-  env?: NodeJS.ProcessEnv;
 }
 
 export interface WorkerResult {
@@ -74,6 +74,9 @@ function asErrorInfo(raw: unknown, fallbackCode: string, fallbackMessage: string
     code: typeof value.code === 'string' && value.code ? value.code : fallbackCode,
     message: typeof value.message === 'string' && value.message ? value.message : fallbackMessage,
     ...(typeof value.retryable === 'boolean' ? { retryable: value.retryable } : {}),
+    ...(typeof value.retryAfterMs === 'number' && Number.isFinite(value.retryAfterMs)
+      ? { retryAfterMs: value.retryAfterMs }
+      : {}),
     ...(typeof value.line === 'number' && Number.isFinite(value.line) ? { line: value.line } : {}),
   };
 }
@@ -121,23 +124,43 @@ export function runWorkerTask(task: WorkerTask, options: WorkerRunOptions = {}):
     const logs: WorkerLogEntry[] = [];
     let settled = false;
     let buffer = '';
+    const childEnv = options.isolateEnv
+      ? buildIsolatedEnv({ env: options.env, workDir: options.cwd })
+      : options.env
+        ? { ...process.env, ...options.env }
+        : process.env;
     const child = spawn(process.execPath, ['--enable-source-maps', HOST], {
       stdio: ['pipe', 'pipe', 'ignore'],
       ...(options.cwd ? { cwd: options.cwd } : {}),
-      env: options.env ? { ...process.env, ...options.env } : process.env,
+      env: childEnv,
     });
 
+    let closing = false;
     const finish = (result: WorkerResult): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       options.signal?.removeEventListener('abort', onAbort);
+      if (options.redact && options.redact.length > 0 && result.error) {
+        result = { ...result, error: redactFaultInfo(result.error, options.redact) };
+      }
+      if (child.exitCode !== null || child.signalCode !== null || closing) {
+        resolve(result);
+        return;
+      }
+      closing = true;
+      const done = () => {
+        clearTimeout(killTimer);
+        resolve(result);
+      };
+      // Wait briefly for the child process to release stdio and cwd handles (important on Windows).
+      const killTimer = setTimeout(done, 250);
+      child.once('close', done);
       try {
         child.kill();
       } catch {
-        // The process may already be gone.
+        done();
       }
-      resolve(result);
     };
 
     const onAbort = (): void => {
@@ -196,11 +219,16 @@ export function runWorkerTask(task: WorkerTask, options: WorkerRunOptions = {}):
         }
         const payload = message.payload ?? {};
         if (message.type === 'task.log') {
+          const rawMsg = typeof payload.message === 'string' ? payload.message : '';
+          const rawFields =
+            typeof payload.fields === 'object' && payload.fields !== null
+              ? (payload.fields as Record<string, unknown>)
+              : undefined;
           logs.push({
             ...(typeof payload.level === 'string' ? { level: payload.level as WorkerLogEntry['level'] } : {}),
-            message: typeof payload.message === 'string' ? payload.message : '',
-            ...(typeof payload.fields === 'object' && payload.fields !== null
-              ? { fields: payload.fields as Record<string, unknown> }
+            message: redactText(rawMsg, options.redact),
+            ...(rawFields
+              ? { fields: redactValue(rawFields, options.redact) as Record<string, unknown> }
               : {}),
           });
         } else if (message.type === 'task.completed') {

@@ -6,6 +6,23 @@ export function isPreviewFormat(value: unknown): value is PreviewFormat {
   return value === 'markdown' || value === 'text' || value === 'html';
 }
 
+// A preview whose connected text is a full http(s) URL loads that page instead. The URL is loaded inside an isolated
+// frame, with enough permissions for a normal page to render.
+export const URL_PREVIEW_SANDBOX = 'allow-scripts allow-forms allow-popups';
+
+export function previewUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined;
+    return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
 export function escapeHtml(text: string): string {
   return text
     .replace(/&/g, '&amp;')
@@ -154,7 +171,6 @@ const PREVIEW_CSS = `
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; background: transparent; }
 body {
-  padding: 10px 12px;
   font-family: 'Outfit Variable', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
   font-size: 13px;
   line-height: 1.55;
