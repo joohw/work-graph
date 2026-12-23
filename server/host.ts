@@ -3,16 +3,75 @@ import path from 'node:path';
 import type { Host } from '../engine';
 import { kindsOf } from '../examples/kinds';
 import { usecaseOf } from './examples';
-import { listProjectJsonFiles, projectDir, readGraph, resolveProjectFile } from './project';
+import { ProjectKindRegistry, type ProjectKindsSnapshot } from './kinds';
+import {
+  listProjectJsonFiles,
+  projectDir,
+  projectKey,
+  readGraph,
+  resolveProjectFile,
+  setKindsChangeHandler,
+} from './project';
 
 // Weights are JSON files in the project folder when one is open, else in weights/ next to the server
 // (written by scripts/train_mnist.py). A 读取 node only ever reads .json files.
 const WEIGHTS_DIR = path.resolve(process.cwd(), 'weights');
 const WEIGHTS_NAME = /^[\w.-]+\.json$/;
+const DATA_DIR = process.env.WORK_GRAPH_DATA_DIR
+  ? path.resolve(process.env.WORK_GRAPH_DATA_DIR)
+  : path.resolve(process.cwd(), 'data');
+const KIND_CACHE_DIR = path.join(DATA_DIR, 'kind-cache');
+
+const fallbackKinds = new ProjectKindRegistry(KIND_CACHE_DIR);
+const registries = new Map<string, ProjectKindRegistry>();
+
+export function projectKindsFor(dir?: string | null): ProjectKindRegistry {
+  const target = dir === undefined ? projectDir() : projectDir(dir);
+  if (!target) return fallbackKinds;
+  const key = projectKey(target);
+  let registry = registries.get(key);
+  if (!registry) {
+    registry = new ProjectKindRegistry(KIND_CACHE_DIR);
+    registries.set(key, registry);
+  }
+  return registry;
+}
+
+// Proxy forwarding to the currently active default project's registry (used by MCP and legacy callers).
+export const projectKinds: ProjectKindRegistry = new Proxy(fallbackKinds, {
+  get(_target, prop) {
+    const active = projectKindsFor();
+    const value = Reflect.get(active, prop, active);
+    return typeof value === 'function' ? value.bind(active) : value;
+  },
+});
+
+export async function reloadProjectKinds(dir?: string | null): Promise<ProjectKindsSnapshot> {
+  const target = dir === undefined ? projectDir() : projectDir(dir);
+  const registry = projectKindsFor(target);
+  const reserved = new Set(kindsOf(usecaseOf(target)).map((k) => k.type));
+  return registry.reload(target, reserved);
+}
+
+export function clearProjectKinds(dir?: string | null): void {
+  const target = dir === undefined ? projectDir() : projectDir(dir);
+  if (!target) {
+    fallbackKinds.clear();
+    return;
+  }
+  const key = projectKey(target);
+  registries.get(key)?.clear();
+  registries.delete(key);
+}
+
+setKindsChangeHandler(async (changedProject) => {
+  await reloadProjectKinds(changedProject);
+});
 
 // Names a 读取 node can pick from: files in the project folder, or in weights/ without a project.
-export function listWeightFiles(): string[] {
-  if (projectDir()) return listProjectJsonFiles();
+export function listWeightFiles(dir?: string | null): string[] {
+  const target = dir === undefined ? projectDir() : projectDir(dir);
+  if (target) return listProjectJsonFiles(target);
   try {
     return fs
       .readdirSync(WEIGHTS_DIR)
@@ -27,20 +86,22 @@ export function listWeightFiles(): string[] {
 // so several 读取 nodes over the same file parse it once.
 const weightsCache = new Map<string, { mtimeMs: number; data: Record<string, unknown> }>();
 
-function weightsPath(file: string): string {
-  if (projectDir()) return resolveProjectFile(file);
+function weightsPath(file: string, dir?: string | null): string {
+  const target = dir === undefined ? projectDir() : projectDir(dir);
+  if (target) return resolveProjectFile(file, target);
   if (!WEIGHTS_NAME.test(file)) throw new Error('文件必须是 weights 文件夹里的 .json 文件名');
   return path.join(WEIGHTS_DIR, file);
 }
 
-function readWeights(file: string): Record<string, unknown> {
-  const full = weightsPath(file);
+function readWeights(file: string, dir?: string | null): Record<string, unknown> {
+  const target = dir === undefined ? projectDir() : projectDir(dir);
+  const full = weightsPath(file, target);
   let mtimeMs: number;
   try {
     mtimeMs = fs.statSync(full).mtimeMs;
   } catch {
     throw new Error(
-      projectDir() ? `读不到 ${file}，请确认文件在项目文件夹里` : `读不到 weights/${file}，请先运行 scripts/train_mnist.py`,
+      target ? `读不到 ${file}，请确认文件在项目文件夹里` : `读不到 weights/${file}，请先运行 scripts/train_mnist.py`,
     );
   }
   const cached = weightsCache.get(full);
@@ -56,12 +117,18 @@ function readWeights(file: string): Record<string, unknown> {
   return data;
 }
 
-// What the engine may read outside the graph: other graph files in the project, and weight files.
-export const host: Host = {
-  // Read on every use: the kinds follow the project folder open now.
-  get kinds() {
-    return kindsOf(usecaseOf(projectDir()));
-  },
-  readModule: (file) => readGraph(file),
-  readWeights,
-};
+// Returns a Host scoped to the given project directory (or the active default project when omitted).
+export function hostFor(dir?: string | null): Host {
+  const target = dir === undefined ? undefined : projectDir(dir);
+  return {
+    get kinds() {
+      const current = target === undefined ? projectDir() : target;
+      return [...kindsOf(usecaseOf(current)), ...projectKindsFor(current).specs()];
+    },
+    readModule: (file) => readGraph(file, target),
+    readWeights: (file) => readWeights(file, target),
+  };
+}
+
+// What the engine may read outside the graph: other graph files in the project, weight files, and dynamic project kinds.
+export const host: Host = hostFor();

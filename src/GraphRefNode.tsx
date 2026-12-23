@@ -1,8 +1,9 @@
 import { useContext, useEffect } from 'react';
-import { Handle, Position, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
+import { Position, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
 import { PixelIcon } from './calc/PixelIcon';
 import { CalcContext } from './calc/context';
 import { NodeElapsed, NodeError, RunningBadge } from './calc/CalcNodes';
+import { PortHandle } from './calc/PortHandle';
 import { ProjectContext } from './project/context';
 import { GRAPH_REF } from './graphRef';
 import { graphName } from './graph/name';
@@ -56,22 +57,29 @@ export function GraphRefNode({ id, data }: NodeProps) {
         ))}
       </select>
       {inputs.map((port, i) => (
-        <Handle
+        <PortHandle
           key={port.id}
+          nodeId={id}
+          nodeType={GRAPH_REF}
           id={`in-${port.id}`}
           type="target"
           position={Position.Left}
-          title={port.label}
+          portLabel={port.label}
+          portType="any"
           style={{ top: `${((i + 1) / (inputs.length + 1)) * 100}%` }}
         />
       ))}
       {outputs.map((port, i) => (
-        <Handle
+        <PortHandle
           key={port.id}
+          nodeId={id}
+          nodeType={GRAPH_REF}
           id={`out-${port.id}`}
           type="source"
           position={Position.Right}
-          title={port.label}
+          portLabel={port.label}
+          portKey={port.id}
+          portType="any"
           style={{ top: `${((i + 1) / (outputs.length + 1)) * 100}%` }}
         />
       ))}

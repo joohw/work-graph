@@ -1,23 +1,50 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
+import type { NodeProps } from '@xyflow/react';
+import type { KindSpec } from '../../engine/registry';
 import type { GraphRecord } from '../../engine/types';
+import { loadKindViewComponent } from '../calc/hostRuntime';
 import { EMPTY_DOCUMENT, readDocument, serializeDocument, type GraphDocument } from '../graph/store';
 import { applyLayout, readLayout, serializeLayout, type LayoutDocument } from '../graph/layoutFile';
 import type { EditOptions } from '../graph/history';
 import * as api from './api';
-import type { GraphInterface } from './api';
+import type { GraphInterface, ProjectState } from './api';
 
-const LAST_PROJECT_KEY = 'work-graph:project';
-const ACTIVE_GRAPH_KEY = 'work-graph:graph';
+const ACTIVE_GRAPH_PREFIX = 'work-graph:graph:';
 const SAVE_DELAY_MS = 600;
 // The fixed entry graph of a project, like a main function.
 export const MAIN_GRAPH = 'main.wg.json';
 const DEFAULT_GRAPH = MAIN_GRAPH;
 
+function activeGraphKey(projectPath: string): string {
+  return `${ACTIVE_GRAPH_PREFIX}${projectPath}`;
+}
+
+function readStoredActiveGraph(projectPath: string): string | null {
+  try {
+    return localStorage.getItem(activeGraphKey(projectPath));
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredActiveGraph(projectPath: string, graphPath: string): void {
+  try {
+    localStorage.setItem(activeGraphKey(projectPath), graphPath);
+  } catch {
+    // Ignore storage unavailability; project state in memory still works.
+  }
+}
+
+function withProjectParam(url: string, projectPath: string): string {
+  const sep = url.includes('?') ? '&' : '?';
+  return `${url}${sep}project=${encodeURIComponent(projectPath)}`;
+}
+
 interface ProjectOptions {
   doc: GraphDocument;
   // Replaces the whole document. The options keep it out of the undo history, or start the history over.
   setDoc: (doc: GraphDocument, options?: EditOptions) => void;
-  // Called before the document is replaced by a project document (stops a run, clears results).
+  // Called before the document is replaced by a project document or closed (stops any active run in this window).
   onDocumentReplaced: () => void;
 }
 
@@ -28,8 +55,10 @@ export interface Project {
   active: string | null;
   interfaces: GraphInterface[];
   modules: Record<string, GraphRecord>;
+  kinds: KindSpec[];
+  customComponents: Record<string, ComponentType<NodeProps>>;
   error: string | null;
-  open: (path: string, options?: { keepActive?: boolean }) => Promise<void>;
+  open: (path: string, options?: { keepActive?: boolean }) => Promise<ProjectState>;
   close: () => Promise<void>;
   pick: () => Promise<string | null>;
   selectGraph: (path: string) => Promise<void>;
@@ -65,6 +94,9 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
   const [active, setActive] = useState<string | null>(null);
   const [interfaces, setInterfaces] = useState<GraphInterface[]>([]);
   const [modules, setModules] = useState<Record<string, GraphRecord>>({});
+  const [kinds, setKinds] = useState<KindSpec[]>([]);
+  const [customComponents, setCustomComponents] = useState<Record<string, ComponentType<NodeProps>>>({});
+  const loadedViewsRef = useRef<Map<string, { url: string; component: ComponentType<NodeProps> }>>(new Map());
   const [error, setError] = useState<string | null>(null);
   const docRef = useRef(doc);
   docRef.current = doc;
@@ -78,6 +110,7 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
   // Serialized form of that file on disk; skips redundant saves.
   const savedText = useRef<string | null>(null);
   const saveTimer = useRef<number | null>(null);
+  const transitionSeq = useRef(0);
   const replacedRef = useRef(onDocumentReplaced);
   replacedRef.current = onDocumentReplaced;
 
@@ -88,10 +121,35 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
     }
   };
 
+  const fetchKinds = useCallback(async (projectPath: string) => {
+    const res = await api.getKinds(projectPath);
+    const nextViews = new Map<string, { url: string; component: ComponentType<NodeProps> }>();
+    const entries = await Promise.all(
+      res.projectKinds
+        .filter((info): info is api.ProjectKindInfo & { viewUrl: string } => Boolean(info.viewUrl))
+        .map(async (info) => {
+          const scopedUrl = withProjectParam(info.viewUrl, projectPath);
+          const cached = loadedViewsRef.current.get(info.type);
+          if (cached && cached.url === scopedUrl) {
+            return [info.type, cached] as const;
+          }
+          const component = await loadKindViewComponent(info.type, scopedUrl);
+          return [info.type, { url: scopedUrl, component }] as const;
+        }),
+    );
+    const nextComponents: Record<string, ComponentType<NodeProps>> = {};
+    for (const [type, entry] of entries) {
+      nextViews.set(type, entry);
+      nextComponents[type] = entry.component;
+    }
+    return { kinds: res.kinds, nextViews, nextComponents };
+  }, []);
+
   // Inputs/outputs and full module ASTs of every graph in the project. Refreshed when files change or are saved.
-  const refreshInterfaces = useCallback(async () => {
+  const refreshInterfaces = useCallback(async (projectPath: string) => {
     try {
-      const [ifaces, all] = await Promise.all([api.getInterfaces(), api.getProjectGraphs()]);
+      const [ifaces, all] = await Promise.all([api.getInterfaces(projectPath), api.getProjectGraphs(projectPath)]);
+      if (pathRef.current !== projectPath) return;
       setInterfaces(ifaces.graphs);
       setModules(all.graphs);
     } catch {
@@ -99,16 +157,33 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
     }
   }, []);
 
+  // Refreshes available node kinds and dynamically loads any custom view.tsx modules for the open project.
+  const refreshKinds = useCallback(
+    async (projectPath: string) => {
+      try {
+        const loaded = await fetchKinds(projectPath);
+        if (pathRef.current !== projectPath) return;
+        loadedViewsRef.current = loaded.nextViews;
+        setKinds(loaded.kinds);
+        setCustomComponents(loaded.nextComponents);
+      } catch {
+        // Keep the last known kinds when the server is temporarily unreachable.
+      }
+    },
+    [fetchKinds],
+  );
+
   // Writes the active graph now if it has unsaved changes.
   const saveNow = useCallback(async () => {
+    const project = pathRef.current;
     const target = activeRef.current;
-    if (!target || savedPath.current !== target) return;
+    if (!project || !target || savedPath.current !== target) return;
     const snapshot = snapshotOf(docRef.current);
     const text = JSON.stringify(snapshot);
     if (text === savedText.current) return;
     cancelSave();
-    await api.saveGraph(pathRef.current ?? '', target, snapshot.document, snapshot.layout);
-    if (savedPath.current === target) savedText.current = text;
+    await api.saveGraph(project, target, snapshot.document, snapshot.layout);
+    if (pathRef.current === project && savedPath.current === target) savedText.current = text;
     setModules((prev) => ({
       ...prev,
       [target]: { nodes: snapshot.document.nodes, edges: snapshot.document.edges },
@@ -117,8 +192,9 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
 
   // Loads one graph file. Without force, it never clobbers unsaved local edits.
   const loadGraph = useCallback(
-    async (graphPath: string, force: boolean) => {
-      const state = await api.readGraph(graphPath);
+    async (projectPath: string, graphPath: string, force: boolean) => {
+      const state = await api.readGraph(graphPath, projectPath);
+      if (pathRef.current !== projectPath) return;
       const incoming = applyLayout(readDocument(state.document), readLayout(state.layout));
       const incomingText = textOf(incoming);
       if (!force) {
@@ -134,115 +210,166 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
   );
 
   const open = useCallback(
-    async (nextPath: string, options?: { keepActive?: boolean }) => {
+    async (nextPath: string, options?: { keepActive?: boolean }): Promise<ProjectState> => {
+      const seq = ++transitionSeq.current;
       try {
+        await saveNow();
         const state = await api.openProject(nextPath);
         if (!state.path) throw new Error('后端没有返回项目路径');
-        setPath(state.path);
-        setUsecase(state.usecase);
-        localStorage.setItem(LAST_PROJECT_KEY, state.path);
-        setError(null);
+        if (seq !== transitionSeq.current) return state;
 
         if (state.graphs.length === 0) {
-          // Empty project: the current graph becomes main.wg.json.
-          const snapshot = snapshotOf(docRef.current);
+          const base = EMPTY_DOCUMENT;
+          const snapshot = snapshotOf(base);
           await api.saveGraph(state.path, DEFAULT_GRAPH, snapshot.document, snapshot.layout);
-          const refreshed = await api.getProject();
-          setGraphs(refreshed.graphs);
+          if (seq !== transitionSeq.current) return state;
+          const [refreshed, ifaces, all, loadedKinds] = await Promise.all([
+            api.getProject(state.path),
+            api.getInterfaces(state.path),
+            api.getProjectGraphs(state.path),
+            fetchKinds(state.path),
+          ]);
+          if (seq !== transitionSeq.current) return refreshed;
+          pathRef.current = state.path;
+          loadedViewsRef.current = loadedKinds.nextViews;
           savedPath.current = DEFAULT_GRAPH;
           savedText.current = JSON.stringify(snapshot);
+          replacedRef.current();
+          setPath(state.path);
+          setUsecase(refreshed.usecase);
+          setGraphs(refreshed.graphs);
+          setInterfaces(ifaces.graphs);
+          setModules(all.graphs);
+          setKinds(loadedKinds.kinds);
+          setCustomComponents(loadedKinds.nextComponents);
+          setError(null);
+          setDoc(base, { track: 'reset' });
           setActive(DEFAULT_GRAPH);
-          await refreshInterfaces();
-          return;
+          return refreshed;
         }
 
-        setGraphs(state.graphs);
-        // The main graph is the entry point; a reload keeps the graph that was open.
-        const stored = localStorage.getItem(ACTIVE_GRAPH_KEY);
-        const preferred = options?.keepActive ? (activeRef.current ?? stored) : MAIN_GRAPH;
+        // Load kinds, interfaces, and the target graph before rendering so React Flow mounts every node with its
+        // final handles and never drops edges against temporary UnknownNode/empty-interface placeholders.
+        const stored = readStoredActiveGraph(state.path);
+        const preferred = options?.keepActive ? stored : MAIN_GRAPH;
         const target = preferred && state.graphs.includes(preferred) ? preferred : state.graphs[0];
-        await loadGraph(target, true);
+        const [ifaces, all, loadedKinds, graphFile] = await Promise.all([
+          api.getInterfaces(state.path),
+          api.getProjectGraphs(state.path),
+          fetchKinds(state.path),
+          api.readGraph(target, state.path),
+        ]);
+        if (seq !== transitionSeq.current) return state;
+
+        const incoming = applyLayout(readDocument(graphFile.document), readLayout(graphFile.layout));
+        const incomingText = textOf(incoming);
+        pathRef.current = state.path;
+        loadedViewsRef.current = loadedKinds.nextViews;
+        savedPath.current = target;
+        savedText.current = incomingText;
+        replacedRef.current();
+        setPath(state.path);
+        setUsecase(state.usecase);
+        setGraphs(state.graphs);
+        setInterfaces(ifaces.graphs);
+        setModules(all.graphs);
+        setKinds(loadedKinds.kinds);
+        setCustomComponents(loadedKinds.nextComponents);
+        setError(null);
+        setDoc(incoming, { track: 'reset' });
         setActive(target);
-        await refreshInterfaces();
+        return state;
       } catch (err) {
-        setError(message(err));
+        if (seq === transitionSeq.current) setError(message(err));
         throw err;
       }
     },
-    [loadGraph, refreshInterfaces, saveNow],
+    [fetchKinds, saveNow, setDoc],
   );
 
+  // Detaches this browser tab from the current project without closing the project on the backend for other tabs.
   const close = useCallback(async () => {
+    const seq = ++transitionSeq.current;
     try {
       await saveNow();
     } catch (err) {
       setError(message(err));
     }
-    try {
-      await api.closeProject();
-    } catch (err) {
-      setError(message(err));
-    }
+    if (seq !== transitionSeq.current) return;
+    cancelSave();
+    replacedRef.current();
+    pathRef.current = null;
     setPath(null);
     setUsecase(null);
     setGraphs([]);
     setActive(null);
     setInterfaces([]);
     setModules({});
+    setKinds([]);
+    loadedViewsRef.current.clear();
+    setCustomComponents({});
     savedPath.current = null;
     savedText.current = null;
-    localStorage.removeItem(LAST_PROJECT_KEY);
-    setDoc(docRef.current, { track: 'reset' });
+    setDoc(EMPTY_DOCUMENT, { track: 'reset' });
   }, [saveNow, setDoc]);
 
   const selectGraph = useCallback(
     async (graphPath: string) => {
-      if (graphPath === activeRef.current) return;
+      const project = pathRef.current;
+      if (!project || graphPath === activeRef.current) return;
       try {
         await saveNow();
-        await loadGraph(graphPath, true);
+        await Promise.all([refreshInterfaces(project), refreshKinds(project)]);
+        await loadGraph(project, graphPath, true);
+        if (pathRef.current !== project) return;
         setActive(graphPath);
-        void refreshInterfaces();
         setError(null);
       } catch (err) {
         setError(message(err));
       }
     },
-    [loadGraph, saveNow],
+    [loadGraph, refreshInterfaces, refreshKinds, saveNow],
   );
 
   const createGraph = useCallback(
     async (name: string) => {
+      const project = pathRef.current;
+      if (!project) return;
       const clean = name.trim().replace(/^[\\/]+/, '');
       if (!clean) return;
       const graphPath = clean.endsWith('.wg.json') ? clean : `${clean}.wg.json`;
       try {
         await saveNow();
-        await api.saveGraph(pathRef.current ?? '', graphPath, EMPTY_DOCUMENT);
-        const state = await api.getProject();
+        await api.saveGraph(project, graphPath, EMPTY_DOCUMENT);
+        const state = await api.getProject(project);
+        if (pathRef.current !== project) return;
         setGraphs(state.graphs);
-        await loadGraph(graphPath, true);
+        await loadGraph(project, graphPath, true);
+        if (pathRef.current !== project) return;
         setActive(graphPath);
-        await refreshInterfaces();
+        await refreshInterfaces(project);
         setError(null);
       } catch (err) {
         setError(message(err));
       }
     },
-    [loadGraph, saveNow],
+    [loadGraph, refreshInterfaces, saveNow],
   );
 
   const deleteGraph = useCallback(
     async (graphPath: string) => {
+      const project = pathRef.current;
+      if (!project) return;
       try {
-        await api.deleteGraph(graphPath);
-        const state = await api.getProject();
+        await api.deleteGraph(graphPath, project);
+        const state = await api.getProject(project);
+        if (pathRef.current !== project) return;
         setGraphs(state.graphs);
-        await refreshInterfaces();
+        await refreshInterfaces(project);
         if (activeRef.current === graphPath) {
           const next = state.graphs[0] ?? null;
           setActive(next);
-          if (next) await loadGraph(next, true);
+          if (next) await loadGraph(project, next, true);
           else {
             savedPath.current = null;
             savedText.current = null;
@@ -253,7 +380,7 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
         setError(message(err));
       }
     },
-    [loadGraph],
+    [loadGraph, refreshInterfaces],
   );
 
   const pick = useCallback(async () => {
@@ -277,9 +404,9 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
       api
         .saveGraph(project, active, snapshot.document, snapshot.layout)
         .then(() => {
-          if (savedPath.current === active) savedText.current = text;
+          if (pathRef.current === project && savedPath.current === active) savedText.current = text;
           setError(null);
-          void refreshInterfaces();
+          void refreshInterfaces(project);
         })
         .catch((err) => setError(message(err)));
     }, SAVE_DELAY_MS);
@@ -288,38 +415,37 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
     };
   }, [doc, path, active, refreshInterfaces]);
 
-  // Live reload: the backend announces file changes over SSE; local unsaved edits are never clobbered.
+  // Live reload: the backend announces file and kind changes over SSE for this project only; local unsaved edits are never clobbered.
   useEffect(() => {
     if (!path) return;
-    const source = new EventSource('/api/project/events');
+    const project = path;
+    const source = new EventSource(`/api/project/events?project=${encodeURIComponent(project)}`);
     source.onmessage = (event) => {
-      api
-        .getProject()
-        .then((state) => setGraphs(state.graphs))
-        .catch(() => {});
-      void refreshInterfaces();
       const changed = typeof event.data === 'string' ? event.data : '';
+      if (changed === '__kinds__') {
+        void refreshKinds(project);
+        return;
+      }
+      api
+        .getProject(project)
+        .then((state) => {
+          if (pathRef.current === project) setGraphs(state.graphs);
+        })
+        .catch(() => {});
+      void refreshInterfaces(project);
       const target = activeRef.current;
       if (!target || (changed && changed !== target)) return;
-      loadGraph(target, false).catch(() => {
+      loadGraph(project, target, false).catch(() => {
         // A file that cannot be read now is picked up on the next change.
       });
     };
     return () => source.close();
-  }, [path, loadGraph, refreshInterfaces]);
+  }, [path, loadGraph, refreshInterfaces, refreshKinds]);
 
-  // Remember the active graph so a reload lands on the same one.
+  // Remember the active graph per project so reopening that project lands on the same tab.
   useEffect(() => {
-    if (active) localStorage.setItem(ACTIVE_GRAPH_KEY, active);
-    else localStorage.removeItem(ACTIVE_GRAPH_KEY);
-  }, [active]);
-
-  // Restore the last project on start.
-  useEffect(() => {
-    const saved = localStorage.getItem(LAST_PROJECT_KEY);
-    if (!saved) return;
-    open(saved, { keepActive: true }).catch(() => localStorage.removeItem(LAST_PROJECT_KEY));
-  }, [open]);
+    if (path && active) writeStoredActiveGraph(path, active);
+  }, [path, active]);
 
   return {
     path,
@@ -328,6 +454,8 @@ export function useProject({ doc, setDoc, onDocumentReplaced }: ProjectOptions):
     active,
     interfaces,
     modules,
+    kinds,
+    customComponents,
     error,
     open,
     close,

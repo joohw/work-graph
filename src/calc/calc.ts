@@ -1,11 +1,8 @@
 import type { Edge, Node } from '@xyflow/react';
 import { newId } from '../../engine/document';
-import { NOTE_HANDLE } from '../../engine/ports';
 import { kindOf, type KindSpec } from '../../engine/registry';
 import { BOUNDARY_IN, CLUSTER, clusterPorts } from '../graph/boundary';
 import { GRAPH_REF } from '../graphRef';
-
-export { NOTE_HANDLE };
 
 // Node types of the calculator's system kinds, the ones every project has. Use-case kinds are defined under examples/.
 // They are ordinary React Flow nodes, so they save and load with the graph. Values are computed by the engine
@@ -169,17 +166,6 @@ export function hasNamedInputs(kinds: readonly KindSpec[], type: string | undefi
   return type === GRAPH_REF || type === CLUSTER || inputModeOf(kinds, type) === 'named';
 }
 
-const NOTE_TYPE = 'note';
-
-// True when an edge is a dashed annotation wire attached to a note rather than a dataflow wire.
-export function isNoteWire(
-  nodes: readonly Pick<Node, 'id' | 'type'>[],
-  edge: Pick<Edge, 'source' | 'target' | 'sourceHandle' | 'targetHandle'>,
-): boolean {
-  if (edge.sourceHandle === NOTE_HANDLE || edge.targetHandle === NOTE_HANDLE) return true;
-  return nodes.some((n) => n.type === NOTE_TYPE && (n.id === edge.source || n.id === edge.target));
-}
-
 // Whether a new edge from source to target is allowed under the target's input rule.
 export function canConnect(
   kinds: readonly KindSpec[],
@@ -191,33 +177,28 @@ export function canConnect(
   if (!source || !target || source === target) return false;
   const sourceNode = nodes.find((n) => n.id === source);
   const targetNode = nodes.find((n) => n.id === target);
-  if (!sourceNode || !targetNode || targetNode.type === NOTE_TYPE) return false;
-  // A note may annotate any non-note node once, without consuming its data ports.
-  if (sourceNode.type === NOTE_TYPE) {
-    return !edges.some((e) => e.source === source && e.target === target);
-  }
-  const flowEdges = edges.filter((e) => !isNoteWire(nodes, e));
+  if (!sourceNode || !targetNode) return false;
   // A 入口 is only a source: nothing is wired into it.
   if (targetNode.type === BOUNDARY_IN) return false;
   // A 子图 input is one 入口: it must land on that port's handle, and takes one line.
   if (targetNode.type === GRAPH_REF) {
     const port = connection.targetHandle;
-    return !!port && port !== NOTE_HANDLE && !flowEdges.some((e) => e.target === target && e.targetHandle === port);
+    return !!port && !edges.some((e) => e.target === target && e.targetHandle === port);
   }
   // A cluster input is one of its 入口 nodes, named by the handle, and takes one line.
   if (targetNode.type === CLUSTER) {
     const port = connection.targetHandle;
     const inputs = clusterPorts(targetNode.data).filter((p) => p.direction === 'in');
-    return !!port && inputs.some((p) => p.id === port) && !flowEdges.some((e) => e.target === target && e.targetHandle === port);
+    return !!port && inputs.some((p) => p.id === port) && !edges.some((e) => e.target === target && e.targetHandle === port);
   }
   const mode = inputModeOf(kinds, targetNode.type);
   if (mode === 'named') {
     const port = connection.targetHandle;
     const handles = kindOf(kinds, targetNode.type)?.inputs.map((p) => p.id) ?? [];
-    return !!port && handles.includes(port) && !flowEdges.some((e) => e.target === target && e.targetHandle === port);
+    return !!port && handles.includes(port) && !edges.some((e) => e.target === target && e.targetHandle === port);
   }
   if (mode === 'none') return false;
-  if (mode === 'single' && flowEdges.some((e) => e.target === target)) return false;
+  if (mode === 'single' && edges.some((e) => e.target === target)) return false;
   return true;
 }
 
@@ -269,18 +250,17 @@ export function testEntries(nodes: Node[]): { id: string; label: string }[] {
 export function isOccupiedSingle(kinds: readonly KindSpec[], nodes: Node[], edges: Edge[], targetId: string): boolean {
   const target = nodes.find((n) => n.id === targetId);
   if (!target || inputModeOf(kinds, target.type) !== 'single') return false;
-  return edges.some((e) => e.target === targetId && !isNoteWire(nodes, e));
+  return edges.some((e) => e.target === targetId);
 }
 
-// Replace the single data input of target with a new edge from source. Note links and other edges are untouched.
+// Replace the single data input of target with a new edge from source.
 export function replaceInput(
   edges: Edge[],
   source: string,
   target: string,
   targetHandle?: string,
-  nodes: readonly Pick<Node, 'id' | 'type'>[] = [],
 ): Edge[] {
-  const kept = edges.filter((e) => e.target !== target || isNoteWire(nodes, e));
+  const kept = edges.filter((e) => e.target !== target);
   return [...kept, { id: newId('e'), source, target, targetHandle }];
 }
 
@@ -294,7 +274,7 @@ export function inputHandleIds(kinds: readonly KindSpec[], nodeType: string | un
   if (mode === 'named') return kindOf(kinds, nodeType)?.inputs.map((p) => p.id) ?? [];
   const ids = new Set<string>();
   for (const e of edges) {
-    if (e.target === nodeId && e.targetHandle !== NOTE_HANDLE && e.sourceHandle !== NOTE_HANDLE) {
+    if (e.target === nodeId) {
       ids.add(e.targetHandle ?? 'in-0');
     }
   }
@@ -314,7 +294,7 @@ export function nextInputHandle(kinds: readonly KindSpec[], nodeType: string | u
   if (inputModeOf(kinds, nodeType) === 'single') return 'in';
   const used = new Set<string>();
   for (const e of edges) {
-    if (e.target === nodeId && e.targetHandle !== NOTE_HANDLE && e.sourceHandle !== NOTE_HANDLE) {
+    if (e.target === nodeId) {
       used.add(e.targetHandle ?? 'in-0');
     }
   }

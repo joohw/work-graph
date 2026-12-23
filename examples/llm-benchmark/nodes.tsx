@@ -1,9 +1,8 @@
 import { useContext } from 'react';
-import { Handle, Position, type NodeProps } from '@xyflow/react';
+import { type NodeProps } from '@xyflow/react';
 import { displayValue } from '../../src/calc/calc';
 import { CalcContext } from '../../src/calc/context';
-import { PixelArt } from '../../src/calc/PixelIcon';
-import { InputHandles, NodeElapsed, NodeError, RunningBadge } from '../../src/calc/CalcNodes';
+import { NodeShell } from '../../src/calc/NodeShell';
 
 const ICON_HTTP_REQUEST = ['#.....#', '##...##', '#.#.#.#', '#..#..#', '#.#.#.#', '##...##', '#.....#'];
 
@@ -22,19 +21,11 @@ interface HttpRequestData {
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'];
 
 export function CalcHttpRequestNode({ id, data }: NodeProps) {
-  const { values, running, updateNode } = useContext(CalcContext);
+  const { values, updateNode } = useContext(CalcContext);
   const d = data as Partial<HttpRequestData>;
   const out = values[id];
-  const isRunning = running.has(id);
   return (
-    <div className={`calc-node${isRunning ? ' running' : ''}`} aria-busy={isRunning}>
-      <InputHandles id={id} nodeType="httpRequest" />
-      <span className="calc-title">
-        <PixelArt rows={ICON_HTTP_REQUEST} />
-        {d.label ?? 'HTTP 请求'}
-        <RunningBadge running={isRunning} />
-        <NodeElapsed id={id} />
-      </span>
+    <NodeShell id={id} type="httpRequest" data={(data ?? {}) as Record<string, unknown>} title="HTTP 请求" icon={ICON_HTTP_REQUEST}>
       <div className="calc-row">
         <label className="calc-label">
           方法
@@ -75,9 +66,7 @@ export function CalcHttpRequestNode({ id, data }: NodeProps) {
         />
       </label>
       <output className="calc-output">{displayValue(out)}</output>
-      <Handle type="source" position={Position.Right} />
-      <NodeError id={id} />
-    </div>
+    </NodeShell>
   );
 }
 

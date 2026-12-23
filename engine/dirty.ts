@@ -258,7 +258,6 @@ function planInTree(graph: GraphRecord, host: Host, modules: readonly string[]):
     const src = plans.get(edge.source);
     const dst = plans.get(edge.target);
     if (!dst) continue;
-    if (src?.kind?.role === 'note' || dst.kind?.role === 'note') continue;
     const input = inputOf(dst.shape.ports, edge.targetHandle);
     const slotSig =
       input instanceof Fault
@@ -317,7 +316,6 @@ function evaluationOrder(plans: Map<string, LevelPlan>, edges: readonly EdgeReco
   }
   for (const edge of edges) {
     if (!pending.has(edge.source) || !pending.has(edge.target)) continue;
-    if (plans.get(edge.source)?.kind?.role === 'note' || plans.get(edge.target)?.kind?.role === 'note') continue;
     pending.set(edge.target, (pending.get(edge.target) ?? 0) + 1);
     after.get(edge.source)?.push(edge.target);
   }
@@ -343,7 +341,6 @@ function evaluationOrder(plans: Map<string, LevelPlan>, edges: readonly EdgeReco
 }
 
 function isExecutableRole(kind: KindSpec | undefined, mode: RunMode, depth: number): boolean {
-  if (kind?.role === 'note') return false;
   if (kind?.role === 'testInput') return mode === 'test' && depth === 0;
   return true;
 }
@@ -580,8 +577,6 @@ export function sameNodeConfig(a: NodeRecord, b: NodeRecord, kind: KindSpec | un
   const da = a.data ?? {};
   const db = b.data ?? {};
   switch (kind?.role) {
-    case 'note':
-      return true;
     case 'preview':
       return true;
     case 'boundaryIn':
@@ -612,6 +607,7 @@ export function sameNodeConfig(a: NodeRecord, b: NodeRecord, kind: KindSpec | un
 function sameComputeData(a: Data, b: Data): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   keys.delete('label');
+  keys.delete('note');
   for (const key of keys) {
     if (!deepEqualData(a[key], b[key])) return false;
   }

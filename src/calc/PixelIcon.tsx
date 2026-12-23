@@ -1,9 +1,12 @@
-import { BOUNDARY_IN, BOUNDARY_OUT } from '../graph/boundary';
+import { useContext } from 'react';
+import { kindOf } from '../../engine/registry';
+import { BOUNDARY_IN, BOUNDARY_OUT, CLUSTER } from '../graph/boundary';
 import { GRAPH_REF } from '../graphRef';
 import { CALC_DELAY, CALC_EXEC, CALC_NUMBER, CALC_TEST_INPUT, CALC_TEXT, PREVIEW } from './calc';
+import { CalcContext } from './context';
 
 // Each icon is a 7×7 grid; '#' is a lit pixel. Every node kind has its own pattern. These are the system kinds' icons;
-// a use case's icons are defined with its nodes.
+// custom and dynamic kinds can supply `icon` directly on their KindSpec.
 const ICON_ROWS: Record<string, string[]> = {
   [CALC_NUMBER]: ['...#...', '..##...', '...#...', '...#...', '...#...', '...#...', '..###..'],
   [CALC_TEXT]: ['#######', '...#...', '...#...', '...#...', '...#...', '...#...', '...#...'],
@@ -13,12 +16,14 @@ const ICON_ROWS: Record<string, string[]> = {
   [BOUNDARY_IN]: ['#......', '#....#.', '#...##.', '#######', '#...##.', '#....#.', '#......'],
   [BOUNDARY_OUT]: ['......#', '.#....#', '.##...#', '#######', '.##...#', '.#....#', '......#'],
   [GRAPH_REF]: ['#######', '#.....#', '#.###.#', '#.#.#.#', '#.###.#', '#.....#', '#######'],
+  [CLUSTER]: ['###.###', '#.#.#.#', '###.###', '.......', '###.###', '#.#.#.#', '###.###'],
   [PREVIEW]: ['#######', '#.....#', '#.###.#', '#.#.#.#', '#.###.#', '#.....#', '#.###.#'],
 };
 
-// Pixel icon for a system kind. Renders nothing for a kind without an icon.
-export function PixelIcon({ kind }: { kind: string }) {
-  return <PixelArt rows={ICON_ROWS[kind]} />;
+// Pixel icon for a kind: prefers an explicit rows override, then KindSpec.icon, then the built-in table.
+export function PixelIcon({ kind, rows }: { kind: string; rows?: string[] }) {
+  const { kinds } = useContext(CalcContext);
+  return <PixelArt rows={rows ?? kindOf(kinds, kind)?.icon ?? ICON_ROWS[kind]} />;
 }
 
 // Draws a pattern of lit pixels. The view is the square around the lit pixels, centred, so every icon fills the same square.

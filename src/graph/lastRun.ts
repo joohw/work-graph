@@ -112,7 +112,6 @@ export function executableKeysOf(
   const walk = (graph: GraphRecord, path: readonly string[], moduleStack: readonly string[]) => {
     for (const node of graph.nodes) {
       const kind = kindOf(kinds, node.type);
-      if (kind?.role === 'note') continue;
       if (kind?.role === 'testInput' && (mode !== 'test' || path.length > 0)) continue;
       const full = keyOf(path, node.id);
       nodes.add(full);

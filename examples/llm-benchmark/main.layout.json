@@ -3,52 +3,48 @@
   "version": 1,
   "positions": {
     "benchBalanced": {
-      "x": -848,
-      "y": -708
+      "x": -492,
+      "y": -709
     },
     "benchFast": {
-      "x": -848,
-      "y": -820
-    },
-    "benchReasoning": {
-      "x": -848,
-      "y": -596
-    },
-    "expected": {
-      "x": -1204,
-      "y": -580
-    },
-    "leaderboard": {
       "x": -492,
       "y": -820
     },
-    "modelBalanced": {
-      "x": -1204,
-      "y": -460
+    "benchReasoning": {
+      "x": -492,
+      "y": -598
     },
-    "modelFast": {
+    "expected": {
       "x": -1204,
+      "y": -499
+    },
+    "leaderboard": {
+      "x": -136,
       "y": -820
     },
-    "modelReasoning": {
-      "x": -1204,
-      "y": -340
-    },
-    "note-goal": {
-      "x": -1560,
+    "model1": {
+      "x": -848,
       "y": -820
     },
-    "note-report": {
-      "x": -1560,
-      "y": -571
+    "model2": {
+      "x": -848,
+      "y": -648
+    },
+    "model3": {
+      "x": -848,
+      "y": -476
+    },
+    "models": {
+      "x": -1204,
+      "y": -820
     },
     "previewReport": {
-      "x": -136,
+      "x": 220,
       "y": -820
     },
     "prompt": {
       "x": -1204,
-      "y": -700
+      "y": -620
     }
   }
 }

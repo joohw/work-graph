@@ -1,7 +1,9 @@
+import { isGraphRecord } from './blocks';
 import { contextFor } from './context';
 import { collectModules, dirtyBetween, hostWithModules, seedReport } from './dirty';
 import { newId } from './document';
 import { layersOf, runGraph, type BaseReuse } from './graph';
+import { kindOf, type KindSpec } from './registry';
 import type { StateScope, StateValue } from './state';
 import {
   Fault,
@@ -31,6 +33,11 @@ export interface RunEvent {
   data: Record<string, unknown>;
 }
 
+export interface KindVersionInfo {
+  version?: number | string;
+  hash?: string;
+}
+
 // The persisted form of one run. `graph` and `modules` are a snapshot taken when the run was created: later edits to
 // the project do not change a run, and retries or incremental runs compare against the exact AST snapshot.
 export interface RunRecord {
@@ -39,6 +46,7 @@ export interface RunRecord {
   status: RunStatus;
   graph: GraphRecord;
   modules?: Record<string, GraphRecord>;
+  kinds?: Record<string, KindVersionInfo>;
   createdAt: number;
   startedAt?: number;
   endedAt?: number;
@@ -115,6 +123,8 @@ export interface StartOptions {
   baseRunId?: string;
   // Pre-captured subgraph modules (used by retry); collected from the host when omitted.
   modules?: Record<string, GraphRecord>;
+  // Optional per-run host override (for multi-project servers); defaults to the manager's host.
+  host?: Host;
   // Start holding before the first node, so the run is advanced by step or layer commands.
   paused?: boolean;
 }
@@ -348,10 +358,11 @@ export class RunManager {
     if (this.active.has(id) || (await this.store.load(id))) {
       throw new Fault('run.exists', `运行已存在：${id}`);
     }
+    const baseHost = options.host ?? this.host;
     const graphCopy = clone(graph);
     const snap = options.modules
       ? { modules: clone(options.modules), errors: {} as Record<string, string> }
-      : collectModules(graphCopy, (p) => this.host.readModule(p));
+      : collectModules(graphCopy, (p) => baseHost.readModule(p));
     const hasModules = Object.keys(snap.modules).length > 0;
 
     let base: BaseReuse | undefined;
@@ -361,19 +372,21 @@ export class RunManager {
       const prev = await this.get(options.baseRunId);
       if (prev && prev.mode === mode && prev.report) {
         const nextTree = { graph: graphCopy, modules: snap.modules };
-        const dirty = dirtyBetween({ graph: prev.graph, modules: prev.modules }, nextTree, this.host.kinds, mode);
+        const dirty = dirtyBetween({ graph: prev.graph, modules: prev.modules }, nextTree, baseHost.kinds, mode);
         base = { report: clone(prev.report), dirty };
         baseRunId = prev.id;
-        initialReport = seedReport(base.report, dirty, nextTree, this.host.kinds, mode);
+        initialReport = seedReport(base.report, dirty, nextTree, baseHost.kinds, mode);
       }
     }
 
+    const kindVersions = collectKindVersions(graphCopy, snap.modules, baseHost.kinds);
     const record: RunRecord = {
       id,
       mode,
       status: 'pending',
       graph: graphCopy,
       ...(hasModules ? { modules: snap.modules } : {}),
+      ...(kindVersions ? { kinds: kindVersions } : {}),
       ...(initialReport ? { report: initialReport } : {}),
       createdAt: this.now(),
       seq: 0,
@@ -381,7 +394,7 @@ export class RunManager {
       ...(baseRunId ? { baseRunId } : {}),
     };
     await this.store.save(record);
-    const runHost = hostWithModules(this.host, snap.modules, snap.errors);
+    const runHost = hostWithModules(baseHost, snap.modules, snap.errors);
     const active = this.createActive(record, runHost, base);
     this.active.set(id, active);
     await this.enqueue(active, 'run.state', { state: 'pending' });
@@ -529,13 +542,14 @@ export class RunManager {
     return (await this.store.load(id)) as RunRecord;
   }
 
-  async retry(id: string): Promise<RunRecord> {
+  async retry(id: string, host?: Host): Promise<RunRecord> {
     const source = await this.store.load(id);
     if (!source) throw new Fault('run.not_found', `不存在运行：${id}`);
     if (!isTerminalRun(source.status)) throw new Fault('run.state', '运行尚未结束，不能重试');
     return this.start(source.mode, source.graph, {
       retryOf: id,
       ...(source.modules ? { modules: source.modules } : {}),
+      ...(host ? { host } : {}),
     });
   }
 
@@ -758,4 +772,33 @@ export class RunManager {
     this.active.delete(record.id);
     active.resolveDone();
   }
+}
+
+function collectKindVersions(
+  graph: GraphRecord,
+  modules: Record<string, GraphRecord>,
+  kinds: readonly KindSpec[],
+): Record<string, KindVersionInfo> | undefined {
+  const used = new Set<string>();
+  const walk = (g: GraphRecord) => {
+    for (const node of g.nodes) {
+      if (node.type) used.add(node.type);
+      if (node.type === 'cluster' && isGraphRecord(node.data?.graph)) {
+        walk(node.data.graph);
+      }
+    }
+  };
+  walk(graph);
+  for (const mod of Object.values(modules)) walk(mod);
+
+  const out: Record<string, KindVersionInfo> = {};
+  for (const type of used) {
+    const spec = kindOf(kinds, type);
+    if (!spec || (spec.version === undefined && spec.hash === undefined)) continue;
+    out[type] = {
+      ...(spec.version !== undefined ? { version: spec.version } : {}),
+      ...(spec.hash !== undefined ? { hash: spec.hash } : {}),
+    };
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }

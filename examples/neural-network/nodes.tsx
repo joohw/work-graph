@@ -1,9 +1,8 @@
 import { useContext } from 'react';
-import { Handle, Position, type NodeProps } from '@xyflow/react';
+import { type NodeProps } from '@xyflow/react';
 import { trimFloat } from '../../src/calc/calc';
 import { CalcContext } from '../../src/calc/context';
-import { PixelArt } from '../../src/calc/PixelIcon';
-import { InputHandles, NodeElapsed, NodeError, RunningBadge } from '../../src/calc/CalcNodes';
+import { NodeShell } from '../../src/calc/NodeShell';
 
 const ICON_ADD = ['.......', '...#...', '...#...', '#######', '...#...', '...#...', '.......'];
 const ICON_FORMAT = ['##....#', '##...#.', '....#..', '...#...', '..#....', '.#...##', '#....##'];
@@ -15,41 +14,23 @@ interface FormatData {
 }
 
 // 加法: the sum of all connected inputs.
-export function CalcAddNode({ id }: NodeProps) {
-  const { values, running } = useContext(CalcContext);
+export function CalcAddNode({ id, data }: NodeProps) {
+  const { values } = useContext(CalcContext);
   const out = values[id];
-  const isRunning = running.has(id);
   return (
-    <div className={`calc-node${isRunning ? ' running' : ''}`} aria-busy={isRunning}>
-      <InputHandles id={id} nodeType="calcAdd" />
-      <span className="calc-title">
-        <PixelArt rows={ICON_ADD} />
-        加法 +
-        <RunningBadge running={isRunning} />
-        <NodeElapsed id={id} />
-      </span>
+    <NodeShell id={id} type="calcAdd" data={(data ?? {}) as Record<string, unknown>} title="加法 +" icon={ICON_ADD}>
       <output className="calc-output">{typeof out === 'number' ? String(trimFloat(out)) : '—'}</output>
-      <Handle type="source" position={Position.Right} />
-      <NodeError id={id} />
-    </div>
+    </NodeShell>
   );
 }
 
 // 格式化: renders its input with a fixed number of decimals and optional thousands separators.
 export function CalcFormatNode({ id, data }: NodeProps) {
-  const { values, running, updateNode } = useContext(CalcContext);
+  const { values, updateNode } = useContext(CalcContext);
   const d = data as Partial<FormatData>;
   const out = values[id];
-  const isRunning = running.has(id);
   return (
-    <div className={`calc-node${isRunning ? ' running' : ''}`} aria-busy={isRunning}>
-      <Handle id="in" type="target" position={Position.Left} />
-      <span className="calc-title">
-        <PixelArt rows={ICON_FORMAT} />
-        格式化
-        <RunningBadge running={isRunning} />
-        <NodeElapsed id={id} />
-      </span>
+    <NodeShell id={id} type="calcFormat" data={(data ?? {}) as Record<string, unknown>} title="格式化" icon={ICON_FORMAT}>
       <output className="calc-output">{typeof out === 'string' ? out : '—'}</output>
       <div className="calc-row">
         <label className="calc-label">
@@ -77,8 +58,7 @@ export function CalcFormatNode({ id, data }: NodeProps) {
           千分位
         </label>
       </div>
-      <NodeError id={id} />
-    </div>
+    </NodeShell>
   );
 }
 

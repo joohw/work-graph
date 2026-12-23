@@ -1,25 +1,17 @@
 import { useContext, useEffect, useRef, useState, type ComponentType } from 'react';
 import * as Tooltip from '@radix-ui/react-tooltip';
-import { Handle, Position, type NodeProps } from '@xyflow/react';
-import { NOTE_HANDLE } from './calc/calc';
+import type { NodeProps } from '@xyflow/react';
 import { CalcContext } from './calc/context';
 
-export const NOTE = 'note';
-
-// Equips a non-note node with the hidden target anchor that dashed note wires land on and the top-right circular note badge.
+// Equips a node with the top-right note badge driven by its built-in `data.note` property.
 export function withNoteSlot(Component: ComponentType<NodeProps>): ComponentType<NodeProps> {
   function AnnotatedNode(props: NodeProps) {
+    const rawNote = (props.data as { note?: unknown } | undefined)?.note;
+    const note = typeof rawNote === 'string' ? rawNote : '';
     return (
       <>
-        <Handle
-          id={NOTE_HANDLE}
-          type="target"
-          position={Position.Left}
-          isConnectableStart={false}
-          className="note-target-handle"
-        />
         <Component {...props} />
-        <NoteBadge id={props.id} />
+        <NoteBadge id={props.id} note={note} />
       </>
     );
   }
@@ -27,65 +19,22 @@ export function withNoteSlot(Component: ComponentType<NodeProps>): ComponentType
   return AnnotatedNode;
 }
 
-// 注释: free text on the canvas. Its right handle connects dashed annotation wires to other nodes, taking no part in calculation.
-// Double-click to edit; leaving the field or pressing Ctrl+Enter saves the text.
-export function NoteNode({ id, data }: NodeProps) {
-  const { updateNode } = useContext(CalcContext);
-  const text = (data as { text?: string }).text ?? '';
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(text);
-  const field = useRef<HTMLTextAreaElement>(null);
-
-  useEffect(() => {
-    if (editing) field.current?.focus();
-  }, [editing]);
-
-  const finish = () => {
-    setEditing(false);
-    if (draft !== text) updateNode(id, { text: draft });
-  };
-
-  if (editing) {
-    return (
-      <div className="note-node editing">
-        <textarea
-          ref={field}
-          className="nodrag note-input"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={finish}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) finish();
-          }}
-        />
-        <Handle id={NOTE_HANDLE} type="source" position={Position.Right} />
-      </div>
-    );
-  }
-
-  return (
-    <div
-      className="note-node"
-      onDoubleClick={() => {
-        setDraft(text);
-        setEditing(true);
-      }}
-    >
-      {text || <span className="note-empty">双击编辑</span>}
-      <Handle id={NOTE_HANDLE} type="source" position={Position.Right} />
-    </div>
-  );
-}
-
-// Top-right circular indicator on any node that has one or more notes connected to it; hovering shows the note texts.
-export function NoteBadge({ id }: { id: string }) {
-  const { notes } = useContext(CalcContext);
-  const items = notes[id];
-  if (!items || items.length === 0) return null;
+// Top-right circular indicator on any node that has a built-in `data.note`; hovering shows the note, clicking edits it.
+export function NoteBadge({ id, note }: { id: string; note: string }) {
+  const { editNote } = useContext(CalcContext);
+  if (!note.trim()) return null;
   return (
     <Tooltip.Root>
       <Tooltip.Trigger asChild>
-        <button type="button" className="nodrag nokey note-badge" aria-label="查看注释">
+        <button
+          type="button"
+          className="nodrag nokey note-badge"
+          aria-label="查看或编辑注释"
+          onClick={(e) => {
+            e.stopPropagation();
+            editNote(id);
+          }}
+        >
           <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true">
             <circle cx="6" cy="3.25" r="1" fill="currentColor" />
             <path d="M6 5.5v3.75" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
@@ -94,13 +43,98 @@ export function NoteBadge({ id }: { id: string }) {
       </Tooltip.Trigger>
       <Tooltip.Portal>
         <Tooltip.Content className="note-tooltip" side="top" align="end" sideOffset={6} collisionPadding={8}>
-          {items.map((text, index) => (
-            <div key={index} className="note-tooltip-item">
-              {text.trim() ? text : <span className="note-empty">（空注释）</span>}
-            </div>
-          ))}
+          <div className="note-tooltip-item">{note}</div>
         </Tooltip.Content>
       </Tooltip.Portal>
     </Tooltip.Root>
+  );
+}
+
+// Dialog for editing a node's built-in `data.note` property.
+export function NoteDialog({
+  title,
+  note,
+  onSave,
+  onClose,
+}: {
+  title: string;
+  note: string;
+  onSave: (next: string | undefined) => void;
+  onClose: () => void;
+}) {
+  const [draft, setDraft] = useState(note);
+  const field = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    field.current?.focus();
+  }, []);
+
+  const commit = () => {
+    const trimmed = draft.trim();
+    onSave(trimmed ? draft : undefined);
+    onClose();
+  };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  return (
+    <div className="dialog-backdrop" onMouseDown={onClose}>
+      <div
+        className="dialog dialog-note"
+        role="dialog"
+        aria-modal="true"
+        aria-label="编辑注释"
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <header className="dialog-header">
+          <strong>编辑注释（{title}）</strong>
+          <span className="muted">Ctrl+Enter 保存</span>
+          <button type="button" className="dialog-close" onClick={onClose} aria-label="关闭">
+            ×
+          </button>
+        </header>
+        <div className="note-dialog-body">
+          <textarea
+            ref={field}
+            className="note-dialog-editor"
+            placeholder="输入节点注释…"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                commit();
+              }
+            }}
+          />
+          <div className="note-dialog-actions">
+            {note.trim() !== '' && (
+              <button
+                type="button"
+                className="alert-secondary"
+                onClick={() => {
+                  onSave(undefined);
+                  onClose();
+                }}
+              >
+                清除注释
+              </button>
+            )}
+            <button type="button" className="alert-secondary" onClick={onClose}>
+              取消
+            </button>
+            <button type="button" onClick={commit}>
+              保存
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }

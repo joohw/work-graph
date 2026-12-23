@@ -31,14 +31,12 @@ import { AlertDialog, ConfirmDialog } from './AlertDialog';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { HoldTracker } from './HoldTracker';
 import type { HoldLatest } from './useHoldToReplace';
-import { NOTE } from './NoteNode';
+import { NoteDialog } from './NoteNode';
 import {
   CALC_DELAY,
   CALC_TEST_INPUT,
-  NOTE_HANDLE,
   canConnect,
   hasNamedInputs,
-  isNoteWire,
   isOccupiedSingle,
   nextInputHandle,
   replaceInput,
@@ -81,8 +79,10 @@ import {
   validScope,
   writeAt,
 } from './graph/cluster';
-import { EMPTY_DOCUMENT, useSharedDocument, type GraphDocument } from './graph/store';
+import { EMPTY_DOCUMENT, type GraphDocument } from './graph/store';
 import { EXAMPLES } from './examples';
+import { HomePage } from './HomePage';
+import { formatRoute, parseRoute, sameRoute, type AppRoute } from './route';
 import {
   allNodesSettled,
   clearLastRun,
@@ -114,7 +114,7 @@ const WIRE_SHAPE = { type: 'routed' } as const;
 
 // The data a new node starts with: its kind's default data.
 function defaultDataOf(kinds: readonly KindSpec[], type: string): Record<string, unknown> {
-  return kindOf(kinds, type)?.defaultData ?? {};
+  return structuredClone(kindOf(kinds, type)?.defaultData ?? {});
 }
 
 // The kinds the right-click menu adds to the canvas: every kind of the project except a cluster, which comes from grouping.
@@ -166,7 +166,7 @@ function folderName(path: string): string {
 }
 
 function Editor() {
-  const [root, setRoot] = useSharedDocument(EMPTY_DOCUMENT);
+  const [root, setRoot] = useState<GraphDocument>(EMPTY_DOCUMENT);
   // Undo history of the whole document. The ref is the document as last committed, so edits in one event see each other.
   const [history] = useState(() => new UndoStack<GraphDocument>());
   const rootRef = useRef(root);
@@ -174,11 +174,14 @@ function Editor() {
   // Clusters the canvas has opened, outermost first. Empty means the top graph.
   const [scope, setScope] = useState<string[]>([]);
   const [codeNodeId, setCodeNodeId] = useState<string | null>(null);
+  const [noteNodeId, setNoteNodeId] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
+  const [route, setRoute] = useState<AppRoute>(() => parseRoute(window.location.pathname, window.location.search));
+  const [routeBusy, setRouteBusy] = useState(false);
+  const [routeError, setRouteError] = useState<string | null>(null);
   const [projectDialog, setProjectDialog] = useState(false);
   const [alertText, setAlertText] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
-  const [pendingExample, setPendingExample] = useState<string | null>(null);
   // Base run for the open graph slot (`runStorageKey`). Unrelated edits mask only downstream dirty nodes, so undoing
   // restores their values without re-running.
   const [scopedBase, setScopedBase] = useState<{ key: string; stored: StoredRun | null } | null>(null);
@@ -250,18 +253,14 @@ function Editor() {
     },
     [at, commitRoot],
   );
-  // Edges leaving a node that is counting down are drawn as transmitting; edges leaving a note are dashed annotations.
+  // Edges leaving a node that is counting down are drawn as transmitting.
   // Test bindings follow the real edges as dashed lines; they are not part of the document, and they only apply at the top graph.
   const { nodes, edges } = useMemo(() => {
     const running = new Set(localKeys(counting, at));
     return {
       nodes: doc.nodes,
       edges: [
-        ...doc.edges.map((e) =>
-          isNoteWire(doc.nodes, e)
-            ? { ...e, ...WIRE_SHAPE, sourceHandle: NOTE_HANDLE, targetHandle: NOTE_HANDLE, className: 'note-link' }
-            : { ...e, ...WIRE_SHAPE, className: running.has(e.source) ? 'transmitting' : undefined },
-        ),
+        ...doc.edges.map((e) => ({ ...e, ...WIRE_SHAPE, className: running.has(e.source) ? 'transmitting' : undefined })),
         ...(at.length === 0 ? testBindingEdges(root.nodes) : []).map((e) => ({ ...e, ...WIRE_SHAPE })),
       ],
     };
@@ -295,8 +294,15 @@ function Editor() {
   const project = useProject({ doc: root, setDoc: commitRoot, onDocumentReplaced: stopActiveRun });
   // Without an open project the default page is shown: header only, no canvas, and nothing to play.
   const hasProject = project.path !== null;
-  // The node kinds the open project has: the system kinds and its use case's.
-  const kinds = useMemo(() => kindsOf(project.usecase), [project.usecase]);
+  // The node kinds the open project has: system + usecase + project-defined dynamic kinds.
+  const kinds = useMemo(
+    () => (project.kinds.length > 0 ? project.kinds : kindsOf(project.usecase)),
+    [project.kinds, project.usecase],
+  );
+  const flowNodeTypes = useMemo(
+    () => nodeTypesFor(project.usecase, kinds, project.customComponents),
+    [project.usecase, kinds, project.customComponents],
+  );
   const isHoldCandidate = useCallback((id: string) => isOccupiedSingle(kinds, doc.nodes, doc.edges, id), [kinds, doc]);
   const runStorageKey = useMemo(() => lastRunKey(project.path, project.active), [project.path, project.active]);
   const runStorageKeyRef = useRef(runStorageKey);
@@ -351,11 +357,67 @@ function Editor() {
     }
   }, [currentTree, kinds, stopActiveRun]);
 
+  const { open: openProjectByPath, close: closeProjectState } = project;
+  const skipRouteLoadRef = useRef<string | null>(null);
+
+  const navigate = useCallback((next: AppRoute) => {
+    setRouteError(null);
+    const targetUrl = formatRoute(next);
+    const current = parseRoute(window.location.pathname, window.location.search);
+    if (!sameRoute(current, next)) {
+      window.history.pushState(null, '', targetUrl);
+    }
+    setRoute(next);
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setRouteError(null);
+      setRoute(parseRoute(window.location.pathname, window.location.search));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const sync = async () => {
+      if (route.kind === 'home') {
+        setRouteBusy(false);
+        await closeProjectState();
+        return;
+      }
+      if (route.kind === 'project' && skipRouteLoadRef.current === route.path) {
+        skipRouteLoadRef.current = null;
+        return;
+      }
+      setRouteBusy(true);
+      setRouteError(null);
+      try {
+        const targetPath =
+          route.kind === 'example' ? (await examplePath(route.name)).path : route.path;
+        if (cancelled) return;
+        await openProjectByPath(targetPath, { keepActive: true });
+      } catch (err) {
+        if (cancelled) return;
+        await closeProjectState();
+        if (!cancelled) {
+          setRouteError(err instanceof Error ? err.message : String(err));
+        }
+      } finally {
+        if (!cancelled) setRouteBusy(false);
+      }
+    };
+    void sync();
+    return () => {
+      cancelled = true;
+    };
+  }, [route, openProjectByPath, closeProjectState]);
+
   // Switching the graph file closes its clusters and any open reset prompt.
   useEffect(() => {
     setScope([]);
     setConfirmReset(false);
-    setPendingExample(null);
   }, [project.active]);
   const projectView = useMemo(
     () => ({
@@ -370,9 +432,12 @@ function Editor() {
   const initialViewport = useMemo(() => loadViewport(viewKey), [viewKey]);
   const openProjectFolder = useCallback(
     async (path: string) => {
-      await project.open(path);
+      const opened = await openProjectByPath(path, { keepActive: true });
+      const resolvedPath = opened.path ?? path;
+      skipRouteLoadRef.current = resolvedPath;
+      navigate({ kind: 'project', path: resolvedPath });
     },
-    [project],
+    [openProjectByPath, navigate],
   );
 
   // The canvas follows the backend run as it executes: every node running now is busy, each node shows its result as soon
@@ -408,7 +473,6 @@ function Editor() {
       const all = nodePaths(root);
       const executable = all.filter((p) => {
         const kind = kindOf(kinds, p.node.type);
-        if (kind?.role === 'note') return false;
         if (kind?.role === 'testInput') return mode === 'test' && !p.key.includes('/');
         return true;
       });
@@ -463,7 +527,7 @@ function Editor() {
       };
       let progress: RunProgress;
       try {
-        const started = await startRun(root, mode, first !== undefined, baseForRun?.runId);
+        const started = await startRun(root, mode, first !== undefined, baseForRun?.runId, project.path);
         if (seq !== runSeq.current) {
           void stopRun(started.id).catch(() => {});
           return;
@@ -681,35 +745,24 @@ function Editor() {
       }),
     [nodes, ran, failedShown, busy],
   );
-  const notesByNode = useMemo(() => {
-    const texts = new Map<string, string>();
-    for (const n of doc.nodes) {
-      if (n.type === NOTE) texts.set(n.id, String((n.data as { text?: unknown })?.text ?? ''));
-    }
-    const attached: Record<string, string[]> = {};
-    if (texts.size === 0) return attached;
-    for (const e of doc.edges) {
-      const text = texts.get(e.source);
-      if (text !== undefined && e.target !== e.source) (attached[e.target] ??= []).push(text);
-    }
-    return attached;
-  }, [doc.nodes, doc.edges]);
+  const editNote = useCallback((id: string) => setNoteNodeId(id), []);
   const runTest = useCallback(() => void run('test'), [run]);
   const canRun = pending.size === 0;
   const calcContext = useMemo(
     () => ({
+      projectPath: project.path,
       kinds,
       values: shown.values,
       errors: shown.errors,
       durations: shown.durations,
-      notes: notesByNode,
+      editNote,
       running: busy,
       updateNode,
       entries,
       runTest,
       canRun,
     }),
-    [kinds, shown, notesByNode, busy, updateNode, entries, runTest, canRun],
+    [project.path, kinds, shown, editNote, busy, updateNode, entries, runTest, canRun],
   );
 
   const hasRunState =
@@ -734,27 +787,18 @@ function Editor() {
     setScopedBase({ key, stored: null });
   }, [stopActiveRun]);
 
-  // Closing the project stops what it was running and returns to the default page, which has no canvas.
-  const closeProject = useCallback(async () => {
-    stopActiveRun();
-    await project.close();
-    commitRoot(EMPTY_DOCUMENT, { track: 'reset' });
-  }, [project, stopActiveRun, commitRoot]);
+  // Returning home stops what this window was running and closes only this window's view.
+  const goHome = useCallback(() => {
+    navigate({ kind: 'home' });
+  }, [navigate]);
 
-  // Opening an example replaces the current project, so it waits for the dialog's confirmation.
-  const openExample = useCallback((folder: string) => setPendingExample(folder), []);
-  const performOpenExample = useCallback(async () => {
-    const folder = pendingExample;
-    setPendingExample(null);
-    if (!folder) return;
-    try {
-      const { path } = await examplePath(folder);
-      await project.close();
-      await openProjectFolder(path);
-    } catch (err) {
-      setAlertText(`打开示例失败：${err instanceof Error ? err.message : String(err)}`);
-    }
-  }, [pendingExample, project, openProjectFolder]);
+  // Opening an example switches the window route to /examples/<folder>.
+  const openExample = useCallback(
+    (folder: string) => {
+      navigate({ kind: 'example', name: folder });
+    },
+    [navigate],
+  );
 
   // Adds one node of the given kind at a canvas point. Kinds are added from the right-click menu.
   const addNodeAt = useCallback(
@@ -814,13 +858,6 @@ function Editor() {
       if (!connection.source || !connection.target) return;
       if (canConnect(kinds, doc.nodes, doc.edges, connection)) {
         setDoc((d) => {
-          const sourceNode = d.nodes.find((n) => n.id === connection.source);
-          if (sourceNode?.type === NOTE) {
-            return {
-              ...d,
-              edges: addEdge({ ...connection, sourceHandle: NOTE_HANDLE, targetHandle: NOTE_HANDLE }, d.edges),
-            };
-          }
           const type = d.nodes.find((n) => n.id === connection.target)?.type;
           // A 子图 or cluster input names its 入口 in the handle, and a named input names its own; other inputs take the next free slot.
           const named = hasNamedInputs(kinds, type);
@@ -832,8 +869,7 @@ function Editor() {
       const now = holdLatest.current;
       if (now.ready && now.targetId === connection.target) {
         const { source, target } = connection;
-        if (doc.nodes.find((n) => n.id === source)?.type === NOTE) return;
-        setDoc((d) => ({ ...d, edges: replaceInput(d.edges, source, target, connection.targetHandle ?? undefined, d.nodes) }));
+        setDoc((d) => ({ ...d, edges: replaceInput(d.edges, source, target, connection.targetHandle ?? undefined) }));
       }
     },
     [kinds, doc, setDoc],
@@ -845,7 +881,6 @@ function Editor() {
     (connection: { source: string; target: string; targetHandle?: string | null }) =>
       canConnect(kinds, doc.nodes, doc.edges, connection) ||
       (connection.source !== connection.target &&
-        doc.nodes.find((n) => n.id === connection.source)?.type !== NOTE &&
         isOccupiedSingle(kinds, doc.nodes, doc.edges, connection.target)),
     [kinds, doc],
   );
@@ -964,6 +999,11 @@ function Editor() {
         const execId = clicked.id;
         items.push({ label: '编辑代码', onSelect: () => setCodeNodeId(execId) });
       }
+      if (clicked) {
+        const targetId = clicked.id;
+        const hasNote = typeof (clicked.data as { note?: unknown }).note === 'string' && String((clicked.data as { note?: string }).note).trim() !== '';
+        items.push({ label: hasNote ? '编辑注释' : '添加注释', onSelect: () => setNoteNodeId(targetId) });
+      }
       const position = screenToFlowPosition({ x: event.clientX, y: event.clientY });
       items.push({
         label: '添加节点',
@@ -993,6 +1033,7 @@ function Editor() {
 
   // The dialog follows the live document; it closes by itself if the node is deleted.
   const codeNode = codeNodeId ? doc.nodes.find((n) => n.id === codeNodeId && hasCode(n.data)) : undefined;
+  const noteNode = noteNodeId ? doc.nodes.find((n) => n.id === noteNodeId) : undefined;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -1070,8 +1111,8 @@ function Editor() {
       const items: MenuItem[] = [
         { label: '打开项目文件夹…', onSelect: () => setProjectDialog(true) },
       ];
-      if (project.path) {
-        items.push({ label: '关闭项目', onSelect: () => void closeProject() });
+      if (hasProject) {
+        items.push({ label: '返回主页', onSelect: goHome });
       }
       items.push({
         label: '示例',
@@ -1080,7 +1121,7 @@ function Editor() {
       });
       setMenu({ x: rect.left, y: rect.bottom + 4, items });
     },
-    [openExample, closeProject, project],
+    [openExample, goHome, hasProject],
   );
 
   return (
@@ -1173,6 +1214,18 @@ function Editor() {
             )}
           </nav>
         </header>
+        {!hasProject && (
+          <HomePage
+            loading={routeBusy}
+            error={routeError ?? project.error}
+            onOpenFolder={() => setProjectDialog(true)}
+            onOpenExample={openExample}
+            onClearError={() => {
+              setRouteError(null);
+              project.clearError();
+            }}
+          />
+        )}
         {hasProject && (
           <main
             className="canvas"
@@ -1203,7 +1256,7 @@ function Editor() {
                 key={viewKey}
                 nodes={flowNodes}
                 edges={edges}
-                nodeTypes={nodeTypesFor(project.usecase)}
+                nodeTypes={flowNodeTypes}
                 edgeTypes={edgeTypes}
                 onNodesChange={onNodesChange}
                 onEdgesChange={onEdgesChange}
@@ -1265,16 +1318,20 @@ function Editor() {
             onClose={() => setCodeNodeId(null)}
           />
         )}
-        {alertText !== null && <AlertDialog message={alertText} onClose={() => setAlertText(null)} />}
-        {pendingExample !== null && (
-          <ConfirmDialog
-            message="打开示例会切换到示例项目，确定继续吗？"
-            confirmLabel="打开示例"
-            cancelLabel="取消"
-            onConfirm={() => void performOpenExample()}
-            onCancel={() => setPendingExample(null)}
+        {noteNode && (
+          <NoteDialog
+            title={
+              typeof (noteNode.data as { label?: unknown }).label === 'string' &&
+              (noteNode.data as { label: string }).label.trim()
+                ? (noteNode.data as { label: string }).label.trim()
+                : (kindOf(kinds, noteNode.type)?.label ?? noteNode.type ?? noteNode.id)
+            }
+            note={typeof (noteNode.data as { note?: unknown }).note === 'string' ? (noteNode.data as { note: string }).note : ''}
+            onSave={(note) => updateNode(noteNode.id, { note })}
+            onClose={() => setNoteNodeId(null)}
           />
         )}
+        {alertText !== null && <AlertDialog message={alertText} onClose={() => setAlertText(null)} />}
         {confirmReset && (
           <ConfirmDialog
             message={

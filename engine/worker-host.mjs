@@ -56,10 +56,57 @@ function isValue(value) {
   return isMatrix(value);
 }
 
-function lineOf(err) {
+function lineOf(err, fileHint) {
   const stack = typeof err?.stack === 'string' ? err.stack : '';
+  if (fileHint) {
+    const escaped = fileHint.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const fileMatch = new RegExp(`${escaped}:(\\d+):\\d+`).exec(stack);
+    if (fileMatch) return Number(fileMatch[1]);
+    const pathPart = fileHint.replace(/^file:\/+/, '');
+    const escapedPath = pathPart.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pathMatch = new RegExp(`${escapedPath}:(\\d+):\\d+`).exec(stack);
+    if (pathMatch) return Number(pathMatch[1]);
+  }
+  for (const line of stack.split('\n').slice(1)) {
+    if (line.includes('worker-host.mjs') || line.includes('node:internal')) continue;
+    const frameMatch = /:(\d+):\d+\)?$/.exec(line.trim());
+    if (frameMatch) return Number(frameMatch[1]);
+  }
   const match = /<anonymous>:(\d+):\d+/.exec(stack);
   return match ? Number(match[1]) : undefined;
+}
+
+async function runKind(task, config) {
+  const moduleUrl = typeof config.moduleUrl === 'string' ? config.moduleUrl : '';
+  if (!moduleUrl) throw new TaskError('kind.invalid', 'kind 运行时缺少 moduleUrl');
+  let mod;
+  try {
+    mod = await import(moduleUrl);
+  } catch (err) {
+    throw new TaskError('kind.load_error', err instanceof Error ? err.message : String(err), {
+      line: lineOf(err, moduleUrl),
+    });
+  }
+  const fn = typeof mod.default === 'function' ? mod.default : typeof mod.compute === 'function' ? mod.compute : null;
+  if (!fn) throw new TaskError('kind.invalid', 'compute 模块必须导出默认函数或 compute 函数');
+  const data = isObject(config.data) ? config.data : {};
+  const inputs = Array.isArray(task.inputs) ? task.inputs : [];
+  const ctx = {
+    timeoutMs: typeof task.timeoutMs === 'number' ? task.timeoutMs : 10000,
+    log: (...args) => console.log(...args),
+  };
+  let value;
+  try {
+    value = await fn(data, inputs, ctx);
+  } catch (err) {
+    if (err instanceof TaskError) throw err;
+    throw new TaskError('compute.failed', err instanceof Error ? err.message : String(err), {
+      line: lineOf(err, moduleUrl),
+    });
+  }
+  if (value === undefined) throw new TaskError('compute.failed', 'compute 没有返回值');
+  if (!isValue(value)) throw new TaskError('compute.bad_value', '返回值必须是数字、文字或矩阵');
+  return { outputs: { out: value } };
 }
 
 async function runNode(task, config) {
@@ -207,6 +254,7 @@ async function handleTask(task) {
     if (kind === 'http') result = await runHttp(task, config);
     else if (kind === 'node') result = await runNode(task, config);
     else if (kind === 'cli') result = await runCli(task, config);
+    else if (kind === 'kind') result = await runKind(task, config);
     else throw new TaskError('runtime.unsupported', `不支持的 Worker 运行时：${String(kind)}`);
     writeMessage(taskId, 'task.completed', {
       outputs: result.outputs ?? {},

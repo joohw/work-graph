@@ -1,11 +1,13 @@
 import { useContext, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { Handle, Position, type NodeProps } from '@xyflow/react';
+import { Position, type NodeProps } from '@xyflow/react';
 import { displayValue } from '../../src/calc/calc';
 import { listWeights } from '../../src/calc/api';
 import { CalcContext } from '../../src/calc/context';
 import { PixelArt } from '../../src/calc/PixelIcon';
 import { NodeSelect } from '../../src/calc/NodeSelect';
-import { InputHandles, NodeElapsed, NodeError, RunningBadge } from '../../src/calc/CalcNodes';
+import { NodeElapsed, NodeError, RunningBadge } from '../../src/calc/CalcNodes';
+import { NodeShell } from '../../src/calc/NodeShell';
+import { PortHandle } from '../../src/calc/PortHandle';
 import { DRAW_PIXELS, DRAW_SIZE } from './kinds';
 
 const ICON_DRAW = ['......#', '.....#.', '....#..', '...#...', '..#....', '.#.....', '#......'];
@@ -49,11 +51,10 @@ const BRUSH: [number, number][] = [
 ];
 
 export function CalcDrawNode({ id, data }: NodeProps) {
-  const { values, running, updateNode } = useContext(CalcContext);
+  const { values, updateNode } = useContext(CalcContext);
   const d = data as Partial<DrawData>;
   const pixels = d.pixels ?? [];
   const out = values[id];
-  const isRunning = running.has(id);
   const canvas = useRef<HTMLCanvasElement>(null);
   // Latest ink, so quick pointer moves paint on top of each other before React re-renders.
   const latest = useRef(pixels);
@@ -87,13 +88,7 @@ export function CalcDrawNode({ id, data }: NodeProps) {
   };
 
   return (
-    <div className={`calc-node${isRunning ? ' running' : ''}`} aria-busy={isRunning}>
-      <span className="calc-title">
-        <PixelArt rows={ICON_DRAW} />
-        画板
-        <RunningBadge running={isRunning} />
-        <NodeElapsed id={id} />
-      </span>
+    <NodeShell id={id} type="calcDraw" data={(data ?? {}) as Record<string, unknown>} title="画板" icon={ICON_DRAW}>
       <canvas
         ref={canvas}
         className="nodrag calc-canvas"
@@ -125,9 +120,7 @@ export function CalcDrawNode({ id, data }: NodeProps) {
         </button>
       </div>
       <output className="calc-output">{displayValue(out)}</output>
-      <Handle type="source" position={Position.Right} />
-      <NodeError id={id} />
-    </div>
+    </NodeShell>
   );
 }
 
@@ -135,19 +128,11 @@ const ACTIVATION_OPTIONS: ActivationName[] = ['sigmoid', 'relu', 'tanh', 'softma
 
 // 激活: applies a function to every element of its input, a number or a matrix.
 export function CalcActivateNode({ id, data }: NodeProps) {
-  const { values, running, updateNode } = useContext(CalcContext);
+  const { values, updateNode } = useContext(CalcContext);
   const d = data as Partial<ActivateData>;
   const out = values[id];
-  const isRunning = running.has(id);
   return (
-    <div className={`calc-node${isRunning ? ' running' : ''}`} aria-busy={isRunning}>
-      <Handle id="in" type="target" position={Position.Left} />
-      <span className="calc-title">
-        <PixelArt rows={ICON_ACTIVATE} />
-        激活函数
-        <RunningBadge running={isRunning} />
-        <NodeElapsed id={id} />
-      </span>
+    <NodeShell id={id} type="calcActivate" data={(data ?? {}) as Record<string, unknown>} title="激活函数" icon={ICON_ACTIVATE}>
       <NodeSelect
         label="函数"
         value={d.fn ?? 'sigmoid'}
@@ -155,9 +140,7 @@ export function CalcActivateNode({ id, data }: NodeProps) {
         onChange={(fn) => updateNode(id, { fn: fn as ActivationName })}
       />
       <output className="calc-output">{displayValue(out)}</output>
-      <Handle type="source" position={Position.Right} />
-      <NodeError id={id} />
-    </div>
+    </NodeShell>
   );
 }
 
@@ -169,16 +152,16 @@ function newKeyId(): string {
 // 读取: matrices from one JSON file in weights/. The file is picked from the list in that folder;
 // each key is one matrix, with its own output on the right.
 export function CalcLoadNode({ id, data }: NodeProps) {
-  const { values, running, updateNode } = useContext(CalcContext);
+  const { projectPath, values, running, updateNode } = useContext(CalcContext);
   const d = data as Partial<LoadData>;
   const keys = d.keys ?? [];
   const file = d.file ?? '';
   const isRunning = running.has(id);
   const [files, setFiles] = useState<string[]>([]);
   const refreshFiles = () => {
-    listWeights().then(setFiles, () => setFiles([]));
+    listWeights(projectPath).then(setFiles, () => setFiles([]));
   };
-  useEffect(refreshFiles, []);
+  useEffect(refreshFiles, [projectPath]);
   const options = file === '' || files.includes(file) ? files : [file, ...files];
   return (
     <div className={`calc-node${isRunning ? ' running' : ''}`} aria-busy={isRunning}>
@@ -218,7 +201,16 @@ export function CalcLoadNode({ id, data }: NodeProps) {
           >
             ×
           </button>
-          <Handle id={k.id} type="source" position={Position.Right} />
+          <PortHandle
+            nodeId={id}
+            nodeType="calcLoad"
+            id={k.id}
+            type="source"
+            position={Position.Right}
+            portLabel={k.key || k.id}
+            portKey={k.id}
+            portType="matrix"
+          />
         </div>
       ))}
       <button
@@ -234,65 +226,23 @@ export function CalcLoadNode({ id, data }: NodeProps) {
 }
 
 // 取最大: the position of the largest value, counted from 0 over all elements in row order.
-export function CalcArgmaxNode({ id }: NodeProps) {
-  const { values, running } = useContext(CalcContext);
-  const out = values[id];
-  const isRunning = running.has(id);
+export function CalcArgmaxNode({ id, data }: NodeProps) {
   return (
-    <div className={`calc-node${isRunning ? ' running' : ''}`} aria-busy={isRunning}>
-      <Handle id="in" type="target" position={Position.Left} />
-      <span className="calc-title">
-        <PixelArt rows={ICON_ARGMAX} />
-        取最大
-        <RunningBadge running={isRunning} />
-        <NodeElapsed id={id} />
-      </span>
-      <output className="calc-output">{displayValue(out)}</output>
-      <Handle type="source" position={Position.Right} />
-      <NodeError id={id} />
-    </div>
+    <NodeShell id={id} type="calcArgmax" data={(data ?? {}) as Record<string, unknown>} title="取最大" icon={ICON_ARGMAX} showOutput />
   );
 }
 
 // 矩阵乘: A × B, where A is the first input and B the second.
-export function CalcMatMulNode({ id }: NodeProps) {
-  const { values, running } = useContext(CalcContext);
-  const out = values[id];
-  const isRunning = running.has(id);
+export function CalcMatMulNode({ id, data }: NodeProps) {
   return (
-    <div className={`calc-node${isRunning ? ' running' : ''}`} aria-busy={isRunning}>
-      <InputHandles id={id} nodeType="calcMatMul" />
-      <span className="calc-title">
-        <PixelArt rows={ICON_MATMUL} />
-        矩阵乘 · A×B
-        <RunningBadge running={isRunning} />
-        <NodeElapsed id={id} />
-      </span>
-      <output className="calc-output">{displayValue(out)}</output>
-      <Handle type="source" position={Position.Right} />
-      <NodeError id={id} />
-    </div>
+    <NodeShell id={id} type="calcMatMul" data={(data ?? {}) as Record<string, unknown>} title="矩阵乘 · A×B" icon={ICON_MATMUL} showOutput />
   );
 }
 
 // 矩阵加: the element-wise sum of all connected matrices.
-export function CalcMatAddNode({ id }: NodeProps) {
-  const { values, running } = useContext(CalcContext);
-  const out = values[id];
-  const isRunning = running.has(id);
+export function CalcMatAddNode({ id, data }: NodeProps) {
   return (
-    <div className={`calc-node${isRunning ? ' running' : ''}`} aria-busy={isRunning}>
-      <InputHandles id={id} nodeType="calcMatAdd" />
-      <span className="calc-title">
-        <PixelArt rows={ICON_MATADD} />
-        矩阵加
-        <RunningBadge running={isRunning} />
-        <NodeElapsed id={id} />
-      </span>
-      <output className="calc-output">{displayValue(out)}</output>
-      <Handle type="source" position={Position.Right} />
-      <NodeError id={id} />
-    </div>
+    <NodeShell id={id} type="calcMatAdd" data={(data ?? {}) as Record<string, unknown>} title="矩阵加" icon={ICON_MATADD} showOutput />
   );
 }
 

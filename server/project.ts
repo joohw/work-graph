@@ -14,7 +14,8 @@ const GRAPH_TAIL = /(\.wg)?\.json$/i;
 const LEGACY_GRAPH_FILE = 'work-graph.json';
 
 const JSON_NAME = /\.json$/i;
-const WALK_SKIP = new Set(['node_modules', '.git', 'dist', 'data']);
+const KIND_FILE_NAME = /\.(json|ts|mts|tsx|js|jsx|mjs)$/i;
+const WALK_SKIP = new Set(['node_modules', '.git', 'dist', 'data', 'kinds']);
 const MAX_LISTED = 500;
 const MAX_WALK_DEPTH = 6;
 
@@ -36,62 +37,33 @@ export interface GraphInterface {
   outputs: GraphPort[];
 }
 
-// The project folder is process-wide state: one work-graph app per local backend.
-let projectPath: string | null = null;
-let watcher: fs.FSWatcher | null = null;
-let watchTimer: NodeJS.Timeout | null = null;
-const pendingChanges = new Set<string>();
-// Last seen text per file, so a watch event only notifies when the content actually changed.
-const knownText = new Map<string, string | null>();
-const listeners = new Set<(changed: string) => void>();
-
-export function projectDir(): string | null {
-  return projectPath;
+interface ProjectSession {
+  key: string;
+  dir: string;
+  watcher: fs.FSWatcher | null;
+  watchTimer: NodeJS.Timeout | null;
+  pendingChanges: Set<string>;
+  // Last seen text per file, so a watch event only notifies when the content actually changed.
+  knownText: Map<string, string | null>;
+  listeners: Set<(changed: string) => void>;
 }
 
-export function isGraphFile(name: string): boolean {
-  return name.endsWith(GRAPH_SUFFIX) || name === LEGACY_GRAPH_FILE;
+// Each opened folder gets its own session so multiple browser tabs can work on different projects simultaneously.
+// `defaultProjectKey` preserves single-project fallback for callers (e.g. MCP) that omit an explicit `project`.
+const sessions = new Map<string, ProjectSession>();
+let defaultProjectKey: string | null = null;
+let kindsChangeHandler: ((projectPath: string) => Promise<void> | void) | null = null;
+
+export function projectKey(dir: string): string {
+  const resolved = path.resolve(dir);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
 
-// All .json files under the project, relative to it and '/'-separated.
-function walkJsonFiles(): string[] {
-  if (!projectPath) return [];
-  const root = projectPath;
-  const out: string[] = [];
-  const walk = (dir: string, depth: number) => {
-    if (depth > MAX_WALK_DEPTH || out.length >= MAX_LISTED) return;
-    let entries: fs.Dirent[];
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      if (out.length >= MAX_LISTED) return;
-      if (entry.name.startsWith('.') || WALK_SKIP.has(entry.name)) continue;
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) walk(full, depth + 1);
-      else if (JSON_NAME.test(entry.name)) out.push(path.relative(root, full).split(path.sep).join('/'));
-    }
-  };
-  walk(root, 0);
-  return out.sort();
+function defaultSession(): ProjectSession | null {
+  return defaultProjectKey ? (sessions.get(defaultProjectKey) ?? null) : null;
 }
 
-export function listGraphFiles(): string[] {
-  return walkJsonFiles().filter((rel) => isGraphFile(path.basename(rel)));
-}
-
-// JSON files a 读取 node can pick: graph documents are excluded.
-export function listProjectJsonFiles(): string[] {
-  return walkJsonFiles().filter((rel) => !isGraphFile(path.basename(rel)));
-}
-
-export function projectState(): ProjectState {
-  return { path: projectPath, usecase: usecaseOf(projectPath), graphs: projectPath ? listGraphFiles() : [] };
-}
-
-export function openProject(dir: string): ProjectState {
+function ensureSession(dir: string): ProjectSession {
   const resolved = path.resolve(dir);
   let stat: fs.Stats;
   try {
@@ -100,19 +72,115 @@ export function openProject(dir: string): ProjectState {
     throw new Error(`文件夹不存在：${resolved}`);
   }
   if (!stat.isDirectory()) throw new Error(`不是文件夹：${resolved}`);
-  projectPath = resolved;
-  startWatching();
-  return projectState();
+  const key = projectKey(resolved);
+  const existing = sessions.get(key);
+  if (existing) return existing;
+  const session: ProjectSession = {
+    key,
+    dir: resolved,
+    watcher: null,
+    watchTimer: null,
+    pendingChanges: new Set(),
+    knownText: new Map(),
+    listeners: new Set(),
+  };
+  sessions.set(key, session);
+  startWatching(session);
+  return session;
 }
 
-export function closeProject(): void {
-  projectPath = null;
-  stopWatching();
+function resolveSession(dir?: string | null): ProjectSession | null {
+  if (dir === undefined) return defaultSession();
+  if (dir === null || !dir.trim()) return null;
+  return ensureSession(dir);
+}
+
+function requireSession(dir?: string | null): ProjectSession {
+  const session = resolveSession(dir);
+  if (!session) throw new Error('没有打开项目文件夹');
+  return session;
+}
+
+export function projectDir(dir?: string | null): string | null {
+  if (dir === undefined) return defaultSession()?.dir ?? null;
+  if (dir === null || !dir.trim()) return null;
+  return path.resolve(dir);
+}
+
+export function isGraphFile(name: string): boolean {
+  return name.endsWith(GRAPH_SUFFIX) || name === LEGACY_GRAPH_FILE;
+}
+
+// All .json files under the project, relative to it and '/'-separated.
+function walkJsonFiles(dir: string): string[] {
+  const out: string[] = [];
+  const walk = (current: string, depth: number) => {
+    if (depth > MAX_WALK_DEPTH || out.length >= MAX_LISTED) return;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(current, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (out.length >= MAX_LISTED) return;
+      if (entry.name.startsWith('.') || WALK_SKIP.has(entry.name)) continue;
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) walk(full, depth + 1);
+      else if (JSON_NAME.test(entry.name)) out.push(path.relative(dir, full).split(path.sep).join('/'));
+    }
+  };
+  walk(dir, 0);
+  return out.sort();
+}
+
+export function listGraphFiles(dir?: string | null): string[] {
+  const session = resolveSession(dir);
+  if (!session) return [];
+  return walkJsonFiles(session.dir).filter((rel) => isGraphFile(path.basename(rel)));
+}
+
+// JSON files a 读取 node can pick: graph documents are excluded.
+export function listProjectJsonFiles(dir?: string | null): string[] {
+  const session = resolveSession(dir);
+  if (!session) return [];
+  return walkJsonFiles(session.dir).filter((rel) => !isGraphFile(path.basename(rel)));
+}
+
+export function projectState(dir?: string | null): ProjectState {
+  const session = resolveSession(dir);
+  if (!session) return { path: null, usecase: null, graphs: [] };
+  return {
+    path: session.dir,
+    usecase: usecaseOf(session.dir),
+    graphs: listGraphFiles(session.dir),
+  };
+}
+
+export function openProject(dir: string): ProjectState {
+  const session = ensureSession(dir);
+  defaultProjectKey = session.key;
+  return projectState(session.dir);
+}
+
+export function closeProject(dir?: string | null): void {
+  const key = dir === undefined ? defaultProjectKey : dir ? projectKey(dir) : null;
+  if (!key) {
+    if (dir === undefined) defaultProjectKey = null;
+    return;
+  }
+  const session = sessions.get(key);
+  if (session) {
+    stopWatching(session);
+    session.listeners.clear();
+    sessions.delete(key);
+  }
+  if (defaultProjectKey === key) defaultProjectKey = null;
 }
 
 // Resolves a document-relative file inside the project, refusing anything outside it.
-export function resolveProjectFile(relative: string): string {
-  if (!projectPath) throw new Error('没有打开项目文件夹');
+export function resolveProjectFile(relative: string, dir?: string | null): string {
+  const session = requireSession(dir);
   const clean = relative.replace(/\\/g, '/');
   if (
     clean.length === 0 ||
@@ -122,25 +190,25 @@ export function resolveProjectFile(relative: string): string {
   ) {
     throw new Error('文件必须在项目文件夹内');
   }
-  const full = path.resolve(projectPath, clean);
-  if (full !== projectPath && !full.startsWith(projectPath + path.sep)) {
+  const full = path.resolve(session.dir, clean);
+  if (full !== session.dir && !full.startsWith(session.dir + path.sep)) {
     throw new Error('文件必须在项目文件夹内');
   }
   if (!JSON_NAME.test(full)) throw new Error('只能读取 .json 文件');
   return full;
 }
 
-function resolveGraphFile(relative: string): string {
-  const full = resolveProjectFile(relative);
+function resolveGraphFile(relative: string, dir?: string | null): string {
+  const full = resolveProjectFile(relative, dir);
   if (!isGraphFile(path.basename(full))) {
     throw new Error(`图文件名必须以 ${GRAPH_SUFFIX} 结尾`);
   }
   return full;
 }
 
-export function readGraph(relative: string): unknown {
+export function readGraph(relative: string, dir?: string | null): unknown {
   // Tolerate a UTF-8 BOM from editors that still write one.
-  const text = fs.readFileSync(resolveGraphFile(relative), 'utf8').replace(/^\uFEFF/, '');
+  const text = fs.readFileSync(resolveGraphFile(relative, dir), 'utf8').replace(/^\uFEFF/, '');
   return JSON.parse(text) as unknown;
 }
 
@@ -149,8 +217,8 @@ export function layoutPathOf(graphRelative: string): string {
 }
 
 // The layout of a graph, or null when the graph has none yet.
-export function readLayout(graphRelative: string): unknown {
-  const file = resolveProjectFile(layoutPathOf(graphRelative));
+export function readLayout(graphRelative: string, dir?: string | null): unknown {
+  const file = resolveProjectFile(layoutPathOf(graphRelative), dir);
   if (!fs.existsSync(file)) return null;
   const text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
   return JSON.parse(text) as unknown;
@@ -176,11 +244,13 @@ function graphInterfaceOf(document: unknown, graphPath: string): GraphInterface 
   };
 }
 
-export function listInterfaces(): GraphInterface[] {
+export function listInterfaces(dir?: string | null): GraphInterface[] {
+  const session = resolveSession(dir);
+  if (!session) return [];
   const out: GraphInterface[] = [];
-  for (const graph of listGraphFiles()) {
+  for (const graph of listGraphFiles(session.dir)) {
     try {
-      out.push(graphInterfaceOf(readGraph(graph), graph));
+      out.push(graphInterfaceOf(readGraph(graph, session.dir), graph));
     } catch {
       // Skip files that are not readable graphs right now.
     }
@@ -189,11 +259,13 @@ export function listInterfaces(): GraphInterface[] {
 }
 
 // Every readable graph file in the open project, so the view can hold the full module AST for dirty analysis.
-export function readAllGraphs(): Record<string, GraphRecord> {
+export function readAllGraphs(dir?: string | null): Record<string, GraphRecord> {
+  const session = resolveSession(dir);
+  if (!session) return {};
   const out: Record<string, GraphRecord> = {};
-  for (const graph of listGraphFiles()) {
+  for (const graph of listGraphFiles(session.dir)) {
     try {
-      const raw = readGraph(graph);
+      const raw = readGraph(graph, session.dir);
       if (isGraphRecord(raw)) out[graph] = { nodes: raw.nodes, edges: raw.edges };
     } catch {
       // Skip files that are not readable graphs right now.
@@ -204,9 +276,9 @@ export function readAllGraphs(): Record<string, GraphRecord> {
 
 // Writes a graph and, when given, its layout. A file whose content is unchanged is not written, so a layout-only
 // change leaves the graph file alone.
-export function saveGraph(relative: string, document: unknown, layout?: unknown): void {
-  writeJson(resolveGraphFile(relative), document);
-  if (layout !== undefined) writeJson(resolveProjectFile(layoutPathOf(relative)), layout);
+export function saveGraph(relative: string, document: unknown, layout?: unknown, dir?: string | null): void {
+  writeJson(resolveGraphFile(relative, dir), document);
+  if (layout !== undefined) writeJson(resolveProjectFile(layoutPathOf(relative), dir), layout);
 }
 
 function writeJson(file: string, value: unknown): void {
@@ -232,82 +304,113 @@ function writeJson(file: string, value: unknown): void {
   fs.writeFileSync(file, text, 'utf8');
 }
 
-export function deleteGraph(relative: string): void {
-  fs.unlinkSync(resolveGraphFile(relative));
-  fs.rmSync(resolveProjectFile(layoutPathOf(relative)), { force: true });
+export function deleteGraph(relative: string, dir?: string | null): void {
+  fs.unlinkSync(resolveGraphFile(relative, dir));
+  fs.rmSync(resolveProjectFile(layoutPathOf(relative), dir), { force: true });
 }
 
-// Subscribes to graph file changes (used by the SSE endpoint). Returns an unsubscribe function.
-export function onProjectChange(listener: (changed: string) => void): () => void {
-  listeners.add(listener);
+// Registers a handler called before '__kinds__' is announced to SSE clients when files under kinds/ change.
+export function setKindsChangeHandler(handler: ((projectPath: string) => Promise<void> | void) | null): void {
+  kindsChangeHandler = handler;
+}
+
+// Subscribes to graph file and kind changes (used by the SSE endpoint). Returns an unsubscribe function.
+export function onProjectChange(listener: (changed: string) => void, dir?: string | null): () => void {
+  const session = resolveSession(dir);
+  if (!session) return () => {};
+  session.listeners.add(listener);
   return () => {
-    listeners.delete(listener);
+    session.listeners.delete(listener);
   };
 }
 
-function stopWatching(): void {
-  watcher?.close();
-  watcher = null;
-  if (watchTimer) {
-    clearTimeout(watchTimer);
-    watchTimer = null;
-  }
-  pendingChanges.clear();
-  knownText.clear();
+export function announceProjectChange(changed: string, dir?: string | null): void {
+  const session = resolveSession(dir);
+  if (!session) return;
+  for (const listener of session.listeners) listener(changed);
 }
 
-function readText(rel: string): string | null {
-  if (!projectPath) return null;
+function stopWatching(session: ProjectSession): void {
+  session.watcher?.close();
+  session.watcher = null;
+  if (session.watchTimer) {
+    clearTimeout(session.watchTimer);
+    session.watchTimer = null;
+  }
+  session.pendingChanges.clear();
+  session.knownText.clear();
+}
+
+function readText(dir: string, rel: string): string | null {
   try {
-    return fs.readFileSync(path.join(projectPath, rel), 'utf8');
+    return fs.readFileSync(path.join(dir, rel), 'utf8');
   } catch {
     return null;
   }
 }
 
 // A layout change is announced as a change of its graph, so the view reloads the graph together with its layout.
-function announce(rel: string): void {
+function announce(session: ProjectSession, rel: string): void {
   const graph = rel.endsWith(LAYOUT_SUFFIX) ? `${rel.slice(0, -LAYOUT_SUFFIX.length)}${GRAPH_SUFFIX}` : rel;
-  for (const listener of listeners) listener(graph);
+  for (const listener of session.listeners) listener(graph);
 }
 
-function checkChanged(rel: string): void {
-  const text = readText(rel);
-  const known = knownText.get(rel) ?? null;
+function checkChanged(session: ProjectSession, rel: string): void {
+  const text = readText(session.dir, rel);
+  const known = session.knownText.get(rel) ?? null;
   if (text === null) {
-    if (!knownText.has(rel) || known === null) return;
-    knownText.delete(rel);
-    announce(rel);
+    if (!session.knownText.has(rel) || known === null) return;
+    session.knownText.delete(rel);
+    announce(session, rel);
     return;
   }
-  knownText.set(rel, text);
-  if (text !== known) announce(rel);
+  session.knownText.set(rel, text);
+  if (text !== known) announce(session, rel);
 }
 
-function startWatching(): void {
-  stopWatching();
-  if (!projectPath) return;
-  for (const rel of walkJsonFiles()) knownText.set(rel, readText(rel));
+function isKindPath(rel: string): boolean {
+  return rel === 'kinds' || rel.startsWith('kinds/');
+}
+
+function startWatching(session: ProjectSession): void {
+  stopWatching(session);
+  for (const rel of walkJsonFiles(session.dir)) session.knownText.set(rel, readText(session.dir, rel));
+  let kindsDirty = false;
   const onEvent = (_event: string, filename: string | Buffer | null) => {
     if (!filename) return;
     const rel = filename.toString().split(path.sep).join('/');
-    if (!JSON_NAME.test(rel)) return;
-    pendingChanges.add(rel);
-    if (watchTimer) clearTimeout(watchTimer);
-    watchTimer = setTimeout(() => {
-      watchTimer = null;
-      for (const changed of pendingChanges) checkChanged(changed);
-      pendingChanges.clear();
+    if (isKindPath(rel)) {
+      if (rel === 'kinds' || !path.basename(rel).includes('.') || KIND_FILE_NAME.test(rel)) {
+        kindsDirty = true;
+      } else {
+        return;
+      }
+    } else if (JSON_NAME.test(rel)) {
+      session.pendingChanges.add(rel);
+    } else {
+      return;
+    }
+    if (session.watchTimer) clearTimeout(session.watchTimer);
+    session.watchTimer = setTimeout(() => {
+      session.watchTimer = null;
+      for (const changed of session.pendingChanges) checkChanged(session, changed);
+      session.pendingChanges.clear();
+      if (kindsDirty) {
+        kindsDirty = false;
+        void Promise.resolve(kindsChangeHandler?.(session.dir))
+          .catch(() => undefined)
+          .then(() => announceProjectChange('__kinds__', session.dir));
+      }
     }, 150);
   };
   try {
     // Recursive watching needs Windows or macOS; elsewhere only the top level is watched.
-    watcher = fs.watch(projectPath, { recursive: true }, onEvent);
+    session.watcher = fs.watch(session.dir, { recursive: true }, onEvent);
   } catch {
     try {
-      watcher = fs.watch(projectPath, onEvent);
+      session.watcher = fs.watch(session.dir, onEvent);
     } catch {
-      watcher = null;
+      session.watcher = null;
     }
   }
 }

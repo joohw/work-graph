@@ -3,6 +3,8 @@ import type { KindSpec } from '../../engine/registry';
 import type { CalcValue } from './calc';
 
 export interface CalcContextValue {
+  // Path of the currently open project folder, when any.
+  projectPath?: string | null;
   // The node kinds of the open project: the system kinds and its use case's kinds.
   kinds: readonly KindSpec[];
   // Evaluated output of every node, keyed by node id.
@@ -11,8 +13,8 @@ export interface CalcContextValue {
   errors: Record<string, string>;
   // Real time each node spent computing in the run that produced its result, in milliseconds.
   durations: Record<string, number>;
-  // Texts of the note nodes connected to each node of the open graph.
-  notes: Record<string, readonly string[]>;
+  // Opens the built-in note editor for the given node id.
+  editNote: (id: string) => void;
   // Ids of the delay nodes that are counting down their wait right now.
   running: ReadonlySet<string>;
   // Patch a node's data (for example, when the user edits a number).
@@ -30,7 +32,7 @@ export const CalcContext = createContext<CalcContextValue>({
   values: {},
   errors: {},
   durations: {},
-  notes: {},
+  editNote: () => {},
   running: new Set<string>(),
   updateNode: () => {},
   entries: [],

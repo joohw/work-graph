@@ -76,7 +76,6 @@ test('non-compute edits produce zero dirty nodes', () => {
         node('n', 'calcNumber', { label: '数字', value: 5, initial: 1 }, { x: 0, y: 0 }),
         node('t', 'calcText', { label: '文本', value: 'hi', initial: '' }, { x: 10, y: 20 }),
         node('p', 'preview', { label: '预览', format: 'markdown' }, { x: 30, y: 40 }),
-        node('memo', 'note', { text: 'old note' }),
         node('ti', 'calcTestInput', { value: 1, port: 'in1' }),
       ],
       edges: [wire('e1', 't', 'p', null, null)],
@@ -85,14 +84,13 @@ test('non-compute edits produce zero dirty nodes', () => {
   const next: GraphTree = {
     graph: {
       nodes: [
-        node('n', 'calcNumber', { label: '改名数字', value: 5, initial: 99 }, { x: 300, y: 400 }),
+        node('n', 'calcNumber', { label: '改名数字', value: 5, initial: 99, note: '数字注释' }, { x: 300, y: 400 }),
         node('t', 'calcText', { label: '改名文本', value: 'hi', initial: 'default' }, { x: 500, y: 600 }),
-        node('p', 'preview', { label: '改名预览', format: 'html' }, { x: 700, y: 800 }),
-        node('memo2', 'note', { text: 'another note' }),
+        node('p', 'preview', { label: '改名预览', format: 'html', note: '预览注释' }, { x: 700, y: 800 }),
         node('ti', 'calcTestInput', { value: 42, port: 'other' }),
       ],
-      // Equivalent handles ('in' / 'out' vs null), dashed note links, and new edge ids do not dirty the target.
-      edges: [wire('e-renamed', 't', 'p', 'in', 'out'), wire('e-note', 'memo2', 'p', 'note', 'note')],
+      // Equivalent handles ('in' / 'out' vs null) and new edge ids do not dirty the target.
+      edges: [wire('e-renamed', 't', 'p', 'in', 'out')],
     },
   };
   const dirty = dirtyBetween(base, next, kinds, 'play');
@@ -259,4 +257,25 @@ test('collectModules gathers nested modules once and records unreadable ones wit
   assert.equal(reads, 3);
   assert.deepEqual(Object.keys(snap.modules).sort(), ['a.wg.json', 'b.wg.json']);
   assert.match(snap.errors['missing.wg.json'] ?? '', /missing/);
+});
+
+test('editing built-in data.note on a node does not invalidate cached results', () => {
+  const base: GraphTree = {
+    graph: {
+      nodes: [node('e1', 'calcExec', { code: 'return 1;' }), node('d1', 'calcDelay', { ms: 100 })],
+      edges: [wire('w1', 'e1', 'd1', 'in')],
+    },
+  };
+  const annotated: GraphTree = {
+    graph: {
+      nodes: [
+        node('e1', 'calcExec', { code: 'return 1;', note: '内置注释内容' }),
+        node('d1', 'calcDelay', { ms: 100, note: '延迟注释' }),
+      ],
+      edges: [wire('w1', 'e1', 'd1', 'in')],
+    },
+  };
+  const dirty = dirtyBetween(base, annotated, kinds, 'play');
+  assert.deepEqual([...dirty.nodes], []);
+  assert.deepEqual([...dirty.ports], []);
 });

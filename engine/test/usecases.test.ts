@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { isUsecase, kindsOf } from '../../examples/kinds';
+import { ProjectKindRegistry } from '../../server/kinds';
 
 const EXAMPLES = fileURLToPath(new URL('../../examples', import.meta.url));
 
@@ -21,17 +23,26 @@ test('every example folder is a use case', () => {
   }
 });
 
-test('each example uses only the kinds of its own use case', () => {
-  for (const name of fs.readdirSync(EXAMPLES)) {
-    if (!isUsecase(name)) continue;
-    const kinds = kindsOf(name).map((k) => k.type);
-    for (const file of fs.readdirSync(path.join(EXAMPLES, name))) {
-      if (!file.endsWith('.wg.json')) continue;
-      const graph = JSON.parse(fs.readFileSync(path.join(EXAMPLES, name, file), 'utf8'));
-      for (const type of typesIn(graph)) {
-        assert.ok(kinds.includes(type), `${name}/${file} uses ${type}, which ${name} does not have`);
+test('each example uses only the kinds of its own use case or its project kinds/', async () => {
+  const cache = fs.mkdtempSync(path.join(os.tmpdir(), 'wg-usecase-kinds-'));
+  const registry = new ProjectKindRegistry(cache);
+  try {
+    for (const name of fs.readdirSync(EXAMPLES)) {
+      if (!isUsecase(name)) continue;
+      const baseKinds = kindsOf(name);
+      const snap = await registry.reload(path.join(EXAMPLES, name), new Set(baseKinds.map((k) => k.type)));
+      assert.deepEqual(snap.errors, []);
+      const kinds = [...baseKinds, ...registry.specs()].map((k) => k.type);
+      for (const file of fs.readdirSync(path.join(EXAMPLES, name))) {
+        if (!file.endsWith('.wg.json')) continue;
+        const graph = JSON.parse(fs.readFileSync(path.join(EXAMPLES, name, file), 'utf8'));
+        for (const type of typesIn(graph)) {
+          assert.ok(kinds.includes(type), `${name}/${file} uses ${type}, which ${name} does not have`);
+        }
       }
     }
+  } finally {
+    fs.rmSync(cache, { recursive: true, force: true });
   }
 });
 

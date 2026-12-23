@@ -1,9 +1,10 @@
 import { serializeDocument, type GraphDocument } from '../graph/store';
 import type { RunResult } from './calc';
 
-// Names of the weight files in the backend's weights/ folder, for the 读取 node's file picker.
-export async function listWeights(): Promise<string[]> {
-  const response = await fetch('/api/weights');
+// Names of the weight files in the project folder or backend weights/ folder, for the 读取 node's file picker.
+export async function listWeights(project?: string | null): Promise<string[]> {
+  const query = project ? `?project=${encodeURIComponent(project)}` : '';
+  const response = await fetch(`/api/weights${query}`);
   const body = (await response.json()) as { files?: string[] };
   return body.files ?? [];
 }
@@ -48,6 +49,7 @@ export async function startRun(
   mode: 'play' | 'test' = 'play',
   paused = false,
   baseRunId?: string,
+  project?: string | null,
 ): Promise<PersistentRun> {
   const body = await jsonRequest<{ run: PersistentRun }>('/api/runs', {
     method: 'POST',
@@ -57,6 +59,7 @@ export async function startRun(
       graph: serializeDocument(doc),
       paused,
       ...(baseRunId ? { baseRunId } : {}),
+      ...(project ? { project } : {}),
     }),
   });
   return body.run;

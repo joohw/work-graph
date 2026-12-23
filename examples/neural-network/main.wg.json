@@ -21,6 +21,14 @@
       }
     },
     {
+      "id": "out",
+      "type": "calcFormat",
+      "data": {
+        "precision": 4,
+        "grouping": false
+      }
+    },
+    {
       "id": "h3",
       "type": "calcExec",
       "data": {
@@ -35,120 +43,17 @@
       }
     },
     {
-      "id": "out",
-      "type": "calcFormat",
+      "id": "h1",
+      "type": "calcExec",
       "data": {
-        "precision": 4,
-        "grouping": false
+        "code": "const z = 0.5 * inputs[0] - 0.8 * inputs[1] + 0.1;\nreturn 1 / (1 + Math.exp(-z));"
       }
     },
     {
-      "id": "cluster-d3c46030",
-      "type": "cluster",
+      "id": "h2",
+      "type": "calcExec",
       "data": {
-        "label": "Cluster",
-        "graph": {
-          "nodes": [
-            {
-              "id": "h1",
-              "type": "calcExec",
-              "data": {
-                "code": "const z = 0.5 * inputs[0] - 0.8 * inputs[1] + 0.1;\nreturn 1 / (1 + Math.exp(-z));"
-              }
-            },
-            {
-              "id": "h2",
-              "type": "calcExec",
-              "data": {
-                "code": "const z = -0.3 * inputs[0] + 0.9 * inputs[1] - 0.2;\nreturn 1 / (1 + Math.exp(-z));"
-              }
-            },
-            {
-              "id": "cluster-d3c46030-in-x1-h1",
-              "type": "boundaryIn",
-              "data": {
-                "label": "",
-                "type": "any"
-              }
-            },
-            {
-              "id": "cluster-d3c46030-in-x2-h1",
-              "type": "boundaryIn",
-              "data": {
-                "label": "",
-                "type": "any"
-              }
-            },
-            {
-              "id": "cluster-d3c46030-in-x1-h2",
-              "type": "boundaryIn",
-              "data": {
-                "label": "",
-                "type": "any"
-              }
-            },
-            {
-              "id": "cluster-d3c46030-in-x2-h2",
-              "type": "boundaryIn",
-              "data": {
-                "label": "",
-                "type": "any"
-              }
-            },
-            {
-              "id": "cluster-d3c46030-out-h1-y",
-              "type": "boundaryOut",
-              "data": {
-                "label": "",
-                "type": "any"
-              }
-            },
-            {
-              "id": "cluster-d3c46030-out-h2-y",
-              "type": "boundaryOut",
-              "data": {
-                "label": "",
-                "type": "any"
-              }
-            }
-          ],
-          "edges": [
-            {
-              "id": "x1-h1-inner",
-              "source": "cluster-d3c46030-in-x1-h1",
-              "target": "h1",
-              "targetHandle": "in-0"
-            },
-            {
-              "id": "x2-h1-inner",
-              "source": "cluster-d3c46030-in-x2-h1",
-              "target": "h1",
-              "targetHandle": "in-1"
-            },
-            {
-              "id": "x1-h2-inner",
-              "source": "cluster-d3c46030-in-x1-h2",
-              "target": "h2",
-              "targetHandle": "in-0"
-            },
-            {
-              "id": "x2-h2-inner",
-              "source": "cluster-d3c46030-in-x2-h2",
-              "target": "h2",
-              "targetHandle": "in-1"
-            },
-            {
-              "id": "h1-y-inner",
-              "source": "h1",
-              "target": "cluster-d3c46030-out-h1-y"
-            },
-            {
-              "id": "h2-y-inner",
-              "source": "h2",
-              "target": "cluster-d3c46030-out-h2-y"
-            }
-          ]
-        }
+        "code": "const z = -0.3 * inputs[0] + 0.9 * inputs[1] - 0.2;\nreturn 1 / (1 + Math.exp(-z));"
       }
     }
   ],
@@ -156,26 +61,26 @@
     {
       "id": "x1-h1",
       "source": "x1",
-      "target": "cluster-d3c46030",
-      "targetHandle": "in-cluster-d3c46030-in-x1-h1"
+      "target": "h1",
+      "targetHandle": "in-0"
     },
     {
       "id": "x2-h1",
       "source": "x2",
-      "target": "cluster-d3c46030",
-      "targetHandle": "in-cluster-d3c46030-in-x2-h1"
+      "target": "h1",
+      "targetHandle": "in-1"
     },
     {
       "id": "x1-h2",
       "source": "x1",
-      "target": "cluster-d3c46030",
-      "targetHandle": "in-cluster-d3c46030-in-x1-h2"
+      "target": "h2",
+      "targetHandle": "in-0"
     },
     {
       "id": "x2-h2",
       "source": "x2",
-      "target": "cluster-d3c46030",
-      "targetHandle": "in-cluster-d3c46030-in-x2-h2"
+      "target": "h2",
+      "targetHandle": "in-1"
     },
     {
       "id": "x1-h3",
@@ -190,17 +95,21 @@
       "targetHandle": "in-1"
     },
     {
+      "id": "y-out",
+      "source": "y",
+      "target": "out",
+      "targetHandle": "in"
+    },
+    {
       "id": "h1-y",
-      "source": "cluster-d3c46030",
+      "source": "h1",
       "target": "y",
-      "sourceHandle": "out-cluster-d3c46030-out-h1-y",
       "targetHandle": "in-0"
     },
     {
       "id": "h2-y",
-      "source": "cluster-d3c46030",
+      "source": "h2",
       "target": "y",
-      "sourceHandle": "out-cluster-d3c46030-out-h2-y",
       "targetHandle": "in-1"
     },
     {
@@ -208,12 +117,6 @@
       "source": "h3",
       "target": "y",
       "targetHandle": "in-2"
-    },
-    {
-      "id": "y-out",
-      "source": "y",
-      "target": "out",
-      "targetHandle": "in"
     }
   ]
 }

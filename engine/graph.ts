@@ -140,7 +140,6 @@ function planLevel(graph: GraphRecord, host: Host, modules: readonly string[]): 
     const src = plans.get(edge.source);
     const dst = plans.get(edge.target);
     if (!src || !dst) throw new Fault('document.invalid', `连线 ${edge.id} 连到了不存在的节点`);
-    if (src.kind?.role === 'note' || dst.kind?.role === 'note') continue;
     if (dst.fault) continue;
     const input = inputOf(dst.shape.ports, edge.targetHandle);
     if (input instanceof Fault) {
@@ -189,7 +188,6 @@ function layersOfLevel(plans: Map<string, Plan>, edges: EdgeRecord[]): string[][
     rank.set(id, 0);
   }
   for (const edge of edges) {
-    if (plans.get(edge.source)?.kind?.role === 'note' || plans.get(edge.target)?.kind?.role === 'note') continue;
     pending.set(edge.target, (pending.get(edge.target) ?? 0) + 1);
     after.get(edge.source)?.push(edge.target);
   }
@@ -211,7 +209,6 @@ function layersOfLevel(plans: Map<string, Plan>, edges: EdgeRecord[]): string[][
   const layers: string[][] = [];
   let current = -1;
   for (const id of order) {
-    if (plans.get(id)?.kind?.role === 'note') continue;
     const r = rank.get(id) ?? 0;
     if (r !== current) {
       layers.push([]);
@@ -233,9 +230,7 @@ export function layersOf(graph: GraphRecord): Map<string, number> {
     pending.set(node.id, 0);
     after.set(node.id, []);
   }
-  const notes = new Set(graph.nodes.filter((n) => n.type === 'note').map((n) => n.id));
   for (const edge of graph.edges) {
-    if (notes.has(edge.source) || notes.has(edge.target)) continue;
     if (!pending.has(edge.target) || !after.has(edge.source)) continue;
     pending.set(edge.target, (pending.get(edge.target) ?? 0) + 1);
     after.get(edge.source)?.push(edge.target);
@@ -281,7 +276,7 @@ async function runNode(plan: Plan, scope: Scope): Promise<void> {
 function tryReuseNode(plan: Plan, scope: Scope): boolean {
   const base = scope.base;
   const kind = plan.kind;
-  if (!base || !kind || kind.role === 'note' || plan.fault) return false;
+  if (!base || !kind || plan.fault) return false;
   if (kind.role === 'testInput' && (scope.mode !== 'test' || scope.path.length > 0)) return false;
 
   const id = plan.node.id;
@@ -355,7 +350,6 @@ function reusePort(scope: Scope, id: string, key: string, prev: Result, time: nu
 async function settle(plan: Plan, scope: Scope): Promise<void> {
   const id = plan.node.id;
   const kind = plan.kind;
-  if (kind?.role === 'note') return;
   if (!kind || plan.fault) {
     record(scope, id, failure(scope.path, id, plan.fault ?? new Fault('node.unknown_kind', '未知的节点类型'), scope.origin));
     return;

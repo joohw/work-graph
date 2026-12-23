@@ -1,0 +1,16 @@
+[
+  {
+    "expected": "deepseek-v4.1-flash\nglm-5.3\nkimi-k3",
+    "name": "多行输入规范化并保留顺序",
+    "data": {
+      "value": " deepseek-v4.1-flash \n\nglm-5.3\nkimi-k3\n"
+    }
+  },
+  {
+    "expected": "",
+    "name": "空输入返回空字符串",
+    "data": {
+      "value": "  \n  "
+    }
+  }
+]

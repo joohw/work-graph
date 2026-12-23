@@ -1,3 +1,4 @@
+import type { KindSpec } from '../../engine/registry';
 import type { GraphRecord } from '../../engine/types';
 import type { GraphDocument } from '../graph/store';
 import type { LayoutDocument } from '../graph/layoutFile';
@@ -50,7 +51,13 @@ function postJson(url: string, payload: unknown): RequestInit {
   };
 }
 
-export const getProject = () => request<ProjectState>('/api/project');
+function withProject(url: string, project?: string | null): string {
+  if (!project) return url;
+  const sep = url.includes('?') ? '&' : '?';
+  return `${url}${sep}project=${encodeURIComponent(project)}`;
+}
+
+export const getProject = (project?: string | null) => request<ProjectState>(withProject('/api/project', project));
 
 export const examplePath = (name: string) =>
   request<{ path: string }>(`/api/example?name=${encodeURIComponent(name)}`);
@@ -58,22 +65,45 @@ export const examplePath = (name: string) =>
 export const openProject = (path: string) =>
   request<ProjectState>('/api/project/open', postJson('/api/project/open', { path }));
 
-export const closeProject = () => request<ProjectState>('/api/project/close', { method: 'POST' });
+export const closeProject = (project?: string | null) =>
+  request<ProjectState>('/api/project/close', project ? postJson('/api/project/close', { project }) : { method: 'POST' });
 
 export const pickFolder = () => request<{ path: string | null }>('/api/project/pick', { method: 'POST' });
 
-export const readGraph = (path: string) =>
-  request<GraphFile>(`/api/project/graph?path=${encodeURIComponent(path)}`);
+export const readGraph = (path: string, project?: string | null) =>
+  request<GraphFile>(withProject(`/api/project/graph?path=${encodeURIComponent(path)}`, project));
 
-// `project` is the folder the graph belongs to. The backend writes only while that folder is still the open one.
 export const saveGraph = (project: string, path: string, document: GraphDocument, layout?: LayoutDocument) =>
   request<{ saved: boolean }>('/api/project/graph', postJson('/api/project/graph', { project, path, document, layout }));
 
-export const deleteGraph = (path: string) =>
-  request<{ deleted: boolean }>(`/api/project/graph?path=${encodeURIComponent(path)}`, {
+export const deleteGraph = (path: string, project?: string | null) =>
+  request<{ deleted: boolean }>(withProject(`/api/project/graph?path=${encodeURIComponent(path)}`, project), {
     method: 'DELETE',
   });
 
-export const getInterfaces = () => request<{ graphs: GraphInterface[] }>('/api/project/interfaces');
+export interface ProjectKindInfo {
+  type: string;
+  dir: string;
+  version: number | string;
+  hash: string;
+  hasCompute: boolean;
+  hasView: boolean;
+  hasTests: boolean;
+  viewUrl?: string;
+  timeoutMs: number;
+  compileError?: { dir: string; type?: string; code: string; message: string; line?: number };
+}
 
-export const getProjectGraphs = () => request<{ graphs: Record<string, GraphRecord> }>('/api/project/graphs');
+export interface KindsResponse {
+  kinds: KindSpec[];
+  projectKinds: ProjectKindInfo[];
+  errors: Array<{ dir: string; type?: string; code: string; message: string; line?: number }>;
+}
+
+export const getInterfaces = (project?: string | null) =>
+  request<{ graphs: GraphInterface[] }>(withProject('/api/project/interfaces', project));
+
+export const getProjectGraphs = (project?: string | null) =>
+  request<{ graphs: Record<string, GraphRecord> }>(withProject('/api/project/graphs', project));
+
+export const getKinds = (project?: string | null) => request<KindsResponse>(withProject('/api/kinds', project));

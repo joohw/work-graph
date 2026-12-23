@@ -4,7 +4,8 @@ import { BOUNDARY_IN } from './graph/boundary';
 import { PixelIcon } from './calc/PixelIcon';
 import { CalcContext } from './calc/context';
 import { NodeElapsed, NodeError, RunningBadge } from './calc/CalcNodes';
-import { NOTE_HANDLE, TEST_HANDLE, displayValue } from './calc/calc';
+import { PortHandle } from './calc/PortHandle';
+import { TEST_HANDLE, displayValue } from './calc/calc';
 
 // 入口 (entry) or 出口 (exit), as a placeholder where it sits in its graph. An entry has only an output handle, plus a
 // hidden handle where a test input's dashed binding lands. An exit has only an input handle and shows the value it got
@@ -17,7 +18,7 @@ export function BoundaryNode({ id, type, data }: NodeProps) {
   const fallback = isEntry ? '入口' : '出口';
   const label = (data as { label?: string }).label || fallback;
   // A result belongs to this exit only while a wire feeds it; a disconnected exit must not keep stale data.
-  const wired = useEdges().some((edge) => edge.target === id && edge.targetHandle !== NOTE_HANDLE);
+  const wired = useEdges().some((edge) => edge.target === id);
   const out = !isEntry && wired ? values[id] : undefined;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(label);
@@ -76,11 +77,11 @@ export function BoundaryNode({ id, type, data }: NodeProps) {
       <NodeElapsed id={id} />
       {isEntry ? (
         <>
-          <Handle type="source" position={Position.Right} />
+          <PortHandle nodeId={id} nodeType={type} type="source" position={Position.Right} portLabel={label} portType="any" />
           <Handle id={TEST_HANDLE} type="target" position={Position.Left} isConnectable={false} className="test-handle" />
         </>
       ) : (
-        <Handle id="in" type="target" position={Position.Left} />
+        <PortHandle nodeId={id} nodeType={type} id="in" type="target" position={Position.Left} portLabel={label} portType="any" />
       )}
       {!isEntry && out !== undefined && <output className="calc-output boundary-value">{displayValue(out)}</output>}
       <NodeError id={id} />

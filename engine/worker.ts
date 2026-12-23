@@ -121,7 +121,7 @@ export function runWorkerTask(task: WorkerTask, options: WorkerRunOptions = {}):
     const logs: WorkerLogEntry[] = [];
     let settled = false;
     let buffer = '';
-    const child = spawn(process.execPath, [HOST], {
+    const child = spawn(process.execPath, ['--enable-source-maps', HOST], {
       stdio: ['pipe', 'pipe', 'ignore'],
       ...(options.cwd ? { cwd: options.cwd } : {}),
       env: options.env ? { ...process.env, ...options.env } : process.env,

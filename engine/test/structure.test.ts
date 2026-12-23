@@ -102,37 +102,3 @@ test('ungrouping something that is not a cluster is refused', () => {
   assert.ok(refused instanceof Fault);
   assert.equal(refused.code, 'node.not_found');
 });
-
-
-test('note links do not create cluster boundary ports and do not block ungrouping an annotated cluster', () => {
-  const withNotes: GraphRecord = {
-    nodes: [
-      ...chain.nodes,
-      node('noteOuter', 'note', { text: '外部注释' }, -100, 0),
-      node('noteInner', 'note', { text: '内部注释' }, 200, -50),
-    ],
-    edges: [
-      ...chain.edges,
-      wire('en1', 'noteOuter', 's1', 'note', 'note'),
-      wire('en2', 'noteInner', 's2', 'note', 'note'),
-    ],
-  };
-  const grouped = groupNodes(withNotes, ['s1', 's2', 'noteInner'], { clusterId: 'c1', label: 'Cluster' });
-  assert.ok(!(grouped instanceof Fault));
-  const cluster = grouped.nodes.find((n) => n.id === 'c1');
-  const inner = (cluster?.data as { graph: GraphRecord }).graph;
-  assert.equal(inner.edges.some((e) => e.id === 'en2'), true, 'inner note link stays inside the cluster');
-  assert.equal(
-    inner.nodes.some((n) => n.id.includes('en1')),
-    false,
-    'crossing note link does not create a boundary port',
-  );
-
-  const annotatedCluster: GraphRecord = {
-    nodes: grouped.nodes,
-    edges: [...grouped.edges, wire('en3', 'noteOuter', 'c1', 'note', 'note')],
-  };
-  const restored = ungroupNode(annotatedCluster, 'c1');
-  assert.ok(!(restored instanceof Fault));
-  assert.equal(restored.edges.some((e) => e.id === 'en2'), true);
-});

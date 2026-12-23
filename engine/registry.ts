@@ -5,7 +5,7 @@ export type Data = Record<string, unknown>;
 
 // What a kind does in a run. Compute kinds have ports and a compute function. The other roles are handled by the
 // graph runner: a load node has one output per key, a block runs an inner graph, boundary nodes are its ports.
-export type Role = 'compute' | 'connector' | 'load' | 'block' | 'boundaryIn' | 'boundaryOut' | 'testInput' | 'note' | 'preview';
+export type Role = 'compute' | 'connector' | 'load' | 'block' | 'boundaryIn' | 'boundaryOut' | 'testInput' | 'preview';
 
 export interface InputSpec {
   id: string;
@@ -24,11 +24,45 @@ export interface ConnectorSpec {
   secretRefs?: string[];
 }
 
+export interface SelectOption {
+  value: string;
+  label?: string;
+}
+
+export type ControlOption = string | SelectOption;
+
+// Declarative UI controls rendered inside the fixed node shell (Tier 1 + fallback editors).
+export type NodeControlSpec =
+  | { type: 'number'; field: string; label?: string; min?: number; max?: number; step?: number; small?: boolean }
+  | { type: 'slider'; field: string; label?: string; min: number; max: number; step?: number; unit?: string }
+  | { type: 'segmented'; field: string; label?: string; options: ControlOption[] }
+  | { type: 'select'; field: string; label?: string; placeholder?: string; options: ControlOption[] }
+  | { type: 'text'; field: string; label?: string; placeholder?: string }
+  | { type: 'textarea'; field: string; label?: string; placeholder?: string; rows?: number }
+  | { type: 'checkbox'; field: string; label?: string }
+  | { type: 'output'; label?: string; format?: 'value' | 'text' | 'markdown' | 'html' }
+  | { type: 'markdown'; field?: string; label?: string; content?: string }
+  | { type: 'html'; field?: string; label?: string; content?: string }
+  | { type: 'json'; field?: string; label?: string };
+
+export interface NodeUISpec {
+  controls?: NodeControlSpec[];
+  showOutput?: boolean;
+  width?: 'default' | 'wide';
+}
+
 export interface KindSpec {
   type: string;
+  // Optional version and content hash for project-defined dynamic kinds.
+  version?: number | string;
+  hash?: string;
   // Name shown in the add-node menu.
   label: string;
   role: Role;
+  // Optional 7x7 pixel art rows ('#' for lit pixels) used in the node title and menu.
+  icon?: string[];
+  // Optional declarative UI specification for the node's content area inside NodeShell.
+  ui?: NodeUISpec;
   // Fixed input ports, in order.
   inputs: InputSpec[];
   // Type of the numbered inputs `in-0`, `in-1`, ...: each wire into them is one argument, in port order.
@@ -123,13 +157,6 @@ export const SYSTEM_KINDS: KindSpec[] = [
     inputs: [{ id: 'in', type: 'text' }],
     defaultData: { label: '预览', format: 'markdown' },
     compute: (_data, [value]) => value,
-  },
-  {
-    type: 'note',
-    label: '注释',
-    role: 'note',
-    inputs: [],
-    defaultData: { text: '' },
   },
   {
     type: 'graphRef',

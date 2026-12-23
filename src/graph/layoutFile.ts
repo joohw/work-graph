@@ -1,6 +1,5 @@
 import type { Edge, Node } from '@xyflow/react';
 import { layeredLayout, type Point } from '../../engine/layout';
-import { isNoteWire } from '../calc/calc';
 import type { GraphDocument } from './store';
 
 // Where each node sits on the canvas. It is a view of the graph, kept in its own file next to the graph file, so that
@@ -87,7 +86,7 @@ function placeLevel(nodes: Node[], edges: Edge[], layout: Map<string, Point>): N
   const right = xs.length > 0 ? Math.max(...xs) + UNPLACED_CELL.width : 0;
   const top = ys.length > 0 ? Math.min(...ys) : 0;
   const positions = new Map(known);
-  const links = edges.filter((e) => !isNoteWire(nodes, e)).map((e) => ({ source: e.source, target: e.target }));
+  const links = edges.map((e) => ({ source: e.source, target: e.target }));
   const cells = layeredLayout(
     unplaced.map((node) => ({ id: node.id, x: 0, y: 0, ...UNPLACED_CELL })),
     links,

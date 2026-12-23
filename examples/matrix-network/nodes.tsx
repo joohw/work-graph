@@ -1,10 +1,9 @@
 import { useContext } from 'react';
-import { Handle, Position, type NodeProps } from '@xyflow/react';
+import { type NodeProps } from '@xyflow/react';
 import { displayValue } from '../../src/calc/calc';
 import { CalcContext } from '../../src/calc/context';
-import { PixelArt } from '../../src/calc/PixelIcon';
 import { NodeSelect } from '../../src/calc/NodeSelect';
-import { InputHandles, NodeElapsed, NodeError, RunningBadge } from '../../src/calc/CalcNodes';
+import { NodeShell } from '../../src/calc/NodeShell';
 
 const ICON_MATRIX = ['.......', '##...##', '##...##', '.......', '##...##', '##...##', '.......'];
 const ICON_TRANSPOSE = ['#######', '...#...', '...#...', '...#...', '...#...', '...#...', '.......'];
@@ -26,18 +25,10 @@ interface ActivateData {
 
 // 矩阵: a matrix typed as rows separated by ';', elements by spaces or commas.
 export function CalcMatrixNode({ id, data }: NodeProps) {
-  const { values, running, updateNode } = useContext(CalcContext);
+  const { values, updateNode } = useContext(CalcContext);
   const d = data as Partial<MatrixData>;
-  const out = values[id];
-  const isRunning = running.has(id);
   return (
-    <div className={`calc-node${isRunning ? ' running' : ''}`} aria-busy={isRunning}>
-      <span className="calc-title">
-        <PixelArt rows={ICON_MATRIX} />
-        {d.label ?? '矩阵'}
-        <RunningBadge running={isRunning} />
-        <NodeElapsed id={id} />
-      </span>
+    <NodeShell id={id} type="calcMatrix" data={(data ?? {}) as Record<string, unknown>} title="矩阵" icon={ICON_MATRIX}>
       <input
         className="nodrag calc-input"
         spellCheck={false}
@@ -45,31 +36,15 @@ export function CalcMatrixNode({ id, data }: NodeProps) {
         value={d.text ?? ''}
         onChange={(e) => updateNode(id, { text: e.target.value })}
       />
-      <output className="calc-output">{displayValue(out)}</output>
-      <Handle type="source" position={Position.Right} />
-      <NodeError id={id} />
-    </div>
+      <output className="calc-output">{displayValue(values[id])}</output>
+    </NodeShell>
   );
 }
 
 // 转置: the transpose of its single matrix input.
-export function CalcTransposeNode({ id }: NodeProps) {
-  const { values, running } = useContext(CalcContext);
-  const out = values[id];
-  const isRunning = running.has(id);
+export function CalcTransposeNode({ id, data }: NodeProps) {
   return (
-    <div className={`calc-node${isRunning ? ' running' : ''}`} aria-busy={isRunning}>
-      <Handle id="in" type="target" position={Position.Left} />
-      <span className="calc-title">
-        <PixelArt rows={ICON_TRANSPOSE} />
-        转置
-        <RunningBadge running={isRunning} />
-        <NodeElapsed id={id} />
-      </span>
-      <output className="calc-output">{displayValue(out)}</output>
-      <Handle type="source" position={Position.Right} />
-      <NodeError id={id} />
-    </div>
+    <NodeShell id={id} type="calcTranspose" data={(data ?? {}) as Record<string, unknown>} title="转置" icon={ICON_TRANSPOSE} showOutput />
   );
 }
 
@@ -77,71 +52,32 @@ const ACTIVATION_OPTIONS: ActivationName[] = ['sigmoid', 'relu', 'tanh', 'softma
 
 // 激活: applies a function to every element of its input, a number or a matrix.
 export function CalcActivateNode({ id, data }: NodeProps) {
-  const { values, running, updateNode } = useContext(CalcContext);
+  const { values, updateNode } = useContext(CalcContext);
   const d = data as Partial<ActivateData>;
-  const out = values[id];
-  const isRunning = running.has(id);
   return (
-    <div className={`calc-node${isRunning ? ' running' : ''}`} aria-busy={isRunning}>
-      <Handle id="in" type="target" position={Position.Left} />
-      <span className="calc-title">
-        <PixelArt rows={ICON_ACTIVATE} />
-        激活函数
-        <RunningBadge running={isRunning} />
-        <NodeElapsed id={id} />
-      </span>
+    <NodeShell id={id} type="calcActivate" data={(data ?? {}) as Record<string, unknown>} title="激活函数" icon={ICON_ACTIVATE}>
       <NodeSelect
         label="函数"
         value={d.fn ?? 'sigmoid'}
         options={ACTIVATION_OPTIONS.map((f) => ({ value: f, label: f }))}
         onChange={(fn) => updateNode(id, { fn: fn as ActivationName })}
       />
-      <output className="calc-output">{displayValue(out)}</output>
-      <Handle type="source" position={Position.Right} />
-      <NodeError id={id} />
-    </div>
+      <output className="calc-output">{displayValue(values[id])}</output>
+    </NodeShell>
   );
 }
 
 // 矩阵乘: A × B, where A is the first input and B the second.
-export function CalcMatMulNode({ id }: NodeProps) {
-  const { values, running } = useContext(CalcContext);
-  const out = values[id];
-  const isRunning = running.has(id);
+export function CalcMatMulNode({ id, data }: NodeProps) {
   return (
-    <div className={`calc-node${isRunning ? ' running' : ''}`} aria-busy={isRunning}>
-      <InputHandles id={id} nodeType="calcMatMul" />
-      <span className="calc-title">
-        <PixelArt rows={ICON_MATMUL} />
-        矩阵乘 · A×B
-        <RunningBadge running={isRunning} />
-        <NodeElapsed id={id} />
-      </span>
-      <output className="calc-output">{displayValue(out)}</output>
-      <Handle type="source" position={Position.Right} />
-      <NodeError id={id} />
-    </div>
+    <NodeShell id={id} type="calcMatMul" data={(data ?? {}) as Record<string, unknown>} title="矩阵乘 · A×B" icon={ICON_MATMUL} showOutput />
   );
 }
 
 // 矩阵加: the element-wise sum of all connected matrices.
-export function CalcMatAddNode({ id }: NodeProps) {
-  const { values, running } = useContext(CalcContext);
-  const out = values[id];
-  const isRunning = running.has(id);
+export function CalcMatAddNode({ id, data }: NodeProps) {
   return (
-    <div className={`calc-node${isRunning ? ' running' : ''}`} aria-busy={isRunning}>
-      <InputHandles id={id} nodeType="calcMatAdd" />
-      <span className="calc-title">
-        <PixelArt rows={ICON_MATADD} />
-        矩阵加
-        <RunningBadge running={isRunning} />
-        <NodeElapsed id={id} />
-      </span>
-      <output className="calc-output">{displayValue(out)}</output>
-      <Handle type="source" position={Position.Right} />
-      <NodeError id={id} />
-    </div>
+    <NodeShell id={id} type="calcMatAdd" data={(data ?? {}) as Record<string, unknown>} title="矩阵加" icon={ICON_MATADD} showOutput />
   );
 }
 

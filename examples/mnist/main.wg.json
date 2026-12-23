@@ -20,23 +20,6 @@
       }
     },
     {
-      "id": "mm1",
-      "type": "calcMatMul",
-      "data": {}
-    },
-    {
-      "id": "add1",
-      "type": "calcMatAdd",
-      "data": {}
-    },
-    {
-      "id": "relu",
-      "type": "calcActivate",
-      "data": {
-        "fn": "relu"
-      }
-    },
-    {
       "id": "lW2",
       "type": "calcLoad",
       "data": {
@@ -52,16 +35,6 @@
           }
         ]
       }
-    },
-    {
-      "id": "mm2",
-      "type": "calcMatMul",
-      "data": {}
-    },
-    {
-      "id": "add2",
-      "type": "calcMatAdd",
-      "data": {}
     },
     {
       "id": "sm",
@@ -868,6 +841,107 @@
       },
       "sourcePosition": "right",
       "targetPosition": "left"
+    },
+    {
+      "id": "mm1",
+      "type": "calcMatMul",
+      "data": {}
+    },
+    {
+      "id": "add1",
+      "type": "calcMatAdd",
+      "data": {}
+    },
+    {
+      "id": "relu",
+      "type": "calcActivate",
+      "data": {
+        "fn": "relu"
+      }
+    },
+    {
+      "id": "cluster-84a99bff",
+      "type": "cluster",
+      "data": {
+        "label": "Cluster",
+        "graph": {
+          "nodes": [
+            {
+              "id": "mm2",
+              "type": "calcMatMul",
+              "data": {}
+            },
+            {
+              "id": "add2",
+              "type": "calcMatAdd",
+              "data": {}
+            },
+            {
+              "id": "cluster-84a99bff-in-lW2-mm2",
+              "type": "boundaryIn",
+              "data": {
+                "label": "",
+                "type": "any"
+              }
+            },
+            {
+              "id": "cluster-84a99bff-in-lb2-add2",
+              "type": "boundaryIn",
+              "data": {
+                "label": "",
+                "type": "any"
+              }
+            },
+            {
+              "id": "cluster-84a99bff-out-add2-sm",
+              "type": "boundaryOut",
+              "data": {
+                "label": "",
+                "type": "any"
+              }
+            },
+            {
+              "id": "cluster-84a99bff-in-relu-mm2",
+              "type": "boundaryIn",
+              "data": {
+                "label": "",
+                "type": "any"
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "lW2-mm2-inner",
+              "source": "cluster-84a99bff-in-lW2-mm2",
+              "target": "mm2",
+              "targetHandle": "b"
+            },
+            {
+              "id": "lb2-add2-inner",
+              "source": "cluster-84a99bff-in-lb2-add2",
+              "target": "add2",
+              "targetHandle": "in-1"
+            },
+            {
+              "id": "add2-sm-inner",
+              "source": "add2",
+              "target": "cluster-84a99bff-out-add2-sm"
+            },
+            {
+              "id": "relu-mm2-inner",
+              "source": "cluster-84a99bff-in-relu-mm2",
+              "target": "mm2",
+              "targetHandle": "a"
+            },
+            {
+              "id": "mm2-add2",
+              "source": "mm2",
+              "target": "add2",
+              "targetHandle": "in-0"
+            }
+          ]
+        }
+      }
     }
   ],
   "edges": [
@@ -879,12 +953,6 @@
       "targetHandle": "b"
     },
     {
-      "id": "mm1-add1",
-      "source": "mm1",
-      "target": "add1",
-      "targetHandle": "in-0"
-    },
-    {
       "id": "lb1-add1",
       "source": "lW1",
       "target": "add1",
@@ -892,41 +960,24 @@
       "targetHandle": "in-1"
     },
     {
-      "id": "add1-relu",
-      "source": "add1",
-      "target": "relu",
-      "targetHandle": "in"
-    },
-    {
-      "id": "relu-mm2",
-      "source": "relu",
-      "target": "mm2",
-      "targetHandle": "a"
-    },
-    {
       "id": "lW2-mm2",
       "source": "lW2",
-      "target": "mm2",
+      "target": "cluster-84a99bff",
       "sourceHandle": "W2",
-      "targetHandle": "b"
-    },
-    {
-      "id": "mm2-add2",
-      "source": "mm2",
-      "target": "add2",
-      "targetHandle": "in-0"
+      "targetHandle": "in-cluster-84a99bff-in-lW2-mm2"
     },
     {
       "id": "lb2-add2",
       "source": "lW2",
-      "target": "add2",
+      "target": "cluster-84a99bff",
       "sourceHandle": "b2",
-      "targetHandle": "in-1"
+      "targetHandle": "in-cluster-84a99bff-in-lb2-add2"
     },
     {
       "id": "add2-sm",
-      "source": "add2",
+      "source": "cluster-84a99bff",
       "target": "sm",
+      "sourceHandle": "out-cluster-84a99bff-out-add2-sm",
       "targetHandle": "in"
     },
     {
@@ -940,6 +991,24 @@
       "source": "calcDraw-0a9e7ac7",
       "target": "mm1",
       "targetHandle": "a"
+    },
+    {
+      "id": "mm1-add1",
+      "source": "mm1",
+      "target": "add1",
+      "targetHandle": "in-0"
+    },
+    {
+      "id": "add1-relu",
+      "source": "add1",
+      "target": "relu",
+      "targetHandle": "in"
+    },
+    {
+      "id": "relu-mm2",
+      "source": "relu",
+      "target": "cluster-84a99bff",
+      "targetHandle": "in-cluster-84a99bff-in-relu-mm2"
     }
   ]
 }

@@ -13,7 +13,9 @@ import { examplePath } from './examples';
 import { ProcessConnectorRuntime } from './connector';
 import { toRunResult } from './evaluate';
 import { runProgress } from './progress';
-import { host, listWeightFiles } from './host';
+import { clearProjectKinds, host, hostFor, listWeightFiles, projectKinds, projectKindsFor, reloadProjectKinds } from './host';
+import { serializeKind } from './kinds';
+import { createMcpHandler } from './mcp';
 import { FileRunStore } from './runStore';
 import {
   closeProject,
@@ -33,6 +35,7 @@ import {
 // Local calculation backend. The browser sends the graph to POST /api/run (or /api/test); the Vite dev server proxies /api here.
 // It also owns the project folder: which folder is open, its graph files, and file watching for other windows.
 const PORT = Number(process.env.PORT ?? 55554);
+const HOST = process.env.HOST ?? '0.0.0.0';
 const MAX_BODY_BYTES = 20 * 1024 * 1024;
 const DATA_DIR = process.env.WORK_GRAPH_DATA_DIR
   ? path.resolve(process.env.WORK_GRAPH_DATA_DIR)
@@ -42,6 +45,13 @@ const runs = new RunManager({
   store: new FileRunStore(path.join(DATA_DIR, 'runs')),
   host,
   connector: new ProcessConnectorRuntime(),
+});
+
+const handleMcp = createMcpHandler({
+  runs,
+  host,
+  projectKinds,
+  reloadKinds: reloadProjectKinds,
 });
 
 function send(res: ServerResponse, status: number, body: unknown) {
@@ -99,8 +109,30 @@ function faultStatus(err: unknown): number {
   return 400;
 }
 
-async function runToResult(mode: RunMode, graph: GraphRecord) {
-  const started = await runs.start(mode, graph);
+function projectOfUrl(url: URL): string | undefined {
+  const p = url.searchParams.get('project');
+  return p && p.trim() ? p.trim() : undefined;
+}
+
+function projectOfBody(body: unknown): string | undefined {
+  if (typeof body !== 'object' || body === null) return undefined;
+  const raw = (body as { project?: unknown }).project;
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : undefined;
+}
+
+async function ensureHostFor(project?: string): Promise<ReturnType<typeof hostFor>> {
+  if (!project) return host;
+  const state = projectState(project);
+  const registry = projectKindsFor(state.path);
+  if (registry.current().projectPath !== state.path) {
+    await reloadProjectKinds(state.path);
+  }
+  return hostFor(state.path);
+}
+
+async function runToResult(mode: RunMode, graph: GraphRecord, project?: string) {
+  const runHost = await ensureHostFor(project);
+  const started = await runs.start(mode, graph, { host: runHost });
   const done = await runs.wait(started.id);
   if (!done) throw new Error('运行记录丢失');
   const hasNodes = done.report && Object.keys(done.report.nodes).length > 0;
@@ -180,9 +212,21 @@ async function followRunEvents(req: IncomingMessage, res: ServerResponse, id: st
 await runs.recover();
 
 const server = createServer(async (req, res) => {
+  res.setHeader('access-control-allow-origin', '*');
+  res.setHeader('access-control-allow-methods', 'GET, POST, DELETE, OPTIONS');
+  res.setHeader('access-control-allow-headers', 'content-type, mcp-session-id, last-event-id');
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
   const url = new URL(req.url ?? '/', 'http://127.0.0.1');
   const route = url.pathname;
   try {
+    if (route === '/mcp') {
+      await handleMcp(req, res, () => readJson(req));
+      return;
+    }
     if (req.method === 'GET' && route === '/api/runs') {
       send(res, 200, { runs: await runs.list() });
       return;
@@ -194,6 +238,7 @@ const server = createServer(async (req, res) => {
         graph?: unknown;
         paused?: unknown;
         baseRunId?: unknown;
+        project?: unknown;
       } | null;
       if (body?.mode !== undefined && body.mode !== 'play' && body.mode !== 'test') {
         send(res, 400, { error: 'mode 只能是 play 或 test' });
@@ -209,9 +254,11 @@ const server = createServer(async (req, res) => {
         return;
       }
       const baseRunId = typeof body?.baseRunId === 'string' && body.baseRunId ? body.baseRunId : undefined;
+      const runHost = await ensureHostFor(projectOfBody(body));
       send(res, 200, {
         run: await runs.start(body?.mode === 'test' ? 'test' : 'play', graph, {
           paused: body?.paused === true,
+          host: runHost,
           ...(baseRunId ? { baseRunId } : {}),
         }),
       });
@@ -267,6 +314,7 @@ const server = createServer(async (req, res) => {
         return;
       }
       if (req.method === 'POST' && action) {
+        const retryHost = action === 'retry' ? await ensureHostFor(projectOfUrl(url)) : undefined;
         const run =
           action === 'pause'
             ? await runs.pause(id)
@@ -278,24 +326,75 @@ const server = createServer(async (req, res) => {
                   ? await runs.stepLayer(id)
                   : action === 'stop'
                     ? await runs.stop(id)
-                    : await runs.retry(id);
+                    : await runs.retry(id, retryHost);
         send(res, 200, { run });
         return;
       }
     }
 
     if (req.method === 'GET' && route === '/api/weights') {
-      send(res, 200, { files: listWeightFiles() });
+      const project = projectOfUrl(url);
+      send(res, 200, { files: listWeightFiles(project) });
+      return;
+    }
+
+    if (req.method === 'GET' && route === '/api/kinds') {
+      const project = projectOfUrl(url);
+      const runHost = await ensureHostFor(project);
+      const snap = projectKindsFor(project).current();
+      send(res, 200, {
+        kinds: runHost.kinds.map(serializeKind),
+        projectKinds: snap.entries.map((e) => e.info),
+        errors: snap.errors,
+      });
+      return;
+    }
+
+    const kindViewRoute = /^\/api\/kinds\/([^/]+)\/view\.js$/.exec(route);
+    if (req.method === 'GET' && kindViewRoute) {
+      const type = decodeURIComponent(kindViewRoute[1]);
+      const project = projectOfUrl(url);
+      await ensureHostFor(project);
+      const { hash, code } = await projectKindsFor(project).compiledView(type);
+      res.writeHead(200, {
+        'content-type': 'application/javascript; charset=utf-8',
+        'cache-control': url.searchParams.get('v') === hash ? 'public, max-age=31536000, immutable' : 'no-cache',
+      });
+      res.end(code);
+      return;
+    }
+
+    const kindTestRoute = /^\/api\/kinds\/([^/]+)\/test$/.exec(route);
+    if (req.method === 'POST' && kindTestRoute) {
+      const type = decodeURIComponent(kindTestRoute[1]);
+      const project = projectOfUrl(url);
+      await ensureHostFor(project);
+      const rawBody = await readBody(req);
+      let cases: unknown;
+      if (rawBody.trim() !== '') {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(rawBody);
+        } catch {
+          send(res, 400, { error: '请求体不是有效的 JSON' });
+          return;
+        }
+        if (typeof parsed === 'object' && parsed !== null && 'cases' in parsed) {
+          cases = (parsed as { cases: unknown }).cases;
+        }
+      }
+      send(res, 200, await projectKindsFor(project).testKind(type, cases));
       return;
     }
 
     if (req.method === 'GET' && route === '/api/project') {
-      send(res, 200, projectState());
+      send(res, 200, projectState(projectOfUrl(url)));
       return;
     }
 
     // Server-sent events: tells the browser when a graph file changed on disk.
     if (req.method === 'GET' && route === '/api/project/events') {
+      const project = projectOfUrl(url);
       res.writeHead(200, {
         'content-type': 'text/event-stream',
         'cache-control': 'no-cache',
@@ -303,7 +402,7 @@ const server = createServer(async (req, res) => {
       });
       res.write('retry: 2000\n\n');
       const ping = setInterval(() => res.write(': ping\n\n'), 30_000);
-      const off = onProjectChange((changed) => res.write(`data: ${changed}\n\n`));
+      const off = onProjectChange((changed) => res.write(`data: ${changed}\n\n`), project);
       req.on('close', () => {
         clearInterval(ping);
         off();
@@ -318,7 +417,9 @@ const server = createServer(async (req, res) => {
         send(res, 400, { error: '缺少文件夹路径' });
         return;
       }
-      send(res, 200, openProject(dir));
+      const state = openProject(dir);
+      await reloadProjectKinds(state.path);
+      send(res, 200, state);
       return;
     }
 
@@ -329,7 +430,19 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && route === '/api/project/close') {
-      closeProject();
+      const rawBody = await readBody(req);
+      let target: string | undefined;
+      if (rawBody.trim() !== '') {
+        try {
+          target = projectOfBody(JSON.parse(rawBody));
+        } catch {
+          send(res, 400, { error: '请求体不是有效的 JSON' });
+          return;
+        }
+      }
+      const closing = target ? projectDir(target) : projectDir();
+      closeProject(target);
+      clearProjectKinds(closing);
       send(res, 200, projectState());
       return;
     }
@@ -341,17 +454,18 @@ const server = createServer(async (req, res) => {
 
     if (req.method === 'GET' && route === '/api/project/graph') {
       const graphPath = requireGraphPath(url);
-      send(res, 200, { path: graphPath, document: readGraph(graphPath), layout: readLayout(graphPath) });
+      const project = projectOfUrl(url);
+      send(res, 200, { path: graphPath, document: readGraph(graphPath, project), layout: readLayout(graphPath, project) });
       return;
     }
 
     if (req.method === 'GET' && route === '/api/project/interfaces') {
-      send(res, 200, { graphs: listInterfaces() });
+      send(res, 200, { graphs: listInterfaces(projectOfUrl(url)) });
       return;
     }
 
     if (req.method === 'GET' && route === '/api/project/graphs') {
-      send(res, 200, { graphs: readAllGraphs() });
+      send(res, 200, { graphs: readAllGraphs(projectOfUrl(url)) });
       return;
     }
 
@@ -365,19 +479,19 @@ const server = createServer(async (req, res) => {
         send(res, 400, { error: '缺少 document' });
         return;
       }
-      // Another window may have opened another folder since this graph was loaded. Its graph must not land there.
-      if (body.project !== projectDir()) {
-        send(res, 409, { error: '项目已在别处切换，这次修改没有保存' });
+      const targetProject = projectOfBody(body) ?? projectDir() ?? undefined;
+      if (!targetProject) {
+        send(res, 409, { error: '没有打开项目文件夹' });
         return;
       }
-      saveGraph(body.path, body.document, body.layout);
+      saveGraph(body.path, body.document, body.layout, targetProject);
       send(res, 200, { saved: true, path: body.path });
       return;
     }
 
     if (req.method === 'DELETE' && route === '/api/project/graph') {
       const graphPath = requireGraphPath(url);
-      deleteGraph(graphPath);
+      deleteGraph(graphPath, projectOfUrl(url));
       send(res, 200, { deleted: true, path: graphPath });
       return;
     }
@@ -389,7 +503,7 @@ const server = createServer(async (req, res) => {
         send(res, 400, { error: '请求体不是有效的 work-graph 文档' });
         return;
       }
-      send(res, 200, await runToResult(route === '/api/test' ? 'test' : 'play', graph));
+      send(res, 200, await runToResult(route === '/api/test' ? 'test' : 'play', graph, projectOfUrl(url)));
       return;
     }
 
@@ -403,6 +517,6 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, '127.0.0.1', () => {
-  console.log(`work-graph server: http://127.0.0.1:${PORT}`);
+server.listen(PORT, HOST, () => {
+  console.log(`work-graph server: http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT} (bound ${HOST})`);
 });

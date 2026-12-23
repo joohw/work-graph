@@ -1,9 +1,10 @@
 import { useContext } from 'react';
-import { Handle, Position, type NodeProps } from '@xyflow/react';
+import { Position, type NodeProps } from '@xyflow/react';
 import { CalcContext } from './calc/context';
 import { displayValue, PREVIEW, type PreviewData, type PreviewFormat } from './calc/calc';
 import { NodeElapsed, NodeError, RunningBadge } from './calc/CalcNodes';
 import { PixelIcon } from './calc/PixelIcon';
+import { PortHandle } from './calc/PortHandle';
 import { isPreviewFormat, previewDocumentHtml } from './preview';
 
 // 预览: renders a text input as Markdown, plain text, or HTML. It is a sink node (no output handle) and uses a
@@ -18,7 +19,15 @@ export function PreviewNode({ id, data }: NodeProps) {
 
   return (
     <div className={`calc-node preview-node${isRunning ? ' running' : ''}`} aria-busy={isRunning}>
-      <Handle id="in" className="calc-slot" type="target" position={Position.Left} />
+      <PortHandle
+        nodeId={id}
+        nodeType={PREVIEW}
+        id="in"
+        type="target"
+        position={Position.Left}
+        portLabel="in"
+        portType="text"
+      />
       <div className="preview-head">
         <span className="calc-title">
           <PixelIcon kind={PREVIEW} />
