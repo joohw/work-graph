@@ -1,0 +1,15 @@
+{
+  "cases": [
+    {
+      "name": "rejects mismatched matrix dimensions",
+      "data": { "palette": "Neon", "alpha": 0.5 },
+      "inputs": [
+        [[0, 1], [1, 0]],
+        [[0, 1, 2], [2, 1, 0]]
+      ],
+      "expectError": {
+        "messageContains": "尺寸不一致"
+      }
+    }
+  ]
+}

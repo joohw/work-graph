@@ -1,0 +1,26 @@
+{
+  "format": "work-graph-layout",
+  "version": 1,
+  "positions": {
+    "artwork": {
+      "x": 1504,
+      "y": 0
+    },
+    "blur": {
+      "x": 792,
+      "y": 0
+    },
+    "render": {
+      "x": 1148,
+      "y": 0
+    },
+    "smooth": {
+      "x": 436,
+      "y": 0
+    },
+    "voter": {
+      "x": 80,
+      "y": 0
+    }
+  }
+}

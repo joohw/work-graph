@@ -1,0 +1,40 @@
+{
+  "type": "caBlur",
+  "version": 1,
+  "label": "高斯柔化",
+  "role": "compute",
+  "icon": [
+    "...#...",
+    "..###..",
+    ".#####.",
+    "#######",
+    ".#####.",
+    "..###..",
+    "...#..."
+  ],
+  "inputs": [
+    {
+      "id": "in",
+      "type": "matrix"
+    }
+  ],
+  "output": "matrix",
+  "timeoutMs": 15000,
+  "defaultData": {
+    "label": "高斯柔化",
+    "sigma": 0
+  },
+  "ui": {
+    "controls": [
+      {
+        "type": "slider",
+        "field": "sigma",
+        "label": "高斯标准差",
+        "min": 0,
+        "max": 8,
+        "step": 0.5
+      }
+    ],
+    "showOutput": true
+  }
+}

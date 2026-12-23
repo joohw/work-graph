@@ -1,0 +1,38 @@
+{
+  "cases": [
+    {
+      "name": "returns 2x2 repeating block pattern at 0 steps",
+      "data": {
+        "seed": 7,
+        "nStates": 4,
+        "gridSize": 4,
+        "steps": 0,
+        "blockSize": 2
+      },
+      "inputs": [],
+      "expected": [
+        [3, 3, 1, 1],
+        [3, 3, 1, 1],
+        [0, 0, 1, 1],
+        [0, 0, 1, 1]
+      ]
+    },
+    {
+      "name": "runs Moore voter updates deterministically",
+      "data": {
+        "seed": 42,
+        "nStates": 4,
+        "gridSize": 4,
+        "steps": 3,
+        "blockSize": 1
+      },
+      "inputs": [],
+      "expected": [
+        [2, 2, 1, 1],
+        [1, 1, 2, 2],
+        [2, 1, 1, 2],
+        [3, 2, 2, 2]
+      ]
+    }
+  ]
+}

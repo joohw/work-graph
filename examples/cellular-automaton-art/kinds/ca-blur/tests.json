@@ -1,0 +1,36 @@
+{
+  "cases": [
+    {
+      "name": "sigma 0 preserves input matrix",
+      "data": { "sigma": 0 },
+      "inputs": [
+        [
+          [0, 1],
+          [1, 0]
+        ]
+      ],
+      "expected": [
+        [0, 1],
+        [1, 0]
+      ]
+    },
+    {
+      "name": "sigma 1 blurs isolated spike into dominant surrounding state",
+      "data": { "sigma": 1 },
+      "inputs": [
+        [
+          [2, 2, 2, 2],
+          [2, 0, 2, 2],
+          [2, 2, 2, 2],
+          [2, 2, 2, 2]
+        ]
+      ],
+      "expected": [
+        [2, 2, 2, 2],
+        [2, 2, 2, 2],
+        [2, 2, 2, 2],
+        [2, 2, 2, 2]
+      ]
+    }
+  ]
+}

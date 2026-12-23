@@ -1,0 +1,40 @@
+{
+  "type": "caSmooth",
+  "version": 1,
+  "label": "众数平滑",
+  "role": "compute",
+  "icon": [
+    ".......",
+    ".#####.",
+    ".#####.",
+    ".#####.",
+    ".#####.",
+    ".#####.",
+    "......."
+  ],
+  "inputs": [
+    {
+      "id": "in",
+      "type": "matrix"
+    }
+  ],
+  "output": "matrix",
+  "timeoutMs": 15000,
+  "defaultData": {
+    "label": "众数平滑",
+    "radius": 6
+  },
+  "ui": {
+    "controls": [
+      {
+        "type": "slider",
+        "field": "radius",
+        "label": "滤波半径",
+        "min": 0,
+        "max": 10,
+        "step": 1
+      }
+    ],
+    "showOutput": true
+  }
+}
