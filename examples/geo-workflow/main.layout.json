@@ -1,0 +1,74 @@
+{
+  "format": "work-graph-layout",
+  "version": 1,
+  "positions": {
+    "brand": {
+      "x": 10,
+      "y": 0
+    },
+    "competitors": {
+      "x": 0,
+      "y": 272
+    },
+    "domain": {
+      "x": 10,
+      "y": 136
+    },
+    "engine1": {
+      "x": 416,
+      "y": 0
+    },
+    "engine2": {
+      "x": 416,
+      "y": 380
+    },
+    "engine3": {
+      "x": 416,
+      "y": 1260
+    },
+    "engineA": {
+      "x": 832,
+      "y": 0
+    },
+    "engineB": {
+      "x": 832,
+      "y": 270
+    },
+    "engineC": {
+      "x": 832,
+      "y": 540
+    },
+    "engines": {
+      "x": 0,
+      "y": 522
+    },
+    "preview": {
+      "x": 1824,
+      "y": 0
+    },
+    "profile": {
+      "x": 436,
+      "y": 220
+    },
+    "queries": {
+      "x": 0,
+      "y": 772
+    },
+    "query1": {
+      "x": 416,
+      "y": 600
+    },
+    "query2": {
+      "x": 416,
+      "y": 820
+    },
+    "query3": {
+      "x": 416,
+      "y": 1040
+    },
+    "report": {
+      "x": 1188,
+      "y": 0
+    }
+  }
+}

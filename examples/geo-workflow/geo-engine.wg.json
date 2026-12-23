@@ -1,0 +1,300 @@
+{
+  "format": "work-graph",
+  "version": 1,
+  "nodes": [
+    {
+      "id": "engine",
+      "type": "boundaryIn",
+      "data": {
+        "label": "引擎（显示名|模型ID）",
+        "type": "text"
+      }
+    },
+    {
+      "id": "profile",
+      "type": "boundaryIn",
+      "data": {
+        "label": "品牌档案 JSON",
+        "type": "text"
+      }
+    },
+    {
+      "id": "q1",
+      "type": "boundaryIn",
+      "data": {
+        "label": "问题 1",
+        "type": "text"
+      }
+    },
+    {
+      "id": "q2",
+      "type": "boundaryIn",
+      "data": {
+        "label": "问题 2",
+        "type": "text"
+      }
+    },
+    {
+      "id": "q3",
+      "type": "boundaryIn",
+      "data": {
+        "label": "问题 3",
+        "type": "text"
+      }
+    },
+    {
+      "id": "req1",
+      "type": "geoRequest",
+      "data": {
+        "label": "构造请求 1"
+      }
+    },
+    {
+      "id": "call1",
+      "type": "httpRequest",
+      "data": {
+        "label": "调用引擎 1",
+        "method": "POST",
+        "url": "http://127.0.0.1:8790/v1/chat/completions",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "",
+        "timeoutMs": 30000
+      }
+    },
+    {
+      "id": "eval1",
+      "type": "geoEvaluate",
+      "data": {
+        "label": "评估回答 1"
+      }
+    },
+    {
+      "id": "req2",
+      "type": "geoRequest",
+      "data": {
+        "label": "构造请求 2"
+      }
+    },
+    {
+      "id": "call2",
+      "type": "httpRequest",
+      "data": {
+        "label": "调用引擎 2",
+        "method": "POST",
+        "url": "http://127.0.0.1:8790/v1/chat/completions",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "",
+        "timeoutMs": 30000
+      }
+    },
+    {
+      "id": "eval2",
+      "type": "geoEvaluate",
+      "data": {
+        "label": "评估回答 2"
+      }
+    },
+    {
+      "id": "req3",
+      "type": "geoRequest",
+      "data": {
+        "label": "构造请求 3"
+      }
+    },
+    {
+      "id": "call3",
+      "type": "httpRequest",
+      "data": {
+        "label": "调用引擎 3",
+        "method": "POST",
+        "url": "http://127.0.0.1:8790/v1/chat/completions",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "",
+        "timeoutMs": 30000
+      }
+    },
+    {
+      "id": "eval3",
+      "type": "geoEvaluate",
+      "data": {
+        "label": "评估回答 3"
+      }
+    },
+    {
+      "id": "r1",
+      "type": "boundaryOut",
+      "data": {
+        "label": "回答评估 1",
+        "type": "text"
+      }
+    },
+    {
+      "id": "r2",
+      "type": "boundaryOut",
+      "data": {
+        "label": "回答评估 2",
+        "type": "text"
+      }
+    },
+    {
+      "id": "r3",
+      "type": "boundaryOut",
+      "data": {
+        "label": "回答评估 3",
+        "type": "text"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-engine-req1",
+      "source": "engine",
+      "target": "req1",
+      "targetHandle": "engine"
+    },
+    {
+      "id": "e-q1-req1",
+      "source": "q1",
+      "target": "req1",
+      "targetHandle": "query"
+    },
+    {
+      "id": "e-req1-call1",
+      "source": "req1",
+      "target": "call1",
+      "targetHandle": "in-0"
+    },
+    {
+      "id": "e-call1-eval1",
+      "source": "call1",
+      "target": "eval1",
+      "targetHandle": "response"
+    },
+    {
+      "id": "e-engine-eval1",
+      "source": "engine",
+      "target": "eval1",
+      "targetHandle": "engine"
+    },
+    {
+      "id": "e-q1-eval1",
+      "source": "q1",
+      "target": "eval1",
+      "targetHandle": "query"
+    },
+    {
+      "id": "e-profile-eval1",
+      "source": "profile",
+      "target": "eval1",
+      "targetHandle": "profile"
+    },
+    {
+      "id": "e-engine-req2",
+      "source": "engine",
+      "target": "req2",
+      "targetHandle": "engine"
+    },
+    {
+      "id": "e-q2-req2",
+      "source": "q2",
+      "target": "req2",
+      "targetHandle": "query"
+    },
+    {
+      "id": "e-req2-call2",
+      "source": "req2",
+      "target": "call2",
+      "targetHandle": "in-0"
+    },
+    {
+      "id": "e-call2-eval2",
+      "source": "call2",
+      "target": "eval2",
+      "targetHandle": "response"
+    },
+    {
+      "id": "e-engine-eval2",
+      "source": "engine",
+      "target": "eval2",
+      "targetHandle": "engine"
+    },
+    {
+      "id": "e-q2-eval2",
+      "source": "q2",
+      "target": "eval2",
+      "targetHandle": "query"
+    },
+    {
+      "id": "e-profile-eval2",
+      "source": "profile",
+      "target": "eval2",
+      "targetHandle": "profile"
+    },
+    {
+      "id": "e-engine-req3",
+      "source": "engine",
+      "target": "req3",
+      "targetHandle": "engine"
+    },
+    {
+      "id": "e-q3-req3",
+      "source": "q3",
+      "target": "req3",
+      "targetHandle": "query"
+    },
+    {
+      "id": "e-req3-call3",
+      "source": "req3",
+      "target": "call3",
+      "targetHandle": "in-0"
+    },
+    {
+      "id": "e-call3-eval3",
+      "source": "call3",
+      "target": "eval3",
+      "targetHandle": "response"
+    },
+    {
+      "id": "e-engine-eval3",
+      "source": "engine",
+      "target": "eval3",
+      "targetHandle": "engine"
+    },
+    {
+      "id": "e-q3-eval3",
+      "source": "q3",
+      "target": "eval3",
+      "targetHandle": "query"
+    },
+    {
+      "id": "e-profile-eval3",
+      "source": "profile",
+      "target": "eval3",
+      "targetHandle": "profile"
+    },
+    {
+      "id": "e-eval1-r1",
+      "source": "eval1",
+      "target": "r1",
+      "targetHandle": "in"
+    },
+    {
+      "id": "e-eval2-r2",
+      "source": "eval2",
+      "target": "r2",
+      "targetHandle": "in"
+    },
+    {
+      "id": "e-eval3-r3",
+      "source": "eval3",
+      "target": "r3",
+      "targetHandle": "in"
+    }
+  ]
+}

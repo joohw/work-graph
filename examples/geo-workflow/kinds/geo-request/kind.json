@@ -1,0 +1,28 @@
+{
+  "type": "geoRequest",
+  "version": 1,
+  "label": "构造 GEO 提问请求",
+  "role": "compute",
+  "icon": [
+    ".#...#.",
+    ".##.##.",
+    "#######",
+    "#.#.#.#",
+    "#.....#",
+    ".#####.",
+    "..#.#.."
+  ],
+  "inputs": [
+    { "id": "engine", "type": "text" },
+    { "id": "query", "type": "text" }
+  ],
+  "output": "text",
+  "timeoutMs": 5000,
+  "defaultData": {
+    "label": "构造 GEO 提问请求"
+  },
+  "ui": {
+    "showOutput": false,
+    "width": "default"
+  }
+}

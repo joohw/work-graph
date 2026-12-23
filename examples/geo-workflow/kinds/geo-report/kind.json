@@ -1,0 +1,26 @@
+{
+  "type": "geoReport",
+  "version": 1,
+  "label": "GEO 可见度与行动报告",
+  "role": "compute",
+  "icon": [
+    "#######",
+    ".......",
+    ".#.#.#.",
+    ".#.#.#.",
+    "...#...",
+    "...#...",
+    "...#..."
+  ],
+  "inputs": [],
+  "variadic": "text",
+  "output": "text",
+  "timeoutMs": 10000,
+  "defaultData": {
+    "label": "GEO 可见度与行动报告"
+  },
+  "ui": {
+    "showOutput": false,
+    "width": "wide"
+  }
+}

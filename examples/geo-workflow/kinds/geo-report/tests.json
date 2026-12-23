@@ -1,0 +1,12 @@
+{
+  "cases": [
+    {
+      "name": "refuses to render without evaluation results",
+      "inputs": [],
+      "expectError": {
+        "code": "compute.failed",
+        "messageContains": "没有可汇总的 GEO 评估结果"
+      }
+    }
+  ]
+}

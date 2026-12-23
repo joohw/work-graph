@@ -1,0 +1,31 @@
+{
+  "type": "geoEvaluate",
+  "version": 1,
+  "label": "评估 GEO 回答",
+  "role": "compute",
+  "icon": [
+    "...###.",
+    "..#...#",
+    ".#..#..",
+    "#..#...",
+    "#####..",
+    "...#.#.",
+    "..#...#",
+    ".#....."
+  ],
+  "inputs": [
+    { "id": "engine", "type": "text" },
+    { "id": "query", "type": "text" },
+    { "id": "response", "type": "text" },
+    { "id": "profile", "type": "text" }
+  ],
+  "output": "text",
+  "timeoutMs": 5000,
+  "defaultData": {
+    "label": "评估 GEO 回答"
+  },
+  "ui": {
+    "showOutput": false,
+    "width": "default"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "cases": [
+    {
+      "name": "normalizes domain and deduplicates competitors",
+      "inputs": ["FlowPilot", "https://www.FlowPilot.example/pricing?from=geo", "Zapier\nMake\nn8n\nzapier\nflowpilot"],
+      "expected": "{\"brand\":\"FlowPilot\",\"domain\":\"flowpilot.example\",\"competitors\":[\"Zapier\",\"Make\",\"n8n\"]}"
+    },
+    {
+      "name": "empty competitors are allowed",
+      "inputs": ["Acme", "acme.example", "  \n "],
+      "expected": "{\"brand\":\"Acme\",\"domain\":\"acme.example\",\"competitors\":[]}"
+    },
+    {
+      "name": "strips port, path and trailing dot",
+      "inputs": ["Acme", "ACME.example.:8443/a/b", ""],
+      "expected": "{\"brand\":\"Acme\",\"domain\":\"acme.example\",\"competitors\":[]}"
+    }
+  ]
+}

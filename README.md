@@ -27,6 +27,7 @@ python scripts/train_mnist.py
 | --- | --- |
 | `npm run dev` | Start the dev server |
 | `npm run server` | Start the local calculation backend on port 55554 |
+| `npm run geo-mock` | Start the deterministic OpenAI-compatible mock for `examples/geo-workflow` on port 8790 |
 | `npm run check` | Type check |
 | `npm run build` | Type check and build for production |
 | `npm run preview` | Serve the production build locally |

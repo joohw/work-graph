@@ -1,0 +1,29 @@
+{
+  "type": "geoProfile",
+  "version": 1,
+  "label": "GEO 品牌档案",
+  "role": "compute",
+  "icon": [
+    "..###..",
+    ".#...#.",
+    "#..#..#",
+    "#.###.#",
+    "#..#..#",
+    ".#...#.",
+    "..###.."
+  ],
+  "inputs": [
+    { "id": "brand", "type": "text" },
+    { "id": "domain", "type": "text" },
+    { "id": "competitors", "type": "text" }
+  ],
+  "output": "text",
+  "timeoutMs": 5000,
+  "defaultData": {
+    "label": "GEO 品牌档案"
+  },
+  "ui": {
+    "showOutput": false,
+    "width": "default"
+  }
+}

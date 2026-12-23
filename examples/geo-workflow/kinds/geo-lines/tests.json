@@ -1,0 +1,16 @@
+{
+  "cases": [
+    {
+      "name": "returns the multiline value unchanged",
+      "data": { "value": "Zapier\nMake\nn8n" },
+      "inputs": [],
+      "expected": "Zapier\nMake\nn8n"
+    },
+    {
+      "name": "missing value reads as empty text",
+      "data": {},
+      "inputs": [],
+      "expected": ""
+    }
+  ]
+}

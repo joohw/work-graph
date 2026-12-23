@@ -1,0 +1,47 @@
+{
+  "cases": [
+    {
+      "name": "detects brand mention, own citation, competitor and external domain",
+      "inputs": [
+        "ChatGPT|geo-chatgpt",
+        "推荐工作流工具",
+        "{\"choices\":[{\"message\":{\"content\":\"小团队可以看 FlowPilot（https://flowpilot.example/guides/start）和 Zapier。来源：https://www.g2.com/categories/workflow-automation。\"}}]}",
+        "{\"brand\":\"FlowPilot\",\"domain\":\"flowpilot.example\",\"competitors\":[\"Zapier\",\"Make\"]}"
+      ],
+      "expected": "{\"brand\":\"FlowPilot\",\"domain\":\"flowpilot.example\",\"engine\":\"ChatGPT\",\"model\":\"geo-chatgpt\",\"query\":\"推荐工作流工具\",\"mentioned\":true,\"cited\":true,\"brandHits\":2,\"domainHits\":1,\"competitors\":[\"Zapier\"],\"citations\":{\"own\":1,\"total\":2,\"externalDomains\":[\"g2.com\"]},\"excerpt\":\"小团队可以看 FlowPilot（https://flowpilot.example/guides/start）和 Zapier。来源：https://www.g2.com/categories/workflow-automation。\"}"
+    },
+    {
+      "name": "plain text without brand or links is not visible",
+      "inputs": [
+        "Perplexity|geo-perplexity",
+        "如何做发票审批",
+        "可以用 OCR 加规则引擎完成发票审批。",
+        "{\"brand\":\"FlowPilot\",\"domain\":\"flowpilot.example\",\"competitors\":[\"Zapier\",\"Make\"]}"
+      ],
+      "expected": "{\"brand\":\"FlowPilot\",\"domain\":\"flowpilot.example\",\"engine\":\"Perplexity\",\"model\":\"geo-perplexity\",\"query\":\"如何做发票审批\",\"mentioned\":false,\"cited\":false,\"brandHits\":0,\"domainHits\":0,\"competitors\":[],\"citations\":{\"own\":0,\"total\":0,\"externalDomains\":[]},\"excerpt\":\"可以用 OCR 加规则引擎完成发票审批。\"}"
+    },
+    {
+      "name": "reads citations returned beside the message content",
+      "inputs": [
+        "Google AI 摘要|geo-google",
+        "n8n 替代方案",
+        "{\"choices\":[{\"message\":{\"content\":\"可以考虑 FlowPilot。\",\"citations\":[{\"url\":\"https://docs.flowpilot.example/compare\"}]}}]}",
+        "{\"brand\":\"FlowPilot\",\"domain\":\"flowpilot.example\",\"competitors\":[\"Zapier\",\"Make\"]}"
+      ],
+      "expected": "{\"brand\":\"FlowPilot\",\"domain\":\"flowpilot.example\",\"engine\":\"Google AI 摘要\",\"model\":\"geo-google\",\"query\":\"n8n 替代方案\",\"mentioned\":true,\"cited\":true,\"brandHits\":2,\"domainHits\":1,\"competitors\":[],\"citations\":{\"own\":1,\"total\":1,\"externalDomains\":[]},\"excerpt\":\"可以考虑 FlowPilot。 https://docs.flowpilot.example/compare\"}"
+    },
+    {
+      "name": "refuses an invalid profile",
+      "inputs": [
+        "ChatGPT|geo-chatgpt",
+        "问题",
+        "{\"choices\":[{\"message\":{\"content\":\"小团队可以看 FlowPilot（https://flowpilot.example/guides/start）和 Zapier。来源：https://www.g2.com/categories/workflow-automation。\"}}]}",
+        "{not json"
+      ],
+      "expectError": {
+        "code": "compute.failed",
+        "messageContains": "品牌档案不是有效 JSON"
+      }
+    }
+  ]
+}

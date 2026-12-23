@@ -13,6 +13,7 @@
     "check": "tsc --noEmit && tsc --noEmit -p tsconfig.server.json",
     "test": "node --import tsx --test engine/test/*.test.ts src/*.test.ts src/graph/*.test.ts src/calc/*.test.ts server/test/*.test.ts",
     "llm-benchmark-server": "node scripts/llm-benchmark-server.mjs",
+    "geo-mock": "node scripts/geo-mock-server.mjs",
     "opencode-gateway": "node scripts/opencode-gateway.mjs"
   },
   "dependencies": {

@@ -1,5 +1,6 @@
 import { SYSTEM_KINDS, type KindSpec } from '../engine/registry';
 import { KINDS as CELLULAR_AUTOMATON_ART } from './cellular-automaton-art/kinds';
+import { KINDS as GEO_WORKFLOW } from './geo-workflow/kinds';
 import { KINDS as LLM_BENCHMARK } from './llm-benchmark/kinds';
 import { KINDS as MATRIX_NETWORK } from './matrix-network/kinds';
 import { KINDS as MNIST } from './mnist/kinds';
@@ -9,6 +10,7 @@ import { KINDS as NEURAL_NETWORK } from './neural-network/kinds';
 // has the system kinds plus the kinds of the use case its folder is, and no other use case's.
 const USECASE_KINDS: Record<string, readonly KindSpec[]> = {
   'cellular-automaton-art': CELLULAR_AUTOMATON_ART,
+  'geo-workflow': GEO_WORKFLOW,
   'llm-benchmark': LLM_BENCHMARK,
   'matrix-network': MATRIX_NETWORK,
   mnist: MNIST,

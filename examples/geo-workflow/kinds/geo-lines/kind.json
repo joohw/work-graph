@@ -1,0 +1,34 @@
+{
+  "type": "geoLines",
+  "version": 1,
+  "label": "GEO 多行输入",
+  "role": "compute",
+  "icon": [
+    "#######",
+    ".......",
+    "#######",
+    ".......",
+    "#######",
+    ".......",
+    "#######"
+  ],
+  "inputs": [],
+  "output": "text",
+  "timeoutMs": 5000,
+  "defaultData": {
+    "label": "多行输入",
+    "value": ""
+  },
+  "ui": {
+    "controls": [
+      {
+        "type": "textarea",
+        "field": "value",
+        "rows": 4,
+        "placeholder": "每行一项"
+      }
+    ],
+    "showOutput": false,
+    "width": "default"
+  }
+}

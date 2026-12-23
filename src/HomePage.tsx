@@ -10,6 +10,7 @@ interface HomePageProps {
 
 const EXAMPLE_SUMMARIES: Record<string, string> = {
   'cellular-automaton-art': 'Voter 模型元胞自动机、众数平滑、高斯柔化与调色板生成艺术',
+  'geo-workflow': '多引擎回答采样、品牌提及与引用分析、竞品声量及 GEO 行动建议',
   'llm-benchmark': '多模型并行调用、答案评分与排行榜汇总（含子图复用）',
   'neural-network': '基础标量加权、激活与格式化计算流',
   'matrix-network': '多层矩阵运算与激活函数数据流',

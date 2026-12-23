@@ -116,6 +116,13 @@ This page tracks what is actually implemented in the repository and where the co
   - `scripts/llm-benchmark-server.mjs`: local OpenAI-compatible mock (`npm run llm-benchmark-server`, default `http://127.0.0.1:8788`);
 - `scripts/opencode-gateway.mjs`: local OpenAI-compatible gateway that injects `OPENCODE_API_KEY` from env or ignored `.env.local` and forwards to `${OPENCODE_BASE_URL}/chat/completions` (default pay-as-you-go base; Go subscriptions use `https://opencode.ai/inference/go/openai/v1`), with stable `x-opencode-session` and `User-Agent` headers (`npm run opencode-gateway`, default port 8788); never stores the key in graph files; covered by `server/test/opencode-gateway.test.ts`;
   - covered by `engine/test/examples.test.ts`.
+- `examples/geo-workflow/`: local GEO (Generative Engine Optimization) visibility audit workflow:
+  - `main.wg.json` / `main.layout.json`: brand/domain/competitor/engine/query inputs, three reusable `geo-engine.wg.json` instances (3 engines × 3 questions), HTML report and preview;
+  - `geo-engine.wg.json` / `geo-engine.layout.json`: neutral OpenAI-compatible question request → `httpRequest` → answer evaluation for three questions;
+  - project kind packages under `kinds/`: `geoLines`, `geoProfile`, `geoRequest`, `geoEvaluate`, `geoReport`, each with `kind.json`, `compute.ts`, and `tests.json`;
+  - `scripts/geo-mock-server.mjs` (`npm run geo-mock`, default port 8790): deterministic OpenAI-compatible mock for the default fictional FlowPilot scenario;
+  - `README.md`: flow, metric definitions, offline/real model setup, limits;
+  - covered by `engine/test/geo-workflow.test.ts` (kind tests, full graph run against the mock, report metrics, layout coverage).
 - Existing examples (`neural-network`, `matrix-network`, `mnist`) remain for quick demos; `src/examples/index.ts` lists all shipped example folders.
 
 ## Tests and commands
@@ -125,6 +132,7 @@ This page tracks what is actually implemented in the repository and where the co
 - `npm run build` — type-check and production build.
 - `npm run server` — local API on port 55554.
 - `npm run llm-benchmark-server` — local OpenAI-compatible mock for `examples/llm-benchmark` on port 8788.
+- `npm run geo-mock` — local OpenAI-compatible mock for `examples/geo-workflow` on port 8790.
 - `npm run opencode-gateway` — local gateway that injects `OPENCODE_API_KEY` and forwards benchmark calls to OpenCode inference on port 8788.
 - `npm run dev` — Vite client on port 55555 (proxies `/api`).
 
