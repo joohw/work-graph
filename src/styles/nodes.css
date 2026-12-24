@@ -205,6 +205,48 @@
   color: var(--muted-foreground);
 }
 
+.calc-save-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.calc-save-row > .calc-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.calc-save-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.calc-save-btn.dirty {
+  border-color: var(--ring);
+  color: var(--foreground);
+}
+
+.calc-trigger-toggle {
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.calc-webhook-url {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+}
+
+.trigger-status {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+.trigger-status.active {
+  color: var(--ring);
+  font-weight: 500;
+}
+
 /* Preview node: a Markdown, plain-text, or HTML renderer below its header. */
 .calc-node.preview-node {
   gap: 8px;

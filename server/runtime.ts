@@ -5,7 +5,9 @@ import path from 'node:path';
 import {
   Fault,
   RunManager,
+  summaryOfRun,
   type ExecutionIsolation,
+  type GraphRecord,
   type Host,
   type RunRecord,
   type RunSummary,
@@ -16,10 +18,12 @@ import { examplePath, usecaseOf } from './examples';
 import { clearProjectKinds, hostFor, projectKindsFor, reloadProjectKinds } from './host';
 import type { ProjectKindsSnapshot } from './kinds';
 import { ProjectLeaseManager } from './lease';
-import { closeProject, projectKey } from './project';
+import { closeProject, projectKey, readGraph } from './project';
 import { FileRunStore } from './runStore';
 import { LayeredSecretReader, SecretStore, type SecretReader } from './secretStore';
 import { FileStateStore } from './stateStore';
+import { graphOfBody } from './httpUtils';
+import { TimerScheduler, type ProjectMode } from './triggers';
 
 const PROJECT_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
 const MAX_RECENT_PROJECTS = 6;
@@ -89,7 +93,9 @@ async function copyExampleTemplate(sourceDir: string, targetRepoDir: string): Pr
 
 export type ProjectRunEvent =
   | { type: 'run.started'; run: RunSummary }
-  | { type: 'runs.cleared'; graphPath: string; clearedAt: number };
+  | { type: 'run.finished'; run: RunSummary }
+  | { type: 'runs.cleared'; graphPath: string; clearedAt: number }
+  | { type: 'project.mode'; mode: ProjectMode };
 
 // Isolated runtime container for one project (or the standalone default runtime when no project is selected).
 // Each instance owns separate runs, state, secrets, compiled kind cache, and subprocess working directory.
@@ -106,7 +112,11 @@ export class ProjectRuntime {
   readonly connector: ProcessConnectorRuntime;
   readonly runManager: RunManager;
   readonly leases = new ProjectLeaseManager();
+  readonly triggers: TimerScheduler;
 
+  private projectMode: ProjectMode = 'edit';
+  private activeSessionId: string | null = null;
+  private sessionPromise: Promise<RunRecord> | null = null;
   private readonly cleared = new Map<string, number>();
   private readonly runListeners = new Set<(event: ProjectRunEvent) => void>();
   private clearedWriteChain: Promise<void> = Promise.resolve();
@@ -143,6 +153,81 @@ export class ProjectRuntime {
       connector: this.connector,
       isolation: () => this.isolation(),
     });
+    this.triggers = new TimerScheduler(this);
+  }
+
+  get mode(): ProjectMode {
+    return this.projectMode;
+  }
+
+  get sessionRunId(): string | null {
+    return this.activeSessionId && this.runManager.isActive(this.activeSessionId) ? this.activeSessionId : null;
+  }
+
+  setMode(mode: ProjectMode): ProjectMode {
+    this.projectMode = mode;
+    this.triggers.sync(mode);
+    if (mode === 'edit' && this.activeSessionId) {
+      const closingId = this.activeSessionId;
+      this.activeSessionId = null;
+      void this.runManager.finishSession(closingId).catch(() => {});
+    }
+    for (const listener of this.runListeners) {
+      listener({ type: 'project.mode', mode });
+    }
+    return this.projectMode;
+  }
+
+  async ensureSessionRun(graphOverride?: GraphRecord, graphPath = 'main.wg.json'): Promise<RunRecord> {
+    const existingId = this.sessionRunId;
+    if (existingId) {
+      const current = await this.runManager.get(existingId);
+      if (current) return current;
+    }
+    if (this.sessionPromise) return this.sessionPromise;
+    const op = (async () => {
+      let graph = graphOverride;
+      if (!graph && this.repoDir) {
+        try {
+          graph = graphOfBody(readGraph(graphPath, this.repoDir));
+        } catch {
+          graph = undefined;
+        }
+      }
+      await this.reloadKinds();
+      const session = await this.runManager.startSession('play', graph ?? { nodes: [], edges: [] }, {
+        host: this.host(),
+        graphPath,
+      });
+      this.activeSessionId = session.id;
+      this.notifyRunStarted(session);
+      return session;
+    })();
+    this.sessionPromise = op;
+    try {
+      return await op;
+    } finally {
+      if (this.sessionPromise === op) this.sessionPromise = null;
+    }
+  }
+
+  async enterRunMode(graphOverride?: GraphRecord): Promise<{ mode: ProjectMode; run: RunRecord }> {
+    this.setMode('run');
+    const run = await this.ensureSessionRun(graphOverride, 'main.wg.json');
+    return { mode: 'run', run };
+  }
+
+  async enterEditMode(): Promise<{ mode: ProjectMode; run?: RunRecord }> {
+    const closingId = this.sessionRunId;
+    this.activeSessionId = null;
+    this.setMode('edit');
+    if (!closingId) return { mode: 'edit' };
+    const run = await this.runManager.finishSession(closingId);
+    return { mode: 'edit', run };
+  }
+
+  syncTriggers(): void {
+    this.triggers.sync(this.projectMode);
   }
 
   get usecase(): string | null {
@@ -251,6 +336,24 @@ export class ProjectRuntime {
     for (const listener of this.runListeners) {
       listener({ type: 'run.started', run: summary });
     }
+    const off = this.runManager.subscribe(run.id, (event) => {
+      if (event.type !== 'run.finished') return;
+      off();
+      void this.runManager
+        .get(run.id)
+        .then((finished) => {
+          if (!finished || this.disposed) return;
+          const doneSummary = summaryOfRun(finished);
+          for (const listener of this.runListeners) {
+            listener({ type: 'run.finished', run: doneSummary });
+          }
+        })
+        .catch(() => {});
+      if (!this.disposed && event.data.exitRequested === true && this.projectMode === 'run') {
+        if (this.activeSessionId === run.id) this.activeSessionId = null;
+        this.setMode('edit');
+      }
+    });
   }
 
   async recover(): Promise<void> {
@@ -260,6 +363,8 @@ export class ProjectRuntime {
   async dispose(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;
+    this.activeSessionId = null;
+    this.triggers.dispose();
     this.leases.dispose();
     this.runListeners.clear();
     const summaries = await this.runManager.list();

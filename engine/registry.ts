@@ -5,7 +5,17 @@ export type Data = Record<string, unknown>;
 
 // What a kind does in a run. Compute kinds have ports and a compute function. The other roles are handled by the
 // graph runner: a load node has one output per key, a block runs an inner graph, boundary nodes are its ports.
-export type Role = 'compute' | 'connector' | 'load' | 'block' | 'boundaryIn' | 'boundaryOut' | 'testInput' | 'preview';
+export type Role =
+  | 'compute'
+  | 'connector'
+  | 'load'
+  | 'block'
+  | 'boundaryIn'
+  | 'boundaryOut'
+  | 'testInput'
+  | 'preview'
+  | 'trigger'
+  | 'triggerExit';
 
 export interface InputSpec {
   id: string;
@@ -216,6 +226,30 @@ export const SYSTEM_KINDS: KindSpec[] = [
     role: 'block',
     inputs: [],
     defaultData: { label: 'Cluster' },
+  },
+  {
+    type: 'triggerTimer',
+    label: '定时触发',
+    role: 'trigger',
+    inputs: [],
+    output: 'text',
+    defaultData: { label: '定时触发', intervalSec: 60, enabled: true },
+  },
+  {
+    type: 'triggerWebhook',
+    label: 'Webhook',
+    role: 'trigger',
+    inputs: [],
+    output: 'text',
+    defaultData: { label: 'Webhook', token: '', samplePayload: '{}' },
+  },
+  {
+    type: 'triggerExit',
+    label: '退出节点',
+    role: 'triggerExit',
+    inputs: [{ id: 'in', type: 'any' }],
+    output: 'any',
+    defaultData: { label: '退出节点', onlyTruthy: false },
   },
 ];
 

@@ -1,9 +1,11 @@
+import { useEffect, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { EditIcon, HistoryIcon, LayerIcon, PauseIcon, PlayIcon, ResetIcon, StepIcon, StopIcon } from '../PlaybackIcons';
+import { HistoryIcon, McpIcon, PlayIcon, StepIcon } from '../PlaybackIcons';
 import type { PersistentRun } from '../calc/api';
 import { EXAMPLES } from '../examples';
 import { graphName } from '../graph/name';
 import { useI18n } from '../i18n';
+import type { ProjectMode } from '../project/api';
 import { MAIN_GRAPH } from '../project/useProject';
 import type { AppRoute } from '../route';
 import { formatRunDuration, formatRunTime, type ActiveRunState, type StepUnit } from './editorUtils';
@@ -14,6 +16,9 @@ interface TrailStep {
 }
 
 interface CanvasBannersProps {
+  managedId: string | null;
+  mcpOpen: boolean;
+  onOpenMcp: () => void;
   hasInspectedRun: boolean;
   inspectedRunId: string | null;
   onExitInspectedRun: () => void;
@@ -23,35 +28,30 @@ interface CanvasBannersProps {
   readOnly: boolean;
   isLeaseReadOnly: boolean;
   effectiveReadOnly: boolean;
+  projectMode: ProjectMode;
   topologyUnlocked: boolean;
-  onToggleTopology: () => void;
   onLockTopology: () => void;
+  onEndRunMode: () => void;
   route: AppRoute;
   routeRunId: string | undefined;
   leaseHolderLabel: string;
-  requestingEdit: boolean;
-  isMyPendingRequest: boolean;
-  pendingRequestLabel: string | undefined;
-  leaseNotice: string | null;
   onForkExample: (template: string, name: string) => void;
-  onRequestEdit: () => void;
-  onClearLeaseNotice: () => void;
   activeRun: ActiveRunState | null;
   controlBusy: boolean;
   pendingCount: number;
-  hasRunState: boolean;
   stepEnded: boolean;
-  onTogglePause: () => void;
-  onPlayMain: () => void;
+  hasFailed: boolean;
   onAdvanceMain: (unit: StepUnit) => void;
-  onStopCurrentRun: () => void;
-  onRequestReset: () => void;
+  onRetryFailed: () => void;
   projectRuns: readonly PersistentRun[];
   onRefreshRuns: () => void;
   onInspectRun: (run: PersistentRun) => void;
 }
 
 export function CanvasBanners({
+  managedId,
+  mcpOpen,
+  onOpenMcp,
   hasInspectedRun,
   inspectedRunId,
   onExitInspectedRun,
@@ -61,152 +61,88 @@ export function CanvasBanners({
   readOnly,
   isLeaseReadOnly,
   effectiveReadOnly,
+  projectMode,
   topologyUnlocked,
-  onToggleTopology,
   onLockTopology,
+  onEndRunMode,
   route,
   routeRunId,
   leaseHolderLabel,
-  requestingEdit,
-  isMyPendingRequest,
-  pendingRequestLabel,
-  leaseNotice,
   onForkExample,
-  onRequestEdit,
-  onClearLeaseNotice,
   activeRun,
   controlBusy,
   pendingCount,
-  hasRunState,
   stepEnded,
-  onTogglePause,
-  onPlayMain,
+  hasFailed,
   onAdvanceMain,
-  onStopCurrentRun,
-  onRequestReset,
+  onRetryFailed,
   projectRuns,
   onRefreshRuns,
   onInspectRun,
 }: CanvasBannersProps) {
   const { t } = useI18n();
+  const runsDisabled = readOnly || isLeaseReadOnly || topologyUnlocked;
+  const [runsOpen, setRunsOpen] = useState(false);
+  useEffect(() => {
+    if (runsDisabled) setRunsOpen(false);
+  }, [runsDisabled]);
+  const stepDisabled =
+    isLeaseReadOnly || controlBusy || stepEnded || (activeRun ? activeRun.status !== 'paused' : pendingCount > 0);
+  const continueDisabled =
+    isLeaseReadOnly ||
+    controlBusy ||
+    (activeRun ? activeRun.status !== 'paused' : pendingCount > 0 || (stepEnded && !hasFailed));
+  const stepControls = (
+    <>
+      <button
+        type="button"
+        className="canvas-readonly-action canvas-banner-step"
+        onClick={onRetryFailed}
+        disabled={continueDisabled}
+        aria-busy={controlBusy}
+        title={isLeaseReadOnly ? t('lease.viewerReadOnlyHint') : t('app.continueTitle')}
+      >
+        <PlayIcon />
+        <span>{t('app.continue')}</span>
+      </button>
+      <button
+        type="button"
+        className="canvas-readonly-action canvas-banner-step"
+        onClick={() => onAdvanceMain('node')}
+        disabled={stepDisabled}
+        aria-busy={controlBusy}
+        title={isLeaseReadOnly ? t('lease.viewerReadOnlyHint') : t('app.step')}
+      >
+        <StepIcon />
+        <span>{t('app.step')}</span>
+      </button>
+    </>
+  );
 
   return (
     <>
       <div className="canvas-top-left">
-        <div className="toolbar playback" role="group" aria-label={t('app.playbackGroup')}>
-          <button
-            type="button"
-            className={`play${activeRun?.status === 'paused' ? ' paused' : ''}`}
-            onClick={() => {
-              if (activeRun) onTogglePause();
-              else onPlayMain();
-            }}
-            disabled={isLeaseReadOnly || controlBusy || (!activeRun && pendingCount > 0)}
-            aria-busy={controlBusy || activeRun?.status === 'running'}
-            aria-label={
-              activeRun
-                ? activeRun.status === 'paused'
-                  ? t('app.resume')
-                  : t('app.pause')
-                : pendingCount > 0
-                  ? t('app.running')
-                  : hasRunState
-                    ? t('app.runAgain')
-                    : t('app.play')
-            }
-            title={
-              isLeaseReadOnly
-                ? t('lease.viewerReadOnlyHint')
-                : activeRun
-                  ? activeRun.status === 'paused'
-                    ? t('app.resume')
-                    : t('app.pause')
-                  : pendingCount > 0
-                    ? t('app.running')
-                    : hasRunState
-                      ? t('app.runAgain')
-                      : t('app.play')
-            }
-          >
-            {activeRun?.status === 'running' ? <PauseIcon /> : <PlayIcon />}
-          </button>
-          <button
-            type="button"
-            className="step"
-            onClick={() => onAdvanceMain('node')}
-            disabled={
-              isLeaseReadOnly ||
-              controlBusy ||
-              stepEnded ||
-              (activeRun ? activeRun.status !== 'paused' : pendingCount > 0)
-            }
-            aria-busy={controlBusy}
-            aria-label={t('app.step')}
-            title={isLeaseReadOnly ? t('lease.viewerReadOnlyHint') : t('app.step')}
-          >
-            <StepIcon />
-          </button>
-          <button
-            type="button"
-            className="layer"
-            onClick={() => onAdvanceMain('layer')}
-            disabled={
-              isLeaseReadOnly ||
-              controlBusy ||
-              stepEnded ||
-              (activeRun ? activeRun.status !== 'paused' : pendingCount > 0)
-            }
-            aria-busy={controlBusy}
-            aria-label={t('app.stepLayer')}
-            title={isLeaseReadOnly ? t('lease.viewerReadOnlyHint') : t('app.stepLayer')}
-          >
-            <LayerIcon />
-          </button>
-          {activeRun ? (
+        <div className="toolbar playback" role="group" aria-label={t('runs.history')}>
+          {managedId && (
             <button
               type="button"
-              className="stop"
-              onClick={onStopCurrentRun}
-              disabled={isLeaseReadOnly || controlBusy}
-              aria-label={t('app.stop')}
-              title={isLeaseReadOnly ? t('lease.viewerReadOnlyHint') : t('app.stopTitle')}
+              className={`mcp-btn${mcpOpen ? ' active' : ''}`}
+              onClick={onOpenMcp}
+              title={t('mcp.buttonTitle')}
             >
-              <StopIcon />
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="reset"
-              onClick={onRequestReset}
-              disabled={isLeaseReadOnly || !hasRunState}
-              aria-label={t('app.reset')}
-              title={isLeaseReadOnly ? t('lease.viewerReadOnlyHint') : t('app.resetTitle')}
-            >
-              <ResetIcon />
+              <McpIcon />
+              <span>{t('mcp.button')}</span>
             </button>
           )}
-          <button
-            type="button"
-            className="edit"
-            aria-pressed={topologyUnlocked}
-            disabled={effectiveReadOnly}
-            onClick={onToggleTopology}
-            aria-label={t('menu.editTopology')}
-            title={
-              isLeaseReadOnly
-                ? t('lease.viewerReadOnlyHint')
-                : readOnly
-                  ? t('project.readOnlyTitle')
-                  : topologyUnlocked
-                    ? t('menu.lockTopologyHint')
-                    : t('menu.editTopology')
-            }
-          >
-            <EditIcon />
-          </button>
           <DropdownMenu.Root
             modal={false}
+            open={runsOpen && !runsDisabled}
             onOpenChange={(open) => {
+              if (runsDisabled) {
+                setRunsOpen(false);
+                return;
+              }
+              setRunsOpen(open);
               if (open) onRefreshRuns();
             }}
           >
@@ -214,7 +150,14 @@ export function CanvasBanners({
               <button
                 type="button"
                 className={`runs-history-btn${hasInspectedRun ? ' active' : ''}`}
-                title={t('runs.history')}
+                disabled={runsDisabled}
+                title={
+                  isLeaseReadOnly
+                    ? t('lease.viewerReadOnlyHint')
+                    : runsDisabled
+                      ? t('runs.runModeOnlyHint')
+                      : t('runs.history')
+                }
               >
                 <HistoryIcon />
                 <span>{t('runs.history')}</span>
@@ -283,7 +226,16 @@ export function CanvasBanners({
         <div className="canvas-readonly-banner canvas-editing-banner" role="status" title={t('menu.lockTopologyHint')}>
           <span className="canvas-readonly-text">{t('menu.editingMode')}</span>
           <button type="button" className="canvas-readonly-action" onClick={onLockTopology}>
-            {t('menu.exitEdit')}
+            {t('menu.saveAndRun')}
+          </button>
+        </div>
+      )}
+      {!effectiveReadOnly && !topologyUnlocked && !hasInspectedRun && !routeRunId && (
+        <div className="canvas-readonly-banner canvas-running-banner" role="status">
+          <span className="canvas-readonly-text">{t('menu.runningMode')}</span>
+          {stepControls}
+          <button type="button" className="canvas-readonly-action" onClick={onEndRunMode}>
+            {t('menu.endRun')}
           </button>
         </div>
       )}
@@ -296,7 +248,7 @@ export function CanvasBanners({
           <span className="canvas-readonly-text">
             {isLeaseReadOnly ? (
               <>
-                {t('project.readOnly')}
+                {projectMode === 'run' ? t('lease.observingRun') : t('lease.observingEdit')}
                 <span className="canvas-readonly-sep" aria-hidden="true">
                   |
                 </span>
@@ -318,25 +270,6 @@ export function CanvasBanners({
               }}
             >
               {t('project.fork')}
-            </button>
-          )}
-          {isLeaseReadOnly && (
-            <button
-              type="button"
-              className="canvas-readonly-action"
-              disabled={requestingEdit || isMyPendingRequest}
-              onClick={onRequestEdit}
-            >
-              {requestingEdit
-                ? t('lease.requesting')
-                : isMyPendingRequest
-                  ? t('lease.requestedWaiting', { label: pendingRequestLabel ?? '' })
-                  : t('lease.requestEdit')}
-            </button>
-          )}
-          {isLeaseReadOnly && leaseNotice && (
-            <button type="button" className="canvas-readonly-notice" onClick={onClearLeaseNotice}>
-              {leaseNotice}
             </button>
           )}
         </div>

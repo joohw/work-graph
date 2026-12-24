@@ -123,6 +123,7 @@ export function dirtyBetween(
   next: GraphTree,
   kinds: readonly KindSpec[],
   mode: RunMode = 'play',
+  forceDirtyIds?: ReadonlySet<string>,
 ): DirtyPlan {
   const out: DirtyPlan = { nodes: new Set(), ports: new Set() };
   const baseHost = treeHost(base.modules ?? {}, kinds);
@@ -157,7 +158,7 @@ export function dirtyBetween(
     }
   }
 
-  analyzeLevel(base.graph, next.graph, baseHost, nextHost, [], [], mode, topDirtyEntries, out);
+  analyzeLevel(base.graph, next.graph, baseHost, nextHost, [], [], mode, topDirtyEntries, out, forceDirtyIds);
   return out;
 }
 
@@ -355,6 +356,7 @@ function analyzeLevel(
   mode: RunMode,
   dirtyEntries: ReadonlySet<string>,
   out: DirtyPlan,
+  forceDirtyIds?: ReadonlySet<string>,
 ): LevelDirty {
   const nextPlans = planInTree(nextGraph, nextHost, modules);
   const basePlans = baseGraph ? planInTree(baseGraph, baseHost, modules) : undefined;
@@ -404,6 +406,12 @@ function analyzeLevel(
 
     const prev = basePlans?.get(id);
     const full = keyOf(path, id);
+    const forced = path.length === 0 && Boolean(forceDirtyIds?.has(id));
+
+    if (kind?.role === 'trigger') {
+      if (forced || !prev || prev.kind?.role !== 'trigger') markNode(plan);
+      continue;
+    }
 
     if (kind?.role === 'boundaryIn') {
       const changed =
@@ -512,6 +520,7 @@ function analyzeLevel(
     const upstreamDirty =
       [...plan.fixed.values()].some(isSourceDirty) || plan.numbered.some(({ wire }) => isSourceDirty(wire));
     const selfDirty =
+      forced ||
       !prev ||
       !sameNodeConfig(prev.node, plan.node, kind) ||
       (prev.fault?.code ?? null) !== (plan.fault?.code ?? null) ||
@@ -577,6 +586,10 @@ export function sameNodeConfig(a: NodeRecord, b: NodeRecord, kind: KindSpec | un
   const da = a.data ?? {};
   const db = b.data ?? {};
   switch (kind?.role) {
+    case 'trigger':
+      return true;
+    case 'triggerExit':
+      return Boolean(da.onlyTruthy) === Boolean(db.onlyTruthy);
     case 'preview':
       return true;
     case 'boundaryIn':

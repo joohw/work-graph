@@ -11,7 +11,7 @@ import { ProjectRuntimeManager } from '../runtime';
 
 test('ProjectLeaseManager grants active lease to first client, blocks others, and expires on missed heartbeats', () => {
   let time = 1000;
-  const leases = new ProjectLeaseManager({ leaseTtlMs: 5000, requestTtlMs: 10_000, now: () => time });
+  const leases = new ProjectLeaseManager({ leaseTtlMs: 5000, now: () => time });
 
   const events: LeaseEvent[] = [];
   leases.subscribe((ev) => events.push(ev));
@@ -48,46 +48,20 @@ test('ProjectLeaseManager grants active lease to first client, blocks others, an
   assert.ok(events.some((e) => e.type === 'lease.changed'));
 });
 
-test('ProjectLeaseManager supports edit request, accept handover, and reject', () => {
-  let time = 1000;
-  const leases = new ProjectLeaseManager({ leaseTtlMs: 5000, requestTtlMs: 10_000, now: () => time });
-  const events: LeaseEvent[] = [];
-  leases.subscribe((ev) => events.push(ev));
-
+test('ProjectLeaseManager release clears active holder so another client can acquire', () => {
+  const leases = new ProjectLeaseManager({ leaseTtlMs: 5000 });
   leases.acquire('client-a', 'Host A');
+  const released = leases.release('client-a');
+  assert.equal(released.holder, null);
 
-  // Client B requests edit control.
-  const req = leases.requestEdit('client-b', 'Viewer B');
-  assert.equal(req.granted, false);
-  assert.equal(req.snapshot.pendingRequest?.clientId, 'client-b');
-  assert.equal(events.at(-1)?.type, 'lease.requested');
-
-  // Reject clears pending request and notifies requester.
-  const rejected = leases.respond('client-a', 'client-b', false);
-  assert.equal(rejected.ok, true);
-  assert.equal(rejected.snapshot.holder?.clientId, 'client-a');
-  assert.equal(rejected.snapshot.pendingRequest, null);
-  assert.ok(events.some((e) => e.type === 'lease.rejected' && e.targetClientId === 'client-b'));
-
-  // Request again and accept handover.
-  leases.requestEdit('client-b', 'Viewer B');
-  const accepted = leases.respond('client-a', 'client-b', true);
-  assert.equal(accepted.ok, true);
-  assert.equal(accepted.snapshot.holder?.clientId, 'client-b');
-  assert.equal(accepted.snapshot.pendingRequest, null);
-
-  // Previous host A is now read-only.
+  const b = leases.acquire('client-b', 'Viewer B');
+  assert.equal(b.granted, true);
+  assert.equal(b.snapshot.holder?.clientId, 'client-b');
+  leases.assertCanWrite('client-b');
   assert.throws(
     () => leases.assertCanWrite('client-a'),
     (err: unknown) => err instanceof Fault && err.code === 'project.locked',
   );
-  leases.assertCanWrite('client-b');
-
-  // If holder releases while a request is pending, requester is promoted automatically.
-  leases.requestEdit('client-a', 'Host A');
-  const afterRelease = leases.release('client-b');
-  assert.equal(afterRelease.holder?.clientId, 'client-a');
-  assert.equal(afterRelease.pendingRequest, null);
 });
 
 async function apiJson<T>(
@@ -108,7 +82,7 @@ async function apiJson<T>(
   return { status: res.status, body };
 }
 
-test('HTTP project lease enforces single-writer locks, handover, and emits SSE lease & run events', async () => {
+test('HTTP project lease enforces single-writer locks, release, and emits SSE lease & run events', async () => {
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'wg-lease-http-'));
   const runtimes = new ProjectRuntimeManager(dataDir);
   await runtimes.init();
@@ -295,34 +269,25 @@ test('HTTP project lease enforces single-writer locks, handover, and emits SSE l
       assert.equal(runsAfterClear.body.runs.length, 1);
       assert.ok(typeof runsAfterClear.body.clearedGraphs['main.wg.json'] === 'number');
 
-      // Viewer B requests edit -> Host A rejects -> Viewer B requests again -> Host A accepts handover.
-      const req1 = await apiJson<{ granted: boolean }>(base, '/api/projects/lease-demo/lease/request', 'viewer-b', {
-        method: 'POST',
-        body: JSON.stringify({ label: 'Windows Desktop' }),
-      });
-      assert.equal(req1.status, 200);
-      assert.equal(req1.body.granted, false);
-
-      const rej = await apiJson<{ ok: boolean }>(base, '/api/projects/lease-demo/lease/respond', 'host-a', {
-        method: 'POST',
-        body: JSON.stringify({ requesterId: 'viewer-b', accept: false }),
-      });
-      assert.equal(rej.status, 200);
-      assert.equal(rej.body.ok, true);
-
-      await apiJson(base, '/api/projects/lease-demo/lease/request', 'viewer-b', {
-        method: 'POST',
-        body: JSON.stringify({ label: 'Windows Desktop' }),
-      });
-      const acc = await apiJson<{ ok: boolean; lease: { holder: { clientId: string } | null } }>(
+      // Host A releases lease -> Viewer B can acquire lease and save, while Host A gets 423.
+      const relA = await apiJson<{ lease: { holder: { clientId: string } | null } }>(
         base,
-        '/api/projects/lease-demo/lease/respond',
+        '/api/projects/lease-demo/lease/release',
         'host-a',
-        { method: 'POST', body: JSON.stringify({ requesterId: 'viewer-b', accept: true }) },
+        { method: 'POST', body: JSON.stringify({}) },
       );
-      assert.equal(acc.status, 200);
-      assert.equal(acc.body.ok, true);
-      assert.equal(acc.body.lease.holder?.clientId, 'viewer-b');
+      assert.equal(relA.status, 200);
+      assert.equal(relA.body.lease.holder, null);
+
+      const acqBAfter = await apiJson<{ granted: boolean; lease: { holder: { clientId: string } | null } }>(
+        base,
+        '/api/projects/lease-demo/lease/acquire',
+        'viewer-b',
+        { method: 'POST', body: JSON.stringify({ label: 'Windows Desktop' }) },
+      );
+      assert.equal(acqBAfter.status, 200);
+      assert.equal(acqBAfter.body.granted, true);
+      assert.equal(acqBAfter.body.lease.holder?.clientId, 'viewer-b');
 
       // Now Viewer B can save, and Host A gets 423.
       const saveB = await apiJson<{ saved: boolean }>(base, '/api/projects/lease-demo/graph', 'viewer-b', {

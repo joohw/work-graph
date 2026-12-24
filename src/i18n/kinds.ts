@@ -15,6 +15,9 @@ const SYSTEM_KIND_KEYS: Record<string, MessageKey> = {
   graphRef: 'kind.graphRef',
   calcTestInput: 'kind.calcTestInput',
   cluster: 'kind.cluster',
+  triggerTimer: 'kind.triggerTimer',
+  triggerWebhook: 'kind.triggerWebhook',
+  triggerExit: 'kind.triggerExit',
 };
 
 type LabelKind = Pick<KindSpec, 'type' | 'label'> & { defaultData?: Record<string, unknown> };

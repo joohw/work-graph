@@ -6,6 +6,7 @@ import { toRunResult } from './evaluate';
 export interface RunProgressView {
   run: RunSummary;
   running: string[];
+  busy: boolean;
   result: ReturnType<typeof toRunResult>;
   error?: string;
 }
@@ -14,6 +15,7 @@ export async function runProgress(runs: RunManager, id: string): Promise<RunProg
   // Activity is read before the record: a run leaves the active set only after its final record is saved, so a run that
   // is no longer active has its final status on disk.
   const active = runs.isActive(id);
+  const busy = runs.hasPass(id);
   const running = runs.running(id);
   const run = await runs.get(id);
   if (!run) return undefined;
@@ -26,5 +28,5 @@ export async function runProgress(runs: RunManager, id: string): Promise<RunProg
   else if (run.status === 'failed' && (!hasFailedNode || run.error?.code === RUN_STORE_FAILED)) {
     error = run.error?.message ?? '运行失败';
   }
-  return { run: summaryOfRun(run), running, result, ...(error ? { error } : {}) };
+  return { run: summaryOfRun(run), running, busy, result, ...(error ? { error } : {}) };
 }

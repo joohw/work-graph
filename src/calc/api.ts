@@ -130,6 +130,8 @@ export async function startRun(
   baseRunId?: string,
   project?: ProjectTarget | string | null,
   graphPath?: string | null,
+  trigger?: { nodeId: string; payload?: unknown },
+  options?: { sessionId?: string; retryFailed?: boolean },
 ): Promise<PersistentRun> {
   const managedId = typeof project === 'object' && project?.kind === 'managed' ? project.id : undefined;
   const legacyPath =
@@ -144,6 +146,9 @@ export async function startRun(
       ...(baseRunId ? { baseRunId } : {}),
       ...(graphPath ? { graphPath } : {}),
       ...(legacyPath ? { project: legacyPath } : {}),
+      ...(trigger ? { trigger } : {}),
+      ...(options?.sessionId ? { sessionId: options.sessionId } : {}),
+      ...(options?.retryFailed ? { retryFailed: true } : {}),
     }),
   });
   return body.run;
@@ -164,6 +169,7 @@ export async function getRunDetail(id: string, projectId?: string | null): Promi
 export interface RunProgress {
   run: PersistentRun;
   running: string[];
+  busy?: boolean;
   result: RunResult;
   error?: string;
 }

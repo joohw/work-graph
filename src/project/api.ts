@@ -1,4 +1,5 @@
 import type { KindSpec } from '../../engine/registry';
+import type { PersistentRun } from '../calc/api';
 import type { GraphRecord } from '../../engine/types';
 import type { GraphDocument } from '../graph/store';
 import type { LayoutDocument } from '../graph/layoutFile';
@@ -34,21 +35,15 @@ export interface LeaseHolder {
   expiresAt: number;
 }
 
-export interface EditRequest {
-  clientId: string;
-  label: string;
-  requestedAt: number;
-  expiresAt: number;
-}
-
 export interface LeaseSnapshot {
   holder: LeaseHolder | null;
-  pendingRequest: EditRequest | null;
 }
 
-export type LeaseSseEvent =
-  | { type: 'lease.snapshot' | 'lease.changed' | 'lease.requested'; snapshot?: LeaseSnapshot; lease?: LeaseSnapshot }
-  | { type: 'lease.rejected'; targetClientId: string; snapshot: LeaseSnapshot };
+export type LeaseSseEvent = {
+  type: 'lease.snapshot' | 'lease.changed';
+  snapshot?: LeaseSnapshot;
+  lease?: LeaseSnapshot;
+};
 
 export type ProjectTarget =
   | { kind: 'managed'; id: string }
@@ -197,18 +192,6 @@ export function releaseLeaseKeepalive(projectId: string): void {
   }
 }
 
-export const requestEditLease = (projectId: string) =>
-  request<{ granted: boolean; lease: LeaseSnapshot }>(
-    `/api/projects/${encodeURIComponent(projectId)}/lease/request`,
-    jsonInit('POST', { clientId: getClientId(), label: getClientLabel() }),
-  );
-
-export const respondLeaseRequest = (projectId: string, requesterId: string, accept: boolean) =>
-  request<{ ok: boolean; lease: LeaseSnapshot }>(
-    `/api/projects/${encodeURIComponent(projectId)}/lease/respond`,
-    jsonInit('POST', { clientId: getClientId(), requesterId, accept }),
-  );
-
 // --- Global secrets (values are never returned) ---
 
 export const listGlobalSecrets = () => request<{ keys: string[] }>('/api/secrets');
@@ -241,6 +224,30 @@ export const getProject = (project?: ProjectTarget | string | null) => {
     return getManagedProject(target.id).then((res) => res.state);
   }
   return request<ProjectState>(withProjectQuery('/api/project', target?.path));
+};
+
+export type ProjectMode = 'edit' | 'run';
+
+export const getProjectMode = (project?: ProjectTarget | string | null) => {
+  const target = normalizeTarget(project);
+  if (target?.kind === 'managed') {
+    return request<{ mode: ProjectMode; sessionRunId?: string }>(`/api/projects/${encodeURIComponent(target.id)}/mode`);
+  }
+  return request<{ mode: ProjectMode; sessionRunId?: string }>(withProjectQuery('/api/project/mode', target?.path));
+};
+
+export const setProjectMode = (mode: ProjectMode, project?: ProjectTarget | string | null, graph?: GraphRecord) => {
+  const target = normalizeTarget(project);
+  if (target?.kind === 'managed') {
+    return request<{ mode: ProjectMode; run?: PersistentRun }>(
+      `/api/projects/${encodeURIComponent(target.id)}/mode`,
+      jsonInit('POST', { mode, ...(graph ? { graph } : {}) }),
+    );
+  }
+  return request<{ mode: ProjectMode; run?: PersistentRun }>(
+    '/api/project/mode',
+    jsonInit('POST', { mode, ...(target?.path ? { project: target.path } : {}), ...(graph ? { graph } : {}) }),
+  );
 };
 
 export const examplePath = (name: string) =>

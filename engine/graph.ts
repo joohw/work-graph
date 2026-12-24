@@ -1,6 +1,6 @@
 import type { DirtyPlan } from './dirty';
 import { inputOf, loadKeys, outputOf, shapeOf, typesMatch, type PortSpec, type Shape } from './ports';
-import { kindOf, numberOf, portTypeOf, type KindSpec } from './registry';
+import { flagOf, kindOf, numberOf, portTypeOf, type KindSpec } from './registry';
 import { isMatrix } from './values';
 import {
   Fault,
@@ -15,6 +15,7 @@ import {
   type Result,
   type RunMode,
   type RunReport,
+  type RunTrigger,
   type Value,
 } from './types';
 
@@ -54,6 +55,9 @@ interface Frame {
   // Values arriving at the level's boundary input nodes, by node id.
   boundary: ReadonlyMap<string, Value>;
   base?: BaseReuse;
+  trigger?: RunTrigger;
+  // When a trigger isolates one branch on the top graph, only nodes in this set execute.
+  activeTopNodes?: ReadonlySet<string>;
 }
 
 interface Scope extends Frame {
@@ -76,11 +80,17 @@ export interface RunOptions {
   modulePath?: string;
   // Settled results from a previous run and the dirty keys that must be recomputed.
   base?: BaseReuse;
+  // Optional trigger that executes only its downstream branch (and required static ancestors).
+  trigger?: RunTrigger;
 }
 
 export async function runGraph(graph: GraphRecord, ctx: Context, options: RunOptions): Promise<RunReport> {
   const report: RunReport = { nodes: {}, ports: {} };
   const modules = options.modulePath ? [options.modulePath] : [];
+  const activeTopNodes =
+    options.mode === 'play' && options.trigger
+      ? activeBranchForTrigger(graph, options.trigger.nodeId, ctx.host.kinds)
+      : undefined;
   const frame: Omit<Frame, 'boundary'> = {
     ctx,
     mode: options.mode,
@@ -89,6 +99,8 @@ export async function runGraph(graph: GraphRecord, ctx: Context, options: RunOpt
     modules,
     origin: 0,
     ...(options.base ? { base: options.base } : {}),
+    ...(options.trigger ? { trigger: options.trigger } : {}),
+    ...(activeTopNodes ? { activeTopNodes } : {}),
   };
   if (options.mode === 'test') {
     const { bindings, faults } = bindTests(graph, ctx.host.kinds);
@@ -264,8 +276,12 @@ async function runLevel(graph: GraphRecord, frame: Frame): Promise<Scope> {
 }
 
 async function runNode(plan: Plan, scope: Scope): Promise<void> {
-  if (tryReuseNode(plan, scope)) return;
   const id = plan.node.id;
+  if (scope.path.length === 0 && scope.activeTopNodes && !scope.activeTopNodes.has(id)) {
+    if (!preserveFromBase(plan, scope)) record(scope, id, waitingAt(scope, id, scope.origin));
+    return;
+  }
+  if (tryReuseNode(plan, scope)) return;
   await scope.ctx.control?.beforeNode?.(id, scope.path);
   await settle(plan, scope);
   await scope.ctx.control?.afterNode?.(id, scope.path);
@@ -277,6 +293,7 @@ function tryReuseNode(plan: Plan, scope: Scope): boolean {
   const base = scope.base;
   const kind = plan.kind;
   if (!base || !kind || plan.fault) return false;
+  if (scope.path.length === 0 && scope.trigger?.nodeId === plan.node.id) return false;
   if (kind.role === 'testInput' && (scope.mode !== 'test' || scope.path.length > 0)) return false;
 
   const id = plan.node.id;
@@ -286,7 +303,7 @@ function tryReuseNode(plan: Plan, scope: Scope): boolean {
   if (!prev || prev.state !== 'done') return false;
 
   let start = scope.origin;
-  if (kind.role !== 'boundaryIn' && kind.role !== 'testInput' && kind.role !== 'load') {
+  if (kind.role !== 'boundaryIn' && kind.role !== 'testInput' && kind.role !== 'load' && kind.role !== 'trigger') {
     const gathered = gather(plan, scope);
     if (gathered.blocked || gathered.waiting) return false;
     start = gathered.start;
@@ -294,24 +311,44 @@ function tryReuseNode(plan: Plan, scope: Scope): boolean {
     return false;
   }
 
-  if (kind.role === 'load') {
+  return copyResultFromBase(plan, scope, prev, start, true);
+}
+
+// Copies a non-active node's previous settled result verbatim so triggered runs leave unrelated branches intact.
+function preserveFromBase(plan: Plan, scope: Scope): boolean {
+  const base = scope.base;
+  if (!base) return false;
+  const full = keyOf(scope.path, plan.node.id);
+  const prev = base.report.nodes[full];
+  if (!prev) return false;
+  return copyResultFromBase(plan, scope, prev, scope.origin, false);
+}
+
+function copyResultFromBase(plan: Plan, scope: Scope, prev: Result, start: number, requireDonePorts: boolean): boolean {
+  const base = scope.base!;
+  const kind = plan.kind;
+  const id = plan.node.id;
+  const full = keyOf(scope.path, id);
+
+  if (kind?.role === 'load') {
     const keys = loadKeys(plan.node.data ?? {});
     for (const { id: portKey } of keys) {
       const portFull = `${full}:${portKey}`;
-      if (base.dirty.ports.has(portFull) || base.report.ports[portFull]?.state !== 'done') return false;
+      const portPrev = base.report.ports[portFull];
+      if (base.dirty.ports.has(portFull) || !portPrev || (requireDonePorts && portPrev.state !== 'done')) return false;
     }
     for (const { id: portKey } of keys) {
-      const prevPort = base.report.ports[`${full}:${portKey}`];
-      reusePort(scope, id, portKey, prevPort, start);
+      reusePort(scope, id, portKey, base.report.ports[`${full}:${portKey}`], start);
     }
     reuseRecord(scope, id, prev, start);
     return true;
   }
 
-  if (kind.role === 'block') {
+  if (kind?.role === 'block') {
     for (const port of plan.shape.ports.outputs) {
       const portFull = `${full}:${port.key}`;
-      if (base.dirty.ports.has(portFull) || base.report.ports[portFull]?.state !== 'done') return false;
+      const portPrev = base.report.ports[portFull];
+      if (base.dirty.ports.has(portFull) || !portPrev || (requireDonePorts && portPrev.state !== 'done')) return false;
     }
     const prefix = `${full}/`;
     for (const [k, innerRes] of Object.entries(base.report.nodes)) {
@@ -329,6 +366,38 @@ function tryReuseNode(plan: Plan, scope: Scope): boolean {
 
   reuseRecord(scope, id, prev, start);
   return true;
+}
+
+// Computes the downstream nodes from `triggerNodeId` together with any non-trigger static ancestors they depend on.
+export function activeBranchForTrigger(graph: GraphRecord, triggerNodeId: string, kinds: readonly KindSpec[]): Set<string> {
+  const byId = new Map(graph.nodes.map((n) => [n.id, n] as const));
+  const out = new Map<string, string[]>();
+  const incoming = new Map<string, string[]>();
+  for (const edge of graph.edges) {
+    (out.get(edge.source) ?? out.set(edge.source, []).get(edge.source)!).push(edge.target);
+    (incoming.get(edge.target) ?? incoming.set(edge.target, []).get(edge.target)!).push(edge.source);
+  }
+  const active = new Set<string>();
+  const downQueue = [triggerNodeId];
+  active.add(triggerNodeId);
+  for (let i = 0; i < downQueue.length; i++) {
+    for (const next of out.get(downQueue[i]) ?? []) {
+      if (!active.has(next)) {
+        active.add(next);
+        downQueue.push(next);
+      }
+    }
+  }
+  const ancQueue = [...active];
+  for (let i = 0; i < ancQueue.length; i++) {
+    for (const src of incoming.get(ancQueue[i]) ?? []) {
+      if (active.has(src)) continue;
+      if (kindOf(kinds, byId.get(src)?.type)?.role === 'trigger') continue;
+      active.add(src);
+      ancQueue.push(src);
+    }
+  }
+  return active;
 }
 
 function cloneAt(result: Result, time: number): Result {
@@ -369,6 +438,21 @@ async function settle(plan: Plan, scope: Scope): Promise<void> {
     }
     case 'load':
       settleLoad(plan, scope);
+      return;
+    case 'trigger': {
+      if (scope.path.length === 0 && scope.trigger && id !== scope.trigger.nodeId) {
+        record(scope, id, waitingAt(scope, id, scope.origin));
+        return;
+      }
+      const value =
+        scope.path.length === 0 && scope.trigger?.nodeId === id && scope.trigger.payload !== undefined
+          ? scope.trigger.payload
+          : defaultTriggerPayload(plan.node, kind.type);
+      record(scope, id, { state: 'done', ref: refOf(scope, id), value, start: scope.origin, end: scope.origin });
+      return;
+    }
+    case 'triggerExit':
+      settleTriggerExit(plan, scope);
       return;
     case 'block':
       await settleBlock(plan, scope);
@@ -583,6 +667,46 @@ function blockedAt(scope: Scope, id: string, bad: Result, start: number): Result
 
 function waitingAt(scope: Scope, id: string, start: number): Result {
   return { state: 'waiting', ref: refOf(scope, id), start, end: start };
+}
+
+function defaultTriggerPayload(node: NodeRecord, type: string): Value {
+  const data = node.data ?? {};
+  if (type === 'triggerWebhook') {
+    const sample = typeof data.samplePayload === 'string' && data.samplePayload.trim() ? data.samplePayload : '';
+    return sample || JSON.stringify({ type: 'webhook', method: 'MANUAL', body: {} });
+  }
+  return JSON.stringify({
+    type: 'timer',
+    manual: true,
+    intervalSec: numberOf(data, 'intervalSec', 60),
+  });
+}
+
+function isTruthyExitValue(value: Value): boolean {
+  if (typeof value === 'number') return value !== 0 && !Number.isNaN(value);
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    return normalized !== '' && normalized !== 'false' && normalized !== '0' && normalized !== 'null' && normalized !== 'undefined';
+  }
+  return value.length > 0;
+}
+
+function settleTriggerExit(plan: Plan, scope: Scope): void {
+  const id = plan.node.id;
+  const gathered = gather(plan, scope);
+  if (gathered.blocked) {
+    record(scope, id, blockedAt(scope, id, gathered.blocked, gathered.start));
+    return;
+  }
+  if (gathered.waiting) {
+    record(scope, id, waitingAt(scope, id, gathered.start));
+    return;
+  }
+  const value = gathered.inputs[0]?.result.value;
+  const onlyTruthy = flagOf(plan.node.data ?? {}, 'onlyTruthy', false);
+  const shouldExit = !onlyTruthy || (value !== undefined && isTruthyExitValue(value));
+  record(scope, id, { state: 'done', ref: refOf(scope, id), value, start: gathered.start, end: gathered.start });
+  if (shouldExit) scope.report.exitRequested = true;
 }
 
 function faultOf(err: unknown): Fault {

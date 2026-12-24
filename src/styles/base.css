@@ -93,41 +93,6 @@ button:disabled {
   flex: 1;
 }
 
-.title-right {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-  flex-shrink: 0;
-}
-
-.title-right .mcp-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 10px;
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--control-radius);
-  background: var(--card);
-  color: var(--foreground);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1;
-  cursor: pointer;
-  transition: background-color 0.15s, border-color 0.15s;
-}
-
-.title-right .mcp-btn:hover,
-.title-right .mcp-btn.active {
-  background: var(--secondary);
-}
-
-.title-right .mcp-btn:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-
 /* The title is a button that opens the app-level menu. */
 .app-title {
   display: inline-flex;
@@ -280,12 +245,14 @@ button:disabled {
   background: var(--secondary);
 }
 
-/* A disabled cell dims its icon only, so the divider lines stay solid. */
+/* A disabled cell dims its icon/label only, so the divider lines stay solid. */
 .toolbar.playback button:disabled {
   opacity: 1;
+  cursor: default;
 }
 
-.toolbar.playback button:disabled svg {
+.toolbar.playback button:disabled svg,
+.toolbar.playback button:disabled span {
   opacity: 0.4;
 }
 
@@ -323,6 +290,7 @@ button:disabled {
   color: var(--primary-foreground);
 }
 
+.toolbar.playback .mcp-btn,
 .toolbar.playback .runs-history-btn {
   width: auto;
   padding: 0 10px;
@@ -332,6 +300,7 @@ button:disabled {
   font-weight: 500;
 }
 
+.toolbar.playback .mcp-btn.active,
 .toolbar.playback .runs-history-btn.active {
   background: var(--secondary);
 }

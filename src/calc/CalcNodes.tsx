@@ -1,4 +1,4 @@
-import { useContext } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import {
   CALC_DELAY,
@@ -8,13 +8,19 @@ import {
   CALC_TEXT,
   HTTP_REQUEST,
   TEST_HANDLE,
+  TRIGGER_EXIT,
+  TRIGGER_TIMER,
+  TRIGGER_WEBHOOK,
   displayValue,
   type DelayData,
   type ExecData,
+  type ExitTriggerData,
   type HttpRequestData,
   type NumberData,
   type TestInputData,
   type TextData,
+  type TimerTriggerData,
+  type WebhookTriggerData,
 } from './calc';
 import { CalcContext } from './context';
 import { InputHandles, NodeElapsed, NodeError, RunningBadge } from './NodeChrome';
@@ -26,40 +32,128 @@ import { nodeDisplayTitle } from '../i18n/kinds';
 
 export { InputHandles, NodeElapsed, NodeError, RunningBadge } from './NodeChrome';
 
-// 数字输入: a number field with one output.
+// 数字输入: a number field with one output and an explicit Save action (triggers downstream in Run mode).
 export function CalcNumberNode({ id, data }: NodeProps) {
-  const { updateNode, readOnly } = useContext(CalcContext);
+  const { updateNode, onTriggerNode, readOnly, isRunMode } = useContext(CalcContext);
+  const { t } = useI18n();
   const d = data as Partial<NumberData>;
+  const saved = d.value ?? 0;
+  const triggerEnabled = d.triggerOnSave !== false;
+  const [draft, setDraft] = useState(String(saved));
+
+  useEffect(() => {
+    setDraft(String(saved));
+  }, [saved]);
+
+  const parsed = draft.trim() === '' ? NaN : Number(draft);
+  const dirty = !Number.isFinite(parsed) ? draft !== String(saved) : parsed !== saved;
+
+  const commit = () => {
+    if (readOnly) return;
+    const nextValue = Number.isFinite(parsed) ? parsed : saved;
+    setDraft(String(nextValue));
+    const patch = { value: nextValue };
+    updateNode(id, patch);
+    if (isRunMode && triggerEnabled) onTriggerNode(id, patch);
+  };
+
   return (
     <NodeShell id={id} type={CALC_NUMBER} data={(data ?? {}) as Record<string, unknown>}>
-      <input
-        className="nodrag calc-input"
-        type="number"
-        step="any"
-        disabled={readOnly}
-        value={d.value ?? 0}
-        onChange={(e) => {
-          if (e.target.value === '') return;
-          updateNode(id, { value: Number(e.target.value) });
-        }}
-      />
+      <div className="calc-save-row">
+        <input
+          className="nodrag calc-input"
+          type="number"
+          step="any"
+          disabled={readOnly}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              commit();
+            }
+          }}
+        />
+        <button
+          type="button"
+          className={`nodrag calc-clear calc-save-btn${dirty ? ' dirty' : ''}`}
+          disabled={readOnly || !Number.isFinite(parsed)}
+          onClick={commit}
+        >
+          {isRunMode && triggerEnabled ? t('calc.saveAndTrigger') : t('calc.save')}
+        </button>
+      </div>
+      <label className="calc-label calc-trigger-toggle">
+        <input
+          className="nodrag"
+          type="checkbox"
+          disabled={readOnly}
+          checked={triggerEnabled}
+          onChange={(e) => updateNode(id, { triggerOnSave: e.target.checked })}
+        />
+        <span>{t('calc.triggerOnSave')}</span>
+      </label>
     </NodeShell>
   );
 }
 
-// 文本: a text field with one output.
+// 文本: a text field with one output and an explicit Save action (triggers downstream in Run mode).
 export function CalcTextNode({ id, data }: NodeProps) {
-  const { updateNode, readOnly } = useContext(CalcContext);
+  const { updateNode, onTriggerNode, readOnly, isRunMode } = useContext(CalcContext);
+  const { t } = useI18n();
   const d = data as Partial<TextData>;
+  const saved = d.value ?? '';
+  const triggerEnabled = d.triggerOnSave !== false;
+  const [draft, setDraft] = useState(saved);
+
+  useEffect(() => {
+    setDraft(saved);
+  }, [saved]);
+
+  const dirty = draft !== saved;
+
+  const commit = () => {
+    if (readOnly) return;
+    const patch = { value: draft };
+    updateNode(id, patch);
+    if (isRunMode && triggerEnabled) onTriggerNode(id, patch);
+  };
+
   return (
     <NodeShell id={id} type={CALC_TEXT} data={(data ?? {}) as Record<string, unknown>}>
-      <input
-        className="nodrag calc-input"
-        type="text"
-        disabled={readOnly}
-        value={d.value ?? ''}
-        onChange={(e) => updateNode(id, { value: e.target.value })}
-      />
+      <div className="calc-save-row">
+        <input
+          className="nodrag calc-input"
+          type="text"
+          disabled={readOnly}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              commit();
+            }
+          }}
+        />
+        <button
+          type="button"
+          className={`nodrag calc-clear calc-save-btn${dirty ? ' dirty' : ''}`}
+          disabled={readOnly}
+          onClick={commit}
+        >
+          {isRunMode && triggerEnabled ? t('calc.saveAndTrigger') : t('calc.save')}
+        </button>
+      </div>
+      <label className="calc-label calc-trigger-toggle">
+        <input
+          className="nodrag"
+          type="checkbox"
+          disabled={readOnly}
+          checked={triggerEnabled}
+          onChange={(e) => updateNode(id, { triggerOnSave: e.target.checked })}
+        />
+        <span>{t('calc.triggerOnSave')}</span>
+      </label>
     </NodeShell>
   );
 }
@@ -217,6 +311,122 @@ export function HttpRequestNode({ id, data }: NodeProps) {
           placeholder="https://..."
           onChange={(event) => updateNode(id, { url: event.target.value })}
         />
+      </label>
+      <output className="calc-output">{displayValue(out)}</output>
+    </NodeShell>
+  );
+}
+
+// 定时触发: fires periodically on the backend in Run mode, emitting a JSON trigger payload.
+export function TriggerTimerNode({ id, data }: NodeProps) {
+  const { values, updateNode, readOnly, isRunMode } = useContext(CalcContext);
+  const { t } = useI18n();
+  const d = data as Partial<TimerTriggerData>;
+  const enabled = d.enabled !== false;
+  const out = values[id];
+  return (
+    <NodeShell id={id} type={TRIGGER_TIMER} data={(data ?? {}) as Record<string, unknown>}>
+      <div className="calc-row">
+        <label className="calc-label">
+          {t('calc.intervalSec')}
+          <input
+            className="nodrag calc-input calc-small"
+            type="number"
+            min={1}
+            step={1}
+            disabled={readOnly}
+            value={d.intervalSec ?? 60}
+            onChange={(e) => {
+              if (e.target.value === '') return;
+              updateNode(id, { intervalSec: Math.max(1, Math.round(Number(e.target.value))) });
+            }}
+          />
+        </label>
+        <label className="calc-label">
+          <input
+            className="nodrag"
+            type="checkbox"
+            disabled={readOnly}
+            checked={enabled}
+            onChange={(e) => updateNode(id, { enabled: e.target.checked })}
+          />
+          <span>{t('calc.enabled')}</span>
+        </label>
+      </div>
+      <div className={`trigger-status${isRunMode && enabled ? ' active' : ''}`}>
+        {isRunMode && enabled ? t('calc.triggerListening') : t('calc.triggerPaused')}
+      </div>
+      <output className="calc-output">{displayValue(out)}</output>
+    </NodeShell>
+  );
+}
+
+// Webhook: exposes an HTTP endpoint on the backend that triggers a downstream run in Run mode.
+export function TriggerWebhookNode({ id, data }: NodeProps) {
+  const { values, updateNode, readOnly, isRunMode, projectId, projectPath } = useContext(CalcContext);
+  const { t } = useI18n();
+  const d = data as Partial<WebhookTriggerData>;
+  const [copied, setCopied] = useState(false);
+  const out = values[id];
+  const endpointPath = projectId
+    ? `/api/projects/${encodeURIComponent(projectId)}/hooks/${encodeURIComponent(id)}`
+    : projectPath
+      ? `/api/hooks/${encodeURIComponent(id)}?project=${encodeURIComponent(projectPath)}`
+      : `/api/hooks/${encodeURIComponent(id)}`;
+  const fullUrl = typeof window !== 'undefined' ? `${window.location.origin}${endpointPath}` : endpointPath;
+
+  const copyUrl = () => {
+    void navigator.clipboard?.writeText(fullUrl).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    });
+  };
+
+  return (
+    <NodeShell id={id} type={TRIGGER_WEBHOOK} data={(data ?? {}) as Record<string, unknown>}>
+      <span className="calc-label">{t('calc.webhookUrl')}</span>
+      <div className="calc-save-row">
+        <input className="nodrag calc-input calc-webhook-url" type="text" readOnly value={endpointPath} />
+        <button type="button" className="nodrag calc-clear calc-save-btn" onClick={copyUrl}>
+          {copied ? t('calc.copied') : t('calc.copyUrl')}
+        </button>
+      </div>
+      <label className="calc-label">
+        {t('calc.webhookToken')}
+        <input
+          className="nodrag calc-input"
+          type="text"
+          disabled={readOnly}
+          value={d.token ?? ''}
+          placeholder="x-wg-webhook-token"
+          onChange={(e) => updateNode(id, { token: e.target.value })}
+        />
+      </label>
+      <div className={`trigger-status${isRunMode ? ' active' : ''}`}>
+        {isRunMode ? t('calc.triggerListening') : t('calc.triggerPaused')}
+      </div>
+      <output className="calc-output">{displayValue(out)}</output>
+    </NodeShell>
+  );
+}
+
+// 退出节点: when reached with an input (optionally requiring a truthy value), stops Run mode back to Edit mode.
+export function TriggerExitNode({ id, data }: NodeProps) {
+  const { values, updateNode, readOnly } = useContext(CalcContext);
+  const { t } = useI18n();
+  const d = data as Partial<ExitTriggerData>;
+  const out = values[id];
+  return (
+    <NodeShell id={id} type={TRIGGER_EXIT} data={(data ?? {}) as Record<string, unknown>}>
+      <label className="calc-label calc-trigger-toggle" title={t('calc.exitHint')}>
+        <input
+          className="nodrag"
+          type="checkbox"
+          disabled={readOnly}
+          checked={Boolean(d.onlyTruthy)}
+          onChange={(e) => updateNode(id, { onlyTruthy: e.target.checked })}
+        />
+        <span>{t('calc.onlyTruthyExit')}</span>
       </label>
       <output className="calc-output">{displayValue(out)}</output>
     </NodeShell>

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   Fault,
+  MemoryRunStore,
+  RunManager,
   contextFor,
   runGraph,
   type EdgeRecord,
@@ -193,4 +195,150 @@ test('a block records its own elapsed time and its inner nodes keep theirs', asy
   const innerSlow = report.nodes['c1/slow']?.elapsedMs ?? 0;
   assert.ok(block >= 20, `the block should span its inner computation, got ${block}`);
   assert.ok(innerSlow >= 20, `the inner node should keep its own time, got ${innerSlow}`);
+});
+
+test('a triggered run executes only the triggered node and its downstream branch', async () => {
+  const calls: string[] = [];
+  const spyKind: KindSpec = {
+    type: 'testSpy',
+    label: 'Spy',
+    role: 'compute',
+    inputs: [{ id: 'in', type: 'any' }],
+    output: 'text',
+    defaultData: {},
+    compute: (data, [v]) => {
+      calls.push(`${String(data.tag)}:${String(v)}`);
+      return `${String(data.tag)}=${String(v)}`;
+    },
+  };
+  const spyCtx = contextFor({ ...host, kinds: [...allKinds(), spyKind] });
+  const graph: GraphRecord = {
+    nodes: [
+      node('num1', 'calcNumber', { value: 7 }),
+      node('static1', 'calcNumber', { value: 3 }),
+      node('spyA', 'testSpy', { tag: 'A' }),
+      node('hookB', 'triggerWebhook', { samplePayload: '{"b":1}' }),
+      node('spyB', 'testSpy', { tag: 'B' }),
+    ],
+    edges: [
+      wire('e1', 'num1', 'spyA', 'in'),
+      wire('e2', 'hookB', 'spyB', 'in'),
+    ],
+  };
+
+  // Triggering num1 runs only num1 -> spyA; hookB -> spyB stays waiting and never computes.
+  const first = await runGraph(graph, spyCtx, { mode: 'play', trigger: { nodeId: 'num1' } });
+  assert.deepEqual(calls, ['A:7']);
+  assert.equal(first.nodes.num1?.value, 7);
+  assert.equal(first.nodes.spyA?.value, 'A=7');
+  assert.equal(first.nodes.hookB?.state, 'waiting');
+  assert.equal(first.nodes.spyB?.state, 'waiting');
+  assert.equal(first.nodes.static1?.state, 'waiting');
+
+  // Reusing `first` when hookB fires updates only hookB -> spyB while preserving spyA without re-running it.
+  calls.length = 0;
+  const second = await runGraph(graph, spyCtx, {
+    mode: 'play',
+    trigger: { nodeId: 'hookB', payload: '{"ok":true}' },
+    base: {
+      report: first,
+      dirty: { nodes: new Set(['hookB', 'spyB']), ports: new Set(['hookB:out', 'spyB:out']) },
+    },
+  });
+  assert.deepEqual(calls, ['B:{"ok":true}']);
+  assert.equal(second.nodes.spyA?.value, 'A=7');
+  assert.equal(second.nodes.hookB?.value, '{"ok":true}');
+  assert.equal(second.nodes.spyB?.value, 'B={"ok":true}');
+});
+
+test('triggerExit requests exit when reached and respects onlyTruthy', async () => {
+  const alwaysGraph: GraphRecord = {
+    nodes: [node('n', 'calcNumber', { value: 0 }), node('exit', 'triggerExit', { onlyTruthy: false })],
+    edges: [wire('e1', 'n', 'exit', 'in')],
+  };
+  const alwaysReport = await runGraph(alwaysGraph, ctx, { mode: 'play' });
+  assert.equal(alwaysReport.nodes.exit?.state, 'done');
+  assert.equal(alwaysReport.nodes.exit?.value, 0);
+  assert.equal(alwaysReport.exitRequested, true);
+
+  const falsyGraph: GraphRecord = {
+    nodes: [node('n', 'calcText', { value: 'false' }), node('exit', 'triggerExit', { onlyTruthy: true })],
+    edges: [wire('e1', 'n', 'exit', 'in')],
+  };
+  const falsyReport = await runGraph(falsyGraph, ctx, { mode: 'play' });
+  assert.equal(falsyReport.nodes.exit?.state, 'done');
+  assert.equal(falsyReport.exitRequested, undefined);
+
+  const truthyGraph: GraphRecord = {
+    nodes: [node('n', 'calcText', { value: 'done' }), node('exit', 'triggerExit', { onlyTruthy: true })],
+    edges: [wire('e1', 'n', 'exit', 'in')],
+  };
+  const truthyReport = await runGraph(truthyGraph, ctx, { mode: 'play' });
+  assert.equal(truthyReport.nodes.exit?.state, 'done');
+  assert.equal(truthyReport.exitRequested, true);
+});
+
+test('RunManager session reuses settled nodes across passes and retries only failed downstream branches', async () => {
+  let upstreamCount = 0;
+  let flakyAttempt = 0;
+  const upKind: KindSpec = {
+    type: 'testUp',
+    label: 'Up',
+    role: 'compute',
+    inputs: [{ id: 'in', type: 'number' }],
+    output: 'number',
+    defaultData: {},
+    compute: (_data, [v]) => {
+      upstreamCount += 1;
+      return Number(v) * 2;
+    },
+  };
+  const flakyKind: KindSpec = {
+    type: 'testFlaky',
+    label: 'Flaky',
+    role: 'compute',
+    inputs: [{ id: 'in', type: 'number' }],
+    output: 'number',
+    defaultData: {},
+    compute: (_data, [v]) => {
+      flakyAttempt += 1;
+      if (flakyAttempt === 1) throw new Error('transient error');
+      return Number(v) + 1;
+    },
+  };
+  const customHost: Host = { ...host, kinds: [...allKinds(), upKind, flakyKind] };
+  const runs = new RunManager({ store: new MemoryRunStore(), host: customHost });
+  const graph: GraphRecord = {
+    nodes: [
+      node('n1', 'calcNumber', { value: 5 }),
+      node('up', 'testUp'),
+      node('flaky', 'testFlaky'),
+    ],
+    edges: [wire('e1', 'n1', 'up', 'in'), wire('e2', 'up', 'flaky', 'in')],
+  };
+
+  const session = await runs.startSession('play', graph);
+  assert.equal(session.status, 'running');
+  assert.equal(runs.isActive(session.id), true);
+  assert.equal(runs.hasPass(session.id), false);
+
+  // First pass fails at `flaky`, keeping session open and recording `up` as done.
+  const firstPass = await runs.dispatchInSession(session.id, graph, { trigger: { nodeId: 'n1' } });
+  const afterFirst = await firstPass.done;
+  assert.equal(upstreamCount, 1);
+  assert.equal(afterFirst.status, 'running');
+  assert.equal(afterFirst.report?.nodes.up?.value, 10);
+  assert.equal(afterFirst.report?.nodes.flaky?.state, 'failed');
+
+  // Retrying failed nodes reuses `up` without recomputing it and finishes `flaky`.
+  const retryPass = await runs.dispatchInSession(session.id, graph, { retryFailed: true });
+  const afterRetry = await retryPass.done;
+  assert.equal(upstreamCount, 1, 'upstream settled node must not rerun during retry');
+  assert.equal(afterRetry.report?.nodes.flaky?.state, 'done');
+  assert.equal(afterRetry.report?.nodes.flaky?.value, 11);
+
+  const finalized = await runs.finishSession(session.id);
+  assert.equal(finalized.status, 'succeeded');
+  assert.ok(finalized.endedAt !== undefined);
+  assert.equal(runs.isActive(session.id), false);
 });

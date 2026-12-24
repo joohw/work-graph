@@ -19,6 +19,7 @@ import {
   type RunControl,
   type RunMode,
   type RunReport,
+  type RunTrigger,
   type Value,
 } from './types';
 
@@ -57,6 +58,7 @@ export interface RunRecord {
   seq: number;
   retryOf?: string;
   baseRunId?: string;
+  trigger?: RunTrigger;
 }
 
 export interface RunSummary {
@@ -134,6 +136,10 @@ export interface StartOptions {
   isolation?: ExecutionIsolation;
   // Start holding before the first node, so the run is advanced by step or layer commands.
   paused?: boolean;
+  // Run only from one trigger node downward, optionally supplying a payload for trigger nodes.
+  trigger?: RunTrigger;
+  // Recompute failed/blocked nodes (and their downstream) from `baseRunId` even without graph edits.
+  retryFailed?: boolean;
 }
 
 const TERMINAL: ReadonlySet<RunStatus> = new Set<RunStatus>(['stopped', 'succeeded', 'failed']);
@@ -286,6 +292,9 @@ interface ActiveRun {
   storeError?: unknown;
   // Keys of the nodes executing right now. A node leaves the set when it has settled.
   running: Set<string>;
+  isSession?: boolean;
+  passActive?: boolean;
+  passQueue?: Promise<RunRecord>;
 }
 
 function clone<T>(value: T): T {
@@ -395,7 +404,8 @@ export class RunManager {
       const prev = await this.get(options.baseRunId);
       if (prev && prev.mode === mode && prev.report) {
         const nextTree = { graph: graphCopy, modules: snap.modules };
-        const dirty = dirtyBetween({ graph: prev.graph, modules: prev.modules }, nextTree, baseHost.kinds, mode);
+        const forceDirty = collectForceDirty(prev.report, options.trigger, options.retryFailed);
+        const dirty = dirtyBetween({ graph: prev.graph, modules: prev.modules }, nextTree, baseHost.kinds, mode, forceDirty);
         base = { report: clone(prev.report), dirty };
         baseRunId = prev.id;
         initialReport = seedReport(base.report, dirty, nextTree, baseHost.kinds, mode);
@@ -416,11 +426,13 @@ export class RunManager {
       seq: 0,
       ...(options.retryOf ? { retryOf: options.retryOf } : {}),
       ...(baseRunId ? { baseRunId } : {}),
+      ...(options.trigger ? { trigger: clone(options.trigger) } : {}),
     };
     await this.store.save(record);
     const runHost = hostWithModules(baseHost, snap.modules, snap.errors);
     const runIsolation = this.resolveIsolation(options.isolation);
     const active = this.createActive(record, runHost, base, runIsolation);
+    active.passActive = true;
     this.active.set(id, active);
     await this.enqueue(active, 'run.state', { state: 'pending' });
     record.startedAt = this.now();
@@ -428,6 +440,139 @@ export class RunManager {
     await this.setStatus(active, options.paused ? 'paused' : 'running');
     void this.execute(active);
     return clone(record);
+  }
+
+  // Opens one persistent Run Mode session whose single `runId` stays active until `finishSession` or `triggerExit`.
+  async startSession(mode: RunMode, graph: GraphRecord, options: StartOptions = {}): Promise<RunRecord> {
+    const id = options.runId ?? newId('run');
+    if (this.active.has(id) || (await this.store.load(id))) {
+      throw new Fault('run.exists', `运行已存在：${id}`);
+    }
+    const baseHost = options.host ?? this.host;
+    const graphCopy = clone(graph);
+    const snap = options.modules
+      ? { modules: clone(options.modules), errors: {} as Record<string, string> }
+      : collectModules(graphCopy, (p) => baseHost.readModule(p));
+    const hasModules = Object.keys(snap.modules).length > 0;
+    const kindVersions = collectKindVersions(graphCopy, snap.modules, baseHost.kinds);
+    const now = this.now();
+    const record: RunRecord = {
+      id,
+      mode,
+      status: 'running',
+      ...(options.graphPath ? { graphPath: options.graphPath } : {}),
+      graph: graphCopy,
+      ...(hasModules ? { modules: snap.modules } : {}),
+      ...(kindVersions ? { kinds: kindVersions } : {}),
+      report: { nodes: {}, ports: {} },
+      createdAt: now,
+      startedAt: now,
+      seq: 0,
+    };
+    await this.store.save(record);
+    const runHost = hostWithModules(baseHost, snap.modules, snap.errors);
+    const runIsolation = this.resolveIsolation(options.isolation);
+    const active = this.createActive(record, runHost, undefined, runIsolation);
+    active.isSession = true;
+    active.passActive = false;
+    this.active.set(id, active);
+    await this.enqueue(active, 'run.state', { state: 'running' });
+    await this.saveRecord(active);
+    return clone(record);
+  }
+
+  // Executes one pass (trigger, step, or retry) inside an open Run Mode session, keeping the session runId open.
+  async dispatchInSession(
+    id: string,
+    graph: GraphRecord,
+    options: StartOptions = {},
+  ): Promise<{ run: RunRecord; done: Promise<RunRecord> }> {
+    const active = await this.requireActive(id);
+    if (!active.isSession || active.finished) {
+      throw new Fault('run.state', `运行 ${id} 不是活跃的会话`);
+    }
+    const prevQueue = active.passQueue ?? Promise.resolve(active.record);
+    const runPassPromise = prevQueue.catch(() => active.record).then(async () => {
+      if (active.finished) throw new Fault('run.cancelled', '运行已取消');
+      const baseHost = options.host ?? active.host;
+      const graphCopy = clone(graph);
+      const snap = options.modules
+        ? { modules: clone(options.modules), errors: {} as Record<string, string> }
+        : collectModules(graphCopy, (p) => baseHost.readModule(p));
+      const nextTree = { graph: graphCopy, modules: snap.modules };
+      const prevReport = active.record.report ?? { nodes: {}, ports: {} };
+      let forceDirty = collectForceDirty(prevReport, options.trigger, options.retryFailed);
+      let dirty = dirtyBetween(
+        { graph: active.record.graph, modules: active.record.modules },
+        nextTree,
+        baseHost.kinds,
+        active.record.mode,
+        forceDirty,
+      );
+      if (options.paused && !options.trigger && !options.retryFailed && dirty.nodes.size === 0) {
+        const failedOrBlocked = collectForceDirty(prevReport, undefined, true);
+        forceDirty = failedOrBlocked ?? new Set(graphCopy.nodes.map((n) => n.id));
+        dirty = dirtyBetween(
+          { graph: active.record.graph, modules: active.record.modules },
+          nextTree,
+          baseHost.kinds,
+          active.record.mode,
+          forceDirty,
+        );
+      }
+      const base: BaseReuse = { report: clone(prevReport), dirty };
+      const seeded = seedReport(base.report, dirty, nextTree, baseHost.kinds, active.record.mode);
+
+      active.record.graph = graphCopy;
+      if (Object.keys(snap.modules).length > 0) active.record.modules = snap.modules;
+      else delete active.record.modules;
+      const kindVersions = collectKindVersions(graphCopy, snap.modules, baseHost.kinds);
+      if (kindVersions) active.record.kinds = kindVersions;
+      else delete active.record.kinds;
+      active.record.report = seeded;
+      if (options.trigger) active.record.trigger = clone(options.trigger);
+      else delete active.record.trigger;
+      delete active.record.error;
+
+      active.host = hostWithModules(baseHost, snap.modules, snap.errors);
+      active.base = base;
+      active.isolation = this.resolveIsolation(options.isolation);
+      active.gate = new RunGate(layersOf(graphCopy), () => {
+        if (active.finished || active.record.status !== 'running') return;
+        void this.setStatus(active, 'paused');
+      });
+      active.passActive = true;
+      if (options.paused) active.gate.pause();
+      await this.setStatus(active, options.paused ? 'paused' : 'running');
+      await this.executeSessionPass(active);
+      return clone(active.record);
+    });
+    active.passQueue = runPassPromise;
+    return { run: clone(active.record), done: runPassPromise };
+  }
+
+  // Finalizes and persists an open Run Mode session, marking its runId ended in history.
+  async finishSession(id: string, forcedStatus?: RunStatus): Promise<RunRecord> {
+    const active = this.active.get(id);
+    if (!active) {
+      const existing = await this.store.load(id);
+      if (!existing) throw new Fault('run.not_found', `不存在运行：${id}`);
+      return existing;
+    }
+    if (active.finished) {
+      await active.done;
+      return (await this.store.load(id)) as RunRecord;
+    }
+    active.finished = true;
+    if (active.passActive) {
+      active.gate.cancel();
+      await active.passQueue?.catch(() => undefined);
+    }
+    const report = (active.record.report ??= { nodes: {}, ports: {} });
+    const hasFailed = Object.values(report.nodes).some((r) => r.state === 'failed');
+    const finalStatus: RunStatus = forcedStatus ?? (hasFailed ? 'failed' : 'succeeded');
+    await this.closeActiveRun(active, finalStatus, active.record.error);
+    return (await this.store.load(id)) as RunRecord;
   }
 
   // The current record of a run. An active run is read from memory, so polling it does not read the record file that the
@@ -459,6 +604,13 @@ export class RunManager {
   // Whether the run is executing in this process.
   isActive(id: string): boolean {
     return this.active.has(id);
+  }
+
+  // Whether an individual pass is currently executing inside the run (always true for non-session active runs).
+  hasPass(id: string): boolean {
+    const active = this.active.get(id);
+    if (!active) return false;
+    return active.isSession ? Boolean(active.passActive) : true;
   }
 
   // Records a checkpoint while the run is running or paused. State references are stored as given; the StateStore
@@ -560,6 +712,9 @@ export class RunManager {
       });
       await this.store.save(run);
       return run;
+    }
+    if (active.isSession) {
+      return this.finishSession(id, 'stopped');
     }
     if (active.record.status !== 'stopping') await this.setStatus(active, 'stopping');
     active.gate.cancel();
@@ -732,7 +887,7 @@ export class RunManager {
     void this.enqueue(active, type, { key, ...nodeEventData(sanitized) });
   }
 
-  private async execute(active: ActiveRun): Promise<void> {
+  private async runGraphPass(active: ActiveRun): Promise<{ status: RunStatus; error?: FaultInfo }> {
     const { record, gate } = active;
     const secrets = active.isolation?.redact;
     const control: RunControl = {
@@ -759,6 +914,7 @@ export class RunManager {
       const report = await runGraph(record.graph, ctx, {
         mode: record.mode,
         ...(active.base ? { base: active.base } : {}),
+        ...(record.trigger ? { trigger: record.trigger } : {}),
       });
       if (secrets && secrets.length > 0) {
         for (const key of Object.keys(report.nodes)) {
@@ -788,14 +944,22 @@ export class RunManager {
         error = redactFaultInfo(faultInfo(err), secrets);
       }
     }
+    return { status, error };
+  }
 
+  private async closeActiveRun(active: ActiveRun, status: RunStatus, error?: FaultInfo): Promise<void> {
+    const { record } = active;
+    const secrets = active.isolation?.redact;
     await active.chain;
     record.report ??= { nodes: {}, ports: {} };
     if (error) {
       record.error = { ...error, message: redactText(error.message, secrets) };
+    } else {
+      delete record.error;
     }
     record.endedAt = this.now();
     active.finished = true;
+    active.passActive = false;
     active.running.clear();
 
     if (!active.storeError) {
@@ -803,23 +967,62 @@ export class RunManager {
       await this.enqueue(active, 'run.finished', {
         ok: status === 'succeeded',
         status,
-        ...(error ? { error } : {}),
+        ...(record.report.exitRequested ? { exitRequested: true } : {}),
+        ...(record.error ? { error: record.error } : {}),
       });
       await active.chain;
     }
     if (active.storeError) {
       // The event log could not be written, so the events after the failure are dropped. The final record is still
       // saved, so the run does not stay running on disk.
-      status = 'failed';
-      error = storeFailure(active.storeError);
-      record.status = status;
-      record.error = error;
+      record.status = 'failed';
+      record.error = storeFailure(active.storeError);
       await this.store.save(record).catch(() => undefined);
     }
 
     this.active.delete(record.id);
     active.resolveDone();
   }
+
+  private async executeSessionPass(active: ActiveRun): Promise<void> {
+    const { status, error } = await this.runGraphPass(active);
+    active.passActive = false;
+    active.running.clear();
+    if (active.finished) return;
+    if (status === 'failed' && error && active.record.report && !Object.values(active.record.report.nodes).some((r) => r.state === 'failed')) {
+      active.record.error = error;
+    } else {
+      delete active.record.error;
+    }
+    if (active.record.report?.exitRequested) {
+      await this.closeActiveRun(active, status === 'failed' ? 'failed' : 'succeeded', active.record.error);
+      return;
+    }
+    await this.setStatus(active, 'running');
+  }
+
+  private async execute(active: ActiveRun): Promise<void> {
+    const { status, error } = await this.runGraphPass(active);
+    await this.closeActiveRun(active, status, error);
+  }
+}
+
+function collectForceDirty(
+  report: RunReport,
+  trigger?: RunTrigger,
+  retryFailed?: boolean,
+): Set<string> | undefined {
+  const out = new Set<string>();
+  if (trigger) out.add(trigger.nodeId);
+  if (retryFailed) {
+    for (const [key, res] of Object.entries(report.nodes)) {
+      if (res.state === 'failed' || res.state === 'blocked') out.add(key.split('/')[0]);
+    }
+    for (const [key, res] of Object.entries(report.ports)) {
+      if (res.state === 'failed' || res.state === 'blocked') out.add(key.split(':')[0].split('/')[0]);
+    }
+  }
+  return out.size > 0 ? out : undefined;
 }
 
 function collectKindVersions(

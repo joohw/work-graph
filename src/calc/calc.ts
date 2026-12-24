@@ -16,12 +16,17 @@ export const CALC_EXEC = 'calcExec';
 export const CALC_TEST_INPUT = 'calcTestInput';
 export const HTTP_REQUEST = 'httpRequest';
 export const PREVIEW = 'preview';
+export const TRIGGER_TIMER = 'triggerTimer';
+export const TRIGGER_WEBHOOK = 'triggerWebhook';
+export const TRIGGER_EXIT = 'triggerExit';
 
 export interface NumberData {
   label?: string;
   value: number;
   // Default value. Reset restores the node to this value; it never changes on its own.
   initial: number;
+  // When true (the default), clicking Save in Run mode triggers downstream execution.
+  triggerOnSave?: boolean;
 }
 
 export interface TextData {
@@ -29,6 +34,25 @@ export interface TextData {
   value: string;
   // Default value. Reset restores the node to this value; it never changes on its own.
   initial: string;
+  // When true (the default), clicking Save in Run mode triggers downstream execution.
+  triggerOnSave?: boolean;
+}
+
+export interface TimerTriggerData {
+  label?: string;
+  intervalSec: number;
+  enabled?: boolean;
+}
+
+export interface WebhookTriggerData {
+  label?: string;
+  token?: string;
+  samplePayload?: string;
+}
+
+export interface ExitTriggerData {
+  label?: string;
+  onlyTruthy?: boolean;
 }
 
 export interface TestInputData {

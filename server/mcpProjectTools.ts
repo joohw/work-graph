@@ -1,5 +1,5 @@
 import { Fault } from '../engine';
-import { openProject, projectState } from './project';
+import { projectState } from './project';
 import {
   requireString,
   resolveTarget,
@@ -11,55 +11,8 @@ import {
 
 export const PROJECT_MCP_TOOLS: McpToolDef[] = [
   {
-    name: 'projects.list',
-    description: '列出所有后端托管项目与最近打开索引',
-    inputSchema: { type: 'object', properties: {} },
-    handler: (_args, deps) => {
-      if (!deps.runtimes) return { projects: [], recent: [] };
-      return { projects: deps.runtimes.listProjects(), recent: deps.runtimes.listRecentProjects() };
-    },
-  },
-  {
-    name: 'projects.create',
-    description: '在后端创建一个独立隔离的新托管项目（可选指定内置模板）',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        id: { type: 'string', description: '可选项目 ID（字母数字及 - _）' },
-        name: { type: 'string', description: '项目名称' },
-        template: { type: 'string', description: '可选模板名，如 geo-workflow / llm-benchmark / mnist' },
-      },
-      required: ['name'],
-    },
-    handler: async (args, deps) => {
-      if (!deps.runtimes) throw new Fault('mcp.unsupported', '当前 MCP 服务未启用多项目运行时');
-      const project = await deps.runtimes.createProject({
-        ...(typeof args.id === 'string' && args.id.trim() ? { id: args.id.trim() } : {}),
-        name: requireString(args, 'name'),
-        ...(typeof args.template === 'string' && args.template.trim() ? { template: args.template.trim() } : {}),
-      });
-      const runtime = deps.runtimes.forProject(project.id);
-      return { project, state: { ...projectState(runtime.repoDir), usecase: runtime.usecase, readOnly: false } };
-    },
-  },
-  {
-    name: 'projects.delete',
-    description: '删除指定托管项目及其隔离目录与运行记录',
-    inputSchema: {
-      type: 'object',
-      properties: { projectId: { type: 'string' } },
-      required: ['projectId'],
-    },
-    handler: async (args, deps) => {
-      if (!deps.runtimes) throw new Fault('mcp.unsupported', '当前 MCP 服务未启用多项目运行时');
-      const projectId = requireString(args, 'projectId');
-      await deps.runtimes.deleteProject(projectId);
-      return { deleted: true, id: projectId };
-    },
-  },
-  {
     name: 'secrets.list',
-    description: '列出指定托管项目已声明的项目密钥键名（仅返回键名，绝不暴露值）',
+    description: '列出当前托管项目已声明的项目密钥键名（仅返回键名，绝不暴露值）',
     inputSchema: {
       type: 'object',
       properties: { projectId: { type: 'string', description: '可选项目 ID（项目级 MCP 端点可省略）' } },
@@ -100,30 +53,14 @@ export const PROJECT_MCP_TOOLS: McpToolDef[] = [
   },
   {
     name: 'project.state',
-    description: '获取当前项目路径、usecase 与图文件列表（可指定 projectId）',
+    description: '获取当前项目路径、usecase 与图文件列表',
     inputSchema: {
       type: 'object',
       properties: { projectId: { type: 'string' } },
     },
     handler: async (args, deps, ctx) => {
-      const pid = typeof args.projectId === 'string' && args.projectId.trim() ? args.projectId.trim() : ctx.projectId;
-      if (!pid) return projectState();
       const target = await resolveTarget(args, deps, ctx);
       return { ...projectState(target.dir), projectId: target.projectId, usecase: target.runtime?.usecase ?? null, readOnly: false };
-    },
-  },
-  {
-    name: 'project.open',
-    description: '打开本地 work-graph 项目文件夹并加载其 kinds',
-    inputSchema: {
-      type: 'object',
-      properties: { path: { type: 'string', description: '项目目录绝对路径' } },
-      required: ['path'],
-    },
-    handler: async (args, deps) => {
-      const state = openProject(requireString(args, 'path'));
-      await deps.reloadKinds();
-      return state;
     },
   },
   {

@@ -9,8 +9,29 @@ import { GRAPH_REF } from './graphRef';
 import { withNoteSlot } from './NoteNode';
 import { PreviewNode } from './PreviewNode';
 import { UnknownNode } from './UnknownNode';
-import { CALC_DELAY, CALC_EXEC, CALC_NUMBER, CALC_TEST_INPUT, CALC_TEXT, HTTP_REQUEST, PREVIEW } from './calc/calc';
-import { CalcDelayNode, CalcExecNode, CalcNumberNode, CalcTestInputNode, CalcTextNode, HttpRequestNode } from './calc/CalcNodes';
+import {
+  CALC_DELAY,
+  CALC_EXEC,
+  CALC_NUMBER,
+  CALC_TEST_INPUT,
+  CALC_TEXT,
+  HTTP_REQUEST,
+  PREVIEW,
+  TRIGGER_EXIT,
+  TRIGGER_TIMER,
+  TRIGGER_WEBHOOK,
+} from './calc/calc';
+import {
+  CalcDelayNode,
+  CalcExecNode,
+  CalcNumberNode,
+  CalcTestInputNode,
+  CalcTextNode,
+  HttpRequestNode,
+  TriggerExitNode,
+  TriggerTimerNode,
+  TriggerWebhookNode,
+} from './calc/CalcNodes';
 import { DeclarativeNode } from './calc/DeclarativeNode';
 import { USECASE_COMPONENTS } from '../examples/components';
 
@@ -30,6 +51,9 @@ const SYSTEM_NODES: NodeTypes = {
   [HTTP_REQUEST]: HttpRequestNode,
   [PREVIEW]: PreviewNode,
   [GRAPH_REF]: GraphRefNode,
+  [TRIGGER_TIMER]: TriggerTimerNode,
+  [TRIGGER_WEBHOOK]: TriggerWebhookNode,
+  [TRIGGER_EXIT]: TriggerExitNode,
 };
 
 const byUsecase = new Map<string, NodeTypes>();

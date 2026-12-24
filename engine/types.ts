@@ -83,6 +83,8 @@ export interface RunReport {
   nodes: Record<string, Result>;
   // Output port results by "nodeKey:portKey", e.g. "c1:out1".
   ports: Record<string, Result>;
+  // Set when an active exit node completes and requests ending Run mode.
+  exitRequested?: boolean;
 }
 
 // What the engine may read outside the graph. The server provides it from the project folder.
@@ -94,6 +96,12 @@ export interface Host {
 }
 
 export type RunMode = 'play' | 'test';
+
+// Triggers a single downstream run from `nodeId`, carrying an optional input payload for trigger kinds.
+export interface RunTrigger {
+  nodeId: string;
+  payload?: Value;
+}
 
 export interface ConnectorRetry {
   maxAttempts: number;

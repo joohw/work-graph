@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { summaryOfRun } from '../engine';
 import { listWeightFiles } from './host';
 import type { McpCallContext } from './mcp';
 import {
@@ -30,6 +31,7 @@ import {
   startRunInRuntime,
   streamProjectEvents,
 } from './routesRuns';
+import { handleWebhookTrigger } from './triggers';
 
 type McpHandler = (
   req: IncomingMessage,
@@ -91,36 +93,6 @@ export async function handleProjectSubRoute(
     send(res, 200, { lease: runtime.leases.release(cid) });
     return true;
   }
-  if (req.method === 'POST' && sub === 'lease/request') {
-    const body = (await readOptionalJson(req)) as { clientId?: unknown; label?: unknown } | null;
-    const cid = clientIdFrom(req, body);
-    if (!cid) {
-      send(res, 400, { error: '缺少客户端标识' });
-      return true;
-    }
-    const result = runtime.leases.requestEdit(cid, clientLabelOf(req, body?.label));
-    send(res, 200, { granted: result.granted, lease: result.snapshot });
-    return true;
-  }
-  if (req.method === 'POST' && sub === 'lease/respond') {
-    const body = (await readJson(req)) as { clientId?: unknown; requesterId?: unknown; accept?: unknown } | null;
-    const cid = clientIdFrom(req, body);
-    if (!cid) {
-      send(res, 400, { error: '缺少客户端标识' });
-      return true;
-    }
-    if (typeof body?.requesterId !== 'string' || !body.requesterId.trim()) {
-      send(res, 400, { error: '缺少 requesterId' });
-      return true;
-    }
-    if (typeof body?.accept !== 'boolean') {
-      send(res, 400, { error: 'accept 必须是布尔值' });
-      return true;
-    }
-    const result = runtime.leases.respond(cid, body.requesterId, body.accept);
-    send(res, 200, { ok: result.ok, lease: result.snapshot });
-    return true;
-  }
 
   if (req.method === 'GET' && sub === 'graphs') {
     send(res, 200, { graphs: readAllGraphs(repoDir) });
@@ -152,6 +124,7 @@ export async function handleProjectSubRoute(
         return true;
       }
       saveGraph(body.path, body.document, body.layout, repoDir, clientIdOf(req));
+      if (body.path === 'main.wg.json') runtime.syncTriggers();
       send(res, 200, { saved: true, path: body.path });
       return true;
     }
@@ -229,6 +202,37 @@ export async function handleProjectSubRoute(
       return true;
     }
     send(res, 200, await runToResult(runtime, sub === 'test' ? 'test' : 'play', graph));
+    return true;
+  }
+
+  if (sub === 'mode') {
+    if (req.method === 'GET') {
+      send(res, 200, {
+        mode: runtime.mode,
+        ...(runtime.sessionRunId ? { sessionRunId: runtime.sessionRunId } : {}),
+      });
+      return true;
+    }
+    if (req.method === 'POST') {
+      runtime.leases.assertCanWrite(clientIdOf(req));
+      const body = (await readJson(req)) as { mode?: unknown; graph?: unknown } | null;
+      if (body?.mode !== 'edit' && body?.mode !== 'run') {
+        send(res, 400, { error: 'mode 只能是 edit 或 run' });
+        return true;
+      }
+      if (body.mode === 'run') {
+        const result = await runtime.enterRunMode(graphOfBody(body.graph));
+        send(res, 200, { mode: result.mode, run: summaryOfRun(result.run) });
+      } else {
+        const result = await runtime.enterEditMode();
+        send(res, 200, { mode: result.mode, ...(result.run ? { run: summaryOfRun(result.run) } : {}) });
+      }
+      return true;
+    }
+  }
+  const hookMatch = /^hooks\/([^/]+)$/.exec(sub);
+  if (hookMatch) {
+    await handleWebhookTrigger(req, res, url, runtime, decodeURIComponent(hookMatch[1]));
     return true;
   }
 

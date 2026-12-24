@@ -1,6 +1,5 @@
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { McpIcon } from '../PlaybackIcons';
 import { EXAMPLES } from '../examples';
 import { graphName } from '../graph/name';
 import { useI18n } from '../i18n';
@@ -20,8 +19,6 @@ interface EditorHeaderProps {
   hasInspectedRun: boolean;
   topologyUnlocked: boolean;
   setTopologyUnlocked: (next: boolean | ((cur: boolean) => boolean)) => void;
-  mcpOpen: boolean;
-  onOpenMcp: () => void;
   onOpenFileMenu: (event: ReactMouseEvent<HTMLButtonElement>) => void;
   onOpenSecrets: () => void;
   onOpenRename: () => void;
@@ -46,8 +43,6 @@ export function EditorHeader({
   hasInspectedRun,
   topologyUnlocked,
   setTopologyUnlocked,
-  mcpOpen,
-  onOpenMcp,
   onOpenFileMenu,
   onOpenSecrets,
   onOpenRename,
@@ -166,17 +161,6 @@ export function EditorHeader({
               {projectError}
             </span>
           )}
-        </div>
-        <div className="title-right">
-          <button
-            type="button"
-            className={`mcp-btn${mcpOpen ? ' active' : ''}`}
-            onClick={onOpenMcp}
-            title={t('mcp.buttonTitle')}
-          >
-            <McpIcon />
-            <span>{t('mcp.button')}</span>
-          </button>
         </div>
       </div>
       {hasProject && (

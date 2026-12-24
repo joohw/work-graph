@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { RunManager, type GraphRecord, type RunEvent, type RunMode } from '../engine';
+import { RunManager, type GraphRecord, type RunEvent, type RunMode, type RunTrigger, type Value } from '../engine';
 import { toRunResult } from './evaluate';
 import { serializeKind } from './kinds';
 import { runProgress } from './progress';
@@ -150,6 +150,9 @@ export async function startRunInRuntime(runtime: ProjectRuntime, body: unknown, 
     paused?: unknown;
     baseRunId?: unknown;
     graphPath?: unknown;
+    sessionId?: unknown;
+    retryFailed?: unknown;
+    trigger?: unknown;
   } | null;
   if (payload?.mode !== undefined && payload.mode !== 'play' && payload.mode !== 'test') {
     send(res, 400, { error: 'mode 只能是 play 或 test' });
@@ -159,23 +162,53 @@ export async function startRunInRuntime(runtime: ProjectRuntime, body: unknown, 
     send(res, 400, { error: 'baseRunId 必须是字符串' });
     return;
   }
+  if (payload?.sessionId !== undefined && typeof payload.sessionId !== 'string') {
+    send(res, 400, { error: 'sessionId 必须是字符串' });
+    return;
+  }
   if (payload?.graphPath !== undefined && typeof payload.graphPath !== 'string') {
     send(res, 400, { error: 'graphPath 必须是字符串' });
     return;
+  }
+  let trigger: RunTrigger | undefined;
+  if (payload?.trigger !== undefined) {
+    const raw = payload.trigger as { nodeId?: unknown; payload?: unknown } | null;
+    if (typeof raw !== 'object' || raw === null || typeof raw.nodeId !== 'string' || !raw.nodeId.trim()) {
+      send(res, 400, { error: 'trigger 必须包含有效的 nodeId' });
+      return;
+    }
+    trigger = {
+      nodeId: raw.nodeId.trim(),
+      ...(raw.payload !== undefined ? { payload: raw.payload as Value } : {}),
+    };
   }
   const graph = graphOfBody(payload?.graph);
   if (!graph) {
     send(res, 400, { error: '缺少有效的 graph' });
     return;
   }
+  const sessionId = typeof payload?.sessionId === 'string' && payload.sessionId.trim() ? payload.sessionId.trim() : undefined;
+  const retryFailed = payload?.retryFailed === true;
+  await runtime.reloadKinds();
+  if (sessionId) {
+    const { run } = await runtime.runManager.dispatchInSession(sessionId, graph, {
+      paused: payload?.paused === true,
+      host: runtime.host(),
+      ...(retryFailed ? { retryFailed: true } : {}),
+      ...(trigger ? { trigger } : {}),
+    });
+    send(res, 200, { run });
+    return;
+  }
   const baseRunId = typeof payload?.baseRunId === 'string' && payload.baseRunId ? payload.baseRunId : undefined;
   const graphPath = typeof payload?.graphPath === 'string' && payload.graphPath.trim() ? payload.graphPath.trim() : undefined;
-  await runtime.reloadKinds();
   const run = await runtime.runManager.start(payload?.mode === 'test' ? 'test' : 'play', graph, {
     paused: payload?.paused === true,
     host: runtime.host(),
     ...(baseRunId ? { baseRunId } : {}),
     ...(graphPath ? { graphPath } : {}),
+    ...(retryFailed ? { retryFailed: true } : {}),
+    ...(trigger ? { trigger } : {}),
   });
   runtime.notifyRunStarted(run);
   send(res, 200, { run });
@@ -316,6 +349,7 @@ export function streamProjectEvents(
   res.write('retry: 2000\n\n');
   if (runtime) {
     res.write(`event: lease\ndata: ${JSON.stringify({ type: 'lease.snapshot', lease: runtime.leases.snapshot() })}\n\n`);
+    res.write(`event: run\ndata: ${JSON.stringify({ type: 'project.mode', mode: runtime.mode })}\n\n`);
   }
   const ping = setInterval(() => res.write(': ping\n\n'), 30_000);
   const offSnapshot = onProjectSnapshot((ev) => res.write(`event: graph\ndata: ${JSON.stringify(ev)}\n\n`), repoDir);

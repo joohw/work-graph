@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
 
 interface McpDialogProps {
-  projectId: string | null;
+  projectId: string;
   projectName: string | null;
   onClose: () => void;
 }
@@ -52,7 +52,7 @@ async function copyText(text: string): Promise<boolean> {
 
 export function McpDialog({ projectId, projectName, onClose }: McpDialogProps) {
   const { t } = useI18n();
-  const [copiedKey, setCopiedKey] = useState<'project' | 'global' | null>(null);
+  const [copied, setCopied] = useState(false);
   const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -70,17 +70,16 @@ export function McpDialog({ projectId, projectName, onClose }: McpDialogProps) {
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
       : 'http://127.0.0.1:55555';
-  const globalUrl = `${origin}/mcp`;
-  const projectUrl = projectId ? `${origin}/api/projects/${encodeURIComponent(projectId)}/mcp` : null;
+  const projectUrl = `${origin}/api/projects/${encodeURIComponent(projectId)}/mcp`;
 
-  const copy = async (kind: 'project' | 'global', text: string) => {
-    const ok = await copyText(text);
+  const copy = async () => {
+    const ok = await copyText(projectUrl);
     if (!ok) return;
-    setCopiedKey(kind);
+    setCopied(true);
     if (timerRef.current !== null) window.clearTimeout(timerRef.current);
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null;
-      setCopiedKey((cur) => (cur === kind ? null : cur));
+      setCopied(false);
     }, 1800);
   };
 
@@ -102,38 +101,15 @@ export function McpDialog({ projectId, projectName, onClose }: McpDialogProps) {
         </header>
 
         <div className="mcp-dialog-body">
-          {projectUrl && (
-            <div className="mcp-block">
-              <div className="mcp-block-head">
-                <span className="mcp-block-label">{t('mcp.projectEndpoint')}</span>
-                <span className="mcp-block-hint">{t('mcp.projectEndpointHint')}</span>
-              </div>
-              <div className="mcp-copy-row">
-                <code className="mcp-url">{projectUrl}</code>
-                <button
-                  type="button"
-                  className="secrets-row-btn"
-                  onClick={() => void copy('project', projectUrl)}
-                >
-                  {copiedKey === 'project' ? t('mcp.copied') : t('mcp.copy')}
-                </button>
-              </div>
-            </div>
-          )}
-
           <div className="mcp-block">
             <div className="mcp-block-head">
-              <span className="mcp-block-label">{t('mcp.globalEndpoint')}</span>
-              <span className="mcp-block-hint">{t('mcp.globalEndpointHint')}</span>
+              <span className="mcp-block-label">{t('mcp.projectEndpoint')}</span>
+              <span className="mcp-block-hint">{t('mcp.projectEndpointHint')}</span>
             </div>
             <div className="mcp-copy-row">
-              <code className="mcp-url">{globalUrl}</code>
-              <button
-                type="button"
-                className="secrets-row-btn"
-                onClick={() => void copy('global', globalUrl)}
-              >
-                {copiedKey === 'global' ? t('mcp.copied') : t('mcp.copy')}
+              <code className="mcp-url">{projectUrl}</code>
+              <button type="button" className="secrets-row-btn" onClick={() => void copy()}>
+                {copied ? t('mcp.copied') : t('mcp.copy')}
               </button>
             </div>
           </div>

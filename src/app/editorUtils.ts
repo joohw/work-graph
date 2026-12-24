@@ -1,3 +1,4 @@
+import type { FitViewOptions } from '@xyflow/react';
 import type { KindSpec } from '../../engine/registry';
 import type { PersistentRun } from '../calc/api';
 import type { GraphDocument } from '../graph/store';
@@ -87,4 +88,16 @@ export function formatRunDuration(run: PersistentRun): string | null {
   if (run.startedAt === undefined || run.endedAt === undefined) return null;
   const ms = Math.max(0, run.endedAt - run.startedAt);
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms)}ms`;
+}
+
+// Reserves top clearance for the floating toolbars/banners (and cluster breadcrumb trail when nested).
+export function fitViewOptionsFor(inCluster: boolean): FitViewOptions {
+  return {
+    padding: {
+      top: inCluster ? '96px' : '72px',
+      right: '32px',
+      bottom: '32px',
+      left: '32px',
+    },
+  };
 }

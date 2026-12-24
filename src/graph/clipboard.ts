@@ -1,4 +1,5 @@
 import type { Edge, Node, XYPosition } from '@xyflow/react';
+import { newId } from '../../engine/document';
 
 // Nodes and edges copied from the canvas. It lives in memory for the current window only.
 export interface Clipboard {
@@ -7,10 +8,6 @@ export interface Clipboard {
 }
 
 const PASTE_OFFSET = 40;
-
-function uid(): string {
-  return crypto.randomUUID().slice(0, 8);
-}
 
 // Runtime state is not copied: selection and measured sizes come back when the node is shown again.
 function cloneNode(node: Node): Node {
@@ -35,7 +32,7 @@ export function pasteClipboard(clip: Clipboard, anchor?: XYPosition): Clipboard 
   const minY = Math.min(...clip.nodes.map((n) => n.position.y));
   const dx = anchor ? anchor.x - minX : PASTE_OFFSET;
   const dy = anchor ? anchor.y - minY : PASTE_OFFSET;
-  const ids = new Map(clip.nodes.map((n) => [n.id, `${n.type ?? 'node'}-${uid()}`] as const));
+  const ids = new Map(clip.nodes.map((n) => [n.id, newId(n.type ?? 'node')] as const));
   return {
     nodes: clip.nodes.map((n) => ({
       ...structuredClone(n),
@@ -45,7 +42,7 @@ export function pasteClipboard(clip: Clipboard, anchor?: XYPosition): Clipboard 
     })),
     edges: clip.edges.map((e) => ({
       ...structuredClone(e),
-      id: `e-${uid()}`,
+      id: newId('e'),
       source: ids.get(e.source)!,
       target: ids.get(e.target)!,
     })),

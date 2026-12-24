@@ -2,7 +2,18 @@ import { useContext } from 'react';
 import { kindOf } from '../../engine/registry';
 import { BOUNDARY_IN, BOUNDARY_OUT, CLUSTER } from '../graph/boundary';
 import { GRAPH_REF } from '../graphRef';
-import { CALC_DELAY, CALC_EXEC, CALC_NUMBER, CALC_TEST_INPUT, CALC_TEXT, HTTP_REQUEST, PREVIEW } from './calc';
+import {
+  CALC_DELAY,
+  CALC_EXEC,
+  CALC_NUMBER,
+  CALC_TEST_INPUT,
+  CALC_TEXT,
+  HTTP_REQUEST,
+  PREVIEW,
+  TRIGGER_EXIT,
+  TRIGGER_TIMER,
+  TRIGGER_WEBHOOK,
+} from './calc';
 import { CalcContext } from './context';
 
 // Each icon is a 7×7 grid; '#' is a lit pixel. Every node kind has its own pattern. These are the system kinds' icons;
@@ -19,6 +30,9 @@ const ICON_ROWS: Record<string, string[]> = {
   [GRAPH_REF]: ['#######', '#.....#', '#.###.#', '#.#.#.#', '#.###.#', '#.....#', '#######'],
   [CLUSTER]: ['###.###', '#.#.#.#', '###.###', '.......', '###.###', '#.#.#.#', '###.###'],
   [PREVIEW]: ['#######', '#.....#', '#.###.#', '#.#.#.#', '#.###.#', '#.....#', '#.###.#'],
+  [TRIGGER_TIMER]: ['..###..', '.#...#.', '#..#..#', '#..##.#', '#.....#', '.#...#.', '..###..'],
+  [TRIGGER_WEBHOOK]: ['..###..', '.#...#.', '.#..#..', '..###..', '#.#..#.', '.#...#.', '..###..'],
+  [TRIGGER_EXIT]: ['#####..', '#......', '#..#...', '#####..', '#..#...', '#......', '#####..'],
 };
 
 // Pixel icon for a kind: prefers an explicit rows override, then KindSpec.icon, then the built-in table.

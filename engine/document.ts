@@ -5,9 +5,24 @@ import { Fault, type EdgeRecord, type GraphRecord, type NodeRecord } from './typ
 export const FORMAT_NAME = 'work-graph';
 export const FORMAT_VERSION = 1;
 
+function randomIdPart(): string {
+  const c = globalThis.crypto;
+  if (typeof c?.randomUUID === 'function') {
+    return c.randomUUID().slice(0, 8);
+  }
+  if (typeof c?.getRandomValues === 'function') {
+    const bytes = new Uint8Array(4);
+    c.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return Math.floor(Math.random() * 0x1_0000_0000)
+    .toString(16)
+    .padStart(8, '0');
+}
+
 // A new id: a prefix and a random part. Ids never come from timestamps.
 export function newId(prefix: string): string {
-  return `${prefix}-${globalThis.crypto.randomUUID().slice(0, 8)}`;
+  return `${prefix}-${randomIdPart()}`;
 }
 
 // Every node and edge id in a graph, clusters' inner graphs included. Ids are unique across the whole document.

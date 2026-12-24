@@ -2,7 +2,7 @@ import { allKinds } from '../../examples/kinds';
 import { layersOf } from '../graph';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyCommand, contextFor, runGraph, type Applied, type Command, type CommandContext, type GraphRecord, type Host } from '../index';
+import { applyCommand, contextFor, newId, runGraph, type Applied, type Command, type CommandContext, type GraphRecord, type Host } from '../index';
 import { Fault } from '../types';
 
 const host: Host = {
@@ -228,4 +228,22 @@ test('a document needs no node positions, but a position that is not a number is
   assert.equal(apply(empty(), { name: 'doc.replace', payload: { document: bare } }).graph.nodes.length, 1);
   const bad = { ...bare, nodes: [{ id: 'a', type: 'calcNumber', position: { x: 'left', y: 0 }, data: {} }] };
   assert.equal(refusal(empty(), { name: 'doc.replace', payload: { document: bad } }), 'document.invalid');
+});
+
+test('newId works even when crypto.randomUUID is unavailable (e.g. non-secure LAN HTTP)', () => {
+  const originalCrypto = globalThis.crypto;
+  Object.defineProperty(globalThis, 'crypto', {
+    configurable: true,
+    value: {
+      getRandomValues: (arr: Uint8Array) => {
+        arr.set([0xde, 0xad, 0xbe, 0xef]);
+        return arr;
+      },
+    },
+  });
+  try {
+    assert.equal(newId('triggerTimer'), 'triggerTimer-deadbeef');
+  } finally {
+    Object.defineProperty(globalThis, 'crypto', { configurable: true, value: originalCrypto });
+  }
 });

@@ -135,8 +135,15 @@ export function filterDirtyResult(
   base: StoredRun,
   current: GraphTree,
   kinds: readonly KindSpec[],
+  forceDirtyIds?: ReadonlySet<string>,
 ): FilteredRunView {
-  const dirty = dirtyBetween({ graph: base.graph, modules: base.modules }, current, kinds, base.mode);
+  const dirty = dirtyBetween(
+    { graph: base.graph, modules: base.modules },
+    current,
+    kinds,
+    base.mode,
+    forceDirtyIds,
+  );
   const existing = executableKeysOf(current, kinds, base.mode);
 
   const values: Record<string, CalcValue> = {};

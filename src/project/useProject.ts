@@ -47,7 +47,9 @@ function writeStoredActiveGraph(storageKey: string, graphPath: string): void {
 
 export type ProjectRunSseEvent =
   | { type: 'run.started'; run: PersistentRun }
-  | { type: 'runs.cleared'; graphPath: string; clearedAt: number };
+  | { type: 'run.finished'; run: PersistentRun }
+  | { type: 'runs.cleared'; graphPath: string; clearedAt: number }
+  | { type: 'project.mode'; mode: api.ProjectMode };
 
 interface ProjectOptions {
   doc: GraphDocument;
@@ -68,8 +70,6 @@ export interface Project {
   lease: LeaseSnapshot | null;
   isLeaseHolder: boolean;
   isLeaseReadOnly: boolean;
-  leaseNotice: string | null;
-  requestingEdit: boolean;
   graphs: string[];
   active: string | null;
   interfaces: GraphInterface[];
@@ -77,6 +77,7 @@ export interface Project {
   kinds: KindSpec[];
   customComponents: Record<string, ComponentType<NodeProps>>;
   secretKeys: string[];
+  mode: api.ProjectMode;
   error: string | null;
   openManaged: (id: string, options?: { keepActive?: boolean }) => Promise<ProjectState>;
   open: (path: string, options?: { keepActive?: boolean }) => Promise<ProjectState>;
@@ -84,13 +85,12 @@ export interface Project {
   selectGraph: (path: string) => Promise<void>;
   createGraph: (name: string) => Promise<void>;
   deleteGraph: (path: string) => Promise<void>;
+  saveNow: (docOverride?: GraphDocument) => Promise<void>;
+  setMode: (mode: api.ProjectMode, graphOverride?: GraphRecord) => Promise<{ mode: api.ProjectMode; run?: PersistentRun }>;
   refreshSecrets: () => Promise<void>;
   setSecret: (key: string, value: string) => Promise<void>;
   removeSecret: (key: string) => Promise<void>;
   renameProject: (name: string) => Promise<void>;
-  requestEdit: () => Promise<void>;
-  respondLeaseRequest: (requesterId: string, accept: boolean) => Promise<void>;
-  clearLeaseNotice: () => void;
   clearError: () => void;
 }
 
@@ -122,8 +122,6 @@ export function useProject({ doc, setDoc, onDocumentReplaced, onRemoteRunEvent }
   const [usecase, setUsecase] = useState<string | null>(null);
   const [readOnly, setReadOnly] = useState(false);
   const [lease, setLease] = useState<LeaseSnapshot | null>(null);
-  const [leaseNotice, setLeaseNotice] = useState<string | null>(null);
-  const [requestingEdit, setRequestingEdit] = useState(false);
   const [graphs, setGraphs] = useState<string[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [interfaces, setInterfaces] = useState<GraphInterface[]>([]);
@@ -131,6 +129,7 @@ export function useProject({ doc, setDoc, onDocumentReplaced, onRemoteRunEvent }
   const [kinds, setKinds] = useState<KindSpec[]>([]);
   const [customComponents, setCustomComponents] = useState<Record<string, ComponentType<NodeProps>>>({});
   const [secretKeys, setSecretKeys] = useState<string[]>([]);
+  const [mode, setModeState] = useState<api.ProjectMode>('edit');
   const loadedViewsRef = useRef<Map<string, { url: string; component: ComponentType<NodeProps> }>>(new Map());
   const [error, setError] = useState<string | null>(null);
 
@@ -222,7 +221,7 @@ export function useProject({ doc, setDoc, onDocumentReplaced, onRemoteRunEvent }
   );
 
   // Writes the active graph now if it has unsaved changes.
-  const saveNow = useCallback(async () => {
+  const saveNow = useCallback(async (docOverride?: GraphDocument) => {
     const projectTarget = targetRef.current;
     const graphTarget = activeRef.current;
     if (
@@ -234,7 +233,7 @@ export function useProject({ doc, setDoc, onDocumentReplaced, onRemoteRunEvent }
     ) {
       return;
     }
-    const snapshot = snapshotOf(docRef.current);
+    const snapshot = snapshotOf(docOverride ?? docRef.current);
     const text = JSON.stringify(snapshot);
     if (text === savedText.current) return;
     cancelSave();
@@ -245,6 +244,20 @@ export function useProject({ doc, setDoc, onDocumentReplaced, onRemoteRunEvent }
       [graphTarget]: { nodes: snapshot.document.nodes, edges: snapshot.document.edges },
     }));
   }, []);
+
+  const setMode = useCallback(
+    async (
+      nextMode: api.ProjectMode,
+      graphOverride?: GraphRecord,
+    ): Promise<{ mode: api.ProjectMode; run?: PersistentRun }> => {
+      const projectTarget = targetRef.current;
+      if (!projectTarget || readOnlyRef.current || isLeaseReadOnlyRef.current) return { mode: 'edit' };
+      const res = await api.setProjectMode(nextMode, projectTarget, graphOverride);
+      if (sameTarget(targetRef.current, projectTarget)) setModeState(res.mode);
+      return res;
+    },
+    [],
+  );
 
   // Loads one graph file. Without force, it never clobbers unsaved local edits.
   const loadGraph = useCallback(
@@ -325,8 +338,6 @@ export function useProject({ doc, setDoc, onDocumentReplaced, onRemoteRunEvent }
           isLeaseReadOnlyRef.current = nextLeaseReadOnly;
           setReadOnly(nextReadOnly);
           setLease(nextLease);
-          setLeaseNotice(null);
-          setRequestingEdit(false);
           replacedRef.current();
           setTarget(resolvedTarget);
           setMeta(nextMeta);
@@ -338,6 +349,21 @@ export function useProject({ doc, setDoc, onDocumentReplaced, onRemoteRunEvent }
           setKinds(loadedKinds.kinds);
           setCustomComponents(loadedKinds.nextComponents);
           setSecretKeys(secretsRes.keys);
+          if (!nextReadOnly && !nextLeaseReadOnly) {
+            setModeState('edit');
+            void api.setProjectMode('edit', resolvedTarget).catch(() => {});
+          } else if (nextLeaseReadOnly) {
+            void api
+              .getProjectMode(resolvedTarget)
+              .then((res) => {
+                if (seq === transitionSeq.current) setModeState(res.mode);
+              })
+              .catch(() => {
+                if (seq === transitionSeq.current) setModeState('edit');
+              });
+          } else {
+            setModeState('edit');
+          }
           setError(null);
           setDoc(base, { track: 'reset' });
           setActive(DEFAULT_GRAPH);
@@ -369,8 +395,17 @@ export function useProject({ doc, setDoc, onDocumentReplaced, onRemoteRunEvent }
         isLeaseReadOnlyRef.current = nextLeaseReadOnly;
         setReadOnly(nextReadOnly);
         setLease(nextLease);
-        setLeaseNotice(null);
-        setRequestingEdit(false);
+        if (!nextReadOnly && !nextLeaseReadOnly) {
+          setModeState('edit');
+          await api.setProjectMode('edit', resolvedTarget).catch(() => {});
+        } else if (nextLeaseReadOnly) {
+          const modeRes = await api.getProjectMode(resolvedTarget).catch(() => ({ mode: 'edit' as const }));
+          if (seq !== transitionSeq.current) return state;
+          setModeState(modeRes.mode);
+        } else {
+          setModeState('edit');
+        }
+        if (seq !== transitionSeq.current) return state;
         replacedRef.current();
         setTarget(resolvedTarget);
         setMeta(nextMeta);
@@ -429,8 +464,6 @@ export function useProject({ doc, setDoc, onDocumentReplaced, onRemoteRunEvent }
     isLeaseReadOnlyRef.current = false;
     setReadOnly(false);
     setLease(null);
-    setLeaseNotice(null);
-    setRequestingEdit(false);
     setUsecase(null);
     setGraphs([]);
     setActive(null);
@@ -543,48 +576,6 @@ export function useProject({ doc, setDoc, onDocumentReplaced, onRemoteRunEvent }
     if (sameTarget(targetRef.current, projectTarget)) setMeta(res.project);
   }, []);
 
-  const requestEdit = useCallback(async () => {
-    const projectTarget = targetRef.current;
-    if (projectTarget?.kind !== 'managed') return;
-    setRequestingEdit(true);
-    setLeaseNotice(null);
-    try {
-      const res = await api.requestEditLease(projectTarget.id);
-      if (!sameTarget(targetRef.current, projectTarget)) return;
-      isLeaseHolderRef.current = res.lease.holder?.clientId === myClientId;
-      isLeaseReadOnlyRef.current = !isLeaseHolderRef.current;
-      setLease(res.lease);
-    } catch (err) {
-      setError(message(err));
-    } finally {
-      setRequestingEdit(false);
-    }
-  }, [myClientId]);
-
-  const respondLeaseRequest = useCallback(
-    async (requesterId: string, accept: boolean) => {
-      const projectTarget = targetRef.current;
-      if (projectTarget?.kind !== 'managed') return;
-      try {
-        if (accept) {
-          await saveNow();
-        }
-        const res = await api.respondLeaseRequest(projectTarget.id, requesterId, accept);
-        if (!sameTarget(targetRef.current, projectTarget)) return;
-        const nowHolder = res.lease.holder?.clientId === myClientId;
-        if (!nowHolder) cancelSave();
-        isLeaseHolderRef.current = nowHolder;
-        isLeaseReadOnlyRef.current = !nowHolder;
-        setLease(res.lease);
-      } catch (err) {
-        setError(message(err));
-      }
-    },
-    [myClientId, saveNow],
-  );
-
-  const clearLeaseNotice = useCallback(() => setLeaseNotice(null), []);
-
   const clearError = useCallback(() => setError(null), []);
 
   // Autosave: debounced write of the graph and its layout to the active file.
@@ -657,9 +648,6 @@ export function useProject({ doc, setDoc, onDocumentReplaced, onRemoteRunEvent }
       try {
         const payload = JSON.parse((ev as MessageEvent).data) as LeaseSseEvent;
         const nextLease = ('lease' in payload ? payload.lease : undefined) ?? payload.snapshot;
-        if (payload.type === 'lease.rejected' && payload.targetClientId === myClientId) {
-          setLeaseNotice(translate('lease.rejected'));
-        }
         if (nextLease && sameTarget(targetRef.current, projectTarget)) {
           const wasHolder = isLeaseHolderRef.current;
           const nowHolder = nextLease.holder?.clientId === myClientId;
@@ -669,8 +657,6 @@ export function useProject({ doc, setDoc, onDocumentReplaced, onRemoteRunEvent }
           if (wasHolder && !nowHolder) {
             cancelSave();
           } else if (!wasHolder && nowHolder) {
-            setLeaseNotice(null);
-            setRequestingEdit(false);
             void refreshKinds(projectTarget);
             void refreshInterfaces(projectTarget);
             if (projectTarget.kind === 'managed') {
@@ -690,8 +676,15 @@ export function useProject({ doc, setDoc, onDocumentReplaced, onRemoteRunEvent }
       try {
         const payload = JSON.parse((ev as MessageEvent).data) as Partial<ProjectRunSseEvent>;
         if (!sameTarget(targetRef.current, projectTarget)) return;
-        if (payload.type === 'run.started' && 'run' in payload && payload.run) {
-          remoteRunRef.current?.({ type: 'run.started', run: payload.run });
+        if (payload.type === 'project.mode' && (payload.mode === 'edit' || payload.mode === 'run')) {
+          setModeState(payload.mode);
+          remoteRunRef.current?.({ type: 'project.mode', mode: payload.mode });
+        } else if (
+          (payload.type === 'run.started' || payload.type === 'run.finished') &&
+          'run' in payload &&
+          payload.run
+        ) {
+          remoteRunRef.current?.({ type: payload.type, run: payload.run });
         } else if (payload.type === 'runs.cleared' && typeof payload.graphPath === 'string') {
           remoteRunRef.current?.({
             type: 'runs.cleared',
@@ -795,8 +788,6 @@ export function useProject({ doc, setDoc, onDocumentReplaced, onRemoteRunEvent }
     lease,
     isLeaseHolder,
     isLeaseReadOnly,
-    leaseNotice,
-    requestingEdit,
     graphs,
     active,
     interfaces,
@@ -804,6 +795,7 @@ export function useProject({ doc, setDoc, onDocumentReplaced, onRemoteRunEvent }
     kinds,
     customComponents,
     secretKeys,
+    mode,
     error,
     openManaged,
     open,
@@ -811,13 +803,12 @@ export function useProject({ doc, setDoc, onDocumentReplaced, onRemoteRunEvent }
     selectGraph,
     createGraph,
     deleteGraph,
+    saveNow,
+    setMode,
     refreshSecrets,
     setSecret,
     removeSecret,
     renameProject,
-    requestEdit,
-    respondLeaseRequest,
-    clearLeaseNotice,
     clearError,
   };
 }

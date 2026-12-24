@@ -1,5 +1,5 @@
 import { createServer, type Server } from 'node:http';
-import type { RunSummary } from '../engine';
+import { summaryOfRun, type RunSummary } from '../engine';
 import { examplePath } from './examples';
 import { host, listWeightFiles } from './host';
 import { createMcpHandler } from './mcp';
@@ -43,37 +43,15 @@ import {
   startRunInRuntime,
   streamProjectEvents,
 } from './routesRuns';
+import { handleWebhookTrigger } from './triggers';
 
 export function createAppServer(runtimes: ProjectRuntimeManager): Server {
-  // Forwards MCP run calls to the runtime matching the currently open default project.
-  const mcpRunsProxy = new Proxy(runtimes.defaultRuntime().runManager, {
-    get(_target, prop) {
-      const current = runtimes.forPath(projectDir()).runManager;
-      if (prop === 'get') {
-        return async (id: string) => {
-          const direct = await current.get(id);
-          if (direct) return direct;
-          return (await runtimes.resolveRun(id))?.run;
-        };
-      }
-      const value = Reflect.get(current, prop, current);
-      return typeof value === 'function' ? value.bind(current) : value;
-    },
-  });
-
-  const mcpProjectKindsProxy = new Proxy(runtimes.defaultRuntime().kindsRegistry(), {
-    get(_target, prop) {
-      const active = runtimes.forPath(projectDir()).kindsRegistry();
-      const value = Reflect.get(active, prop, active);
-      return typeof value === 'function' ? value.bind(active) : value;
-    },
-  });
-
+  const defaultRt = runtimes.defaultRuntime();
   const handleMcp = createMcpHandler({
-    runs: mcpRunsProxy,
+    runs: defaultRt.runManager,
     host,
-    projectKinds: mcpProjectKindsProxy,
-    reloadKinds: () => runtimes.forPath(projectDir()).reloadKinds(),
+    projectKinds: defaultRt.kindsRegistry(),
+    reloadKinds: () => defaultRt.reloadKinds(),
     runtimes,
   });
 
@@ -89,11 +67,6 @@ export function createAppServer(runtimes: ProjectRuntimeManager): Server {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     const route = url.pathname;
     try {
-      if (route === '/mcp') {
-        await handleMcp(req, res, () => readJson(req));
-        return;
-      }
-
       if (route === '/api/secrets' || route.startsWith('/api/secrets/')) {
         const sub = route.slice('/api/'.length);
         if (await handleSecretsRoute(req, res, sub, runtimes.globalSecrets)) return;
@@ -350,6 +323,7 @@ export function createAppServer(runtimes: ProjectRuntimeManager): Server {
           return;
         }
         saveGraph(body.path, body.document, body.layout, targetProject, clientIdOf(req));
+        if (body.path === 'main.wg.json') runtimes.forPath(targetProject).syncTriggers();
         send(res, 200, { saved: true, path: body.path });
         return;
       }
@@ -358,6 +332,45 @@ export function createAppServer(runtimes: ProjectRuntimeManager): Server {
         const graphPath = requireGraphPath(url);
         deleteGraph(graphPath, projectOfUrl(url), clientIdOf(req));
         send(res, 200, { deleted: true, path: graphPath });
+        return;
+      }
+
+      if (route === '/api/project/mode') {
+        const pid = projectIdOfUrl(url);
+        const runtime = pid ? runtimes.forProject(pid) : runtimes.forPath(projectOfUrl(url) ?? projectDir());
+        if (req.method === 'GET') {
+          send(res, 200, {
+            mode: runtime.mode,
+            ...(runtime.sessionRunId ? { sessionRunId: runtime.sessionRunId } : {}),
+          });
+          return;
+        }
+        if (req.method === 'POST') {
+          const body = (await readJson(req)) as { mode?: unknown; projectId?: unknown; project?: unknown; graph?: unknown } | null;
+          const targetPid = projectIdOfBody(body) ?? pid;
+          const targetP = projectOfBody(body) ?? projectOfUrl(url) ?? projectDir();
+          const targetRuntime = targetPid ? runtimes.forProject(targetPid) : runtimes.forPath(targetP);
+          if (targetPid) targetRuntime.leases.assertCanWrite(clientIdOf(req));
+          if (body?.mode !== 'edit' && body?.mode !== 'run') {
+            send(res, 400, { error: 'mode 只能是 edit 或 run' });
+            return;
+          }
+          if (body.mode === 'run') {
+            const result = await targetRuntime.enterRunMode(graphOfBody(body.graph));
+            send(res, 200, { mode: result.mode, run: summaryOfRun(result.run) });
+          } else {
+            const result = await targetRuntime.enterEditMode();
+            send(res, 200, { mode: result.mode, ...(result.run ? { run: summaryOfRun(result.run) } : {}) });
+          }
+          return;
+        }
+      }
+
+      const adHocHook = /^\/api\/hooks\/([^/]+)$/.exec(route);
+      if (adHocHook) {
+        const pid = projectIdOfUrl(url);
+        const runtime = pid ? runtimes.forProject(pid) : runtimes.forPath(projectOfUrl(url) ?? projectDir());
+        await handleWebhookTrigger(req, res, url, runtime, decodeURIComponent(adHocHook[1]));
         return;
       }
 

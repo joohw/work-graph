@@ -97,15 +97,18 @@ export function graphOfBody(body: unknown): GraphRecord | undefined {
 
 export function faultStatus(err: unknown): number {
   if (!(err instanceof Fault)) return 500;
+  if (err.code === 'trigger.unauthorized') return 401;
   if (err.code === 'project.read_only') return 403;
   if (err.code === 'project.locked') return 423;
-  if (err.code === 'run.not_found' || err.code === 'project.not_found') return 404;
+  if (err.code === 'run.not_found' || err.code === 'project.not_found' || err.code === 'trigger.not_found') return 404;
   if (
     err.code === 'run.exists' ||
     err.code === 'run.not_active' ||
     err.code === 'run.state' ||
     err.code === 'project.exists' ||
-    err.code === 'lease.not_holder'
+    err.code === 'lease.not_holder' ||
+    err.code === 'trigger.edit_mode' ||
+    err.code === 'trigger.no_graph'
   ) {
     return 409;
   }

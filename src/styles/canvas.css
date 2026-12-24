@@ -413,6 +413,11 @@
   color: var(--muted-foreground);
 }
 
+.canvas-running-banner {
+  border-color: color-mix(in srgb, var(--ring) 45%, var(--border));
+  color: var(--foreground);
+}
+
 .canvas-readonly-text {
   display: inline-flex;
   align-items: center;
@@ -443,15 +448,15 @@
   cursor: default;
 }
 
-.canvas-readonly-notice {
-  padding: 2px 8px;
-  border: 0;
-  border-radius: 999px;
-  background: rgb(from var(--destructive) r g b / 0.14);
-  color: var(--destructive);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
+.canvas-banner-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.canvas-banner-step svg {
+  width: 12px;
+  height: 12px;
 }
 
 /* Running border conic sweep & settled border tones. */

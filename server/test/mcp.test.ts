@@ -1,52 +1,20 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { createServer, type Server } from 'node:http';
+import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { MemoryRunStore, RunManager } from '../../engine';
 import { createAppServer } from '../app';
-import { clearProjectKinds, host, projectKinds, reloadProjectKinds } from '../host';
-import { createMcpHandler } from '../mcp';
-import { closeProject } from '../project';
 import { ProjectRuntimeManager } from '../runtime';
 
-async function startTestMcpServer(): Promise<{ url: string; close: () => Promise<void> }> {
-  const runs = new RunManager({ store: new MemoryRunStore(), host });
-  const handler = createMcpHandler({
-    runs,
-    host,
-    projectKinds,
-    reloadKinds: reloadProjectKinds,
+async function createManagedProject(baseUrl: string, id: string, name: string) {
+  const res = await fetch(`${baseUrl}/api/projects`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id, name }),
   });
-  const server: Server = createServer((req, res) => {
-    if (req.url !== '/mcp') {
-      res.writeHead(404);
-      res.end();
-      return;
-    }
-    const readJson = () =>
-      new Promise<unknown>((resolve, reject) => {
-        const chunks: Buffer[] = [];
-        req.on('data', (c: Buffer) => chunks.push(c));
-        req.on('end', () => {
-          try {
-            resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-          } catch (err) {
-            reject(err);
-          }
-        });
-        req.on('error', reject);
-      });
-    void handler(req, res, readJson);
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const addr = server.address();
-  assert.ok(addr && typeof addr === 'object');
-  return {
-    url: `http://127.0.0.1:${addr.port}/mcp`,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
-  };
+  assert.equal(res.status, 201);
+  return `${baseUrl}/api/projects/${encodeURIComponent(id)}/mcp`;
 }
 
 async function rpc(url: string, id: number, method: string, params?: Record<string, unknown>) {
@@ -76,32 +44,53 @@ async function callTool<T = Record<string, unknown>>(
   return { isError: result.isError, data: result.structuredContent };
 }
 
-test('MCP endpoint handles initialize, node code fix loop (#1), and dynamic canvas kind workflow (#2-#5)', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wg-mcp-'));
-  const srv = await startTestMcpServer();
+test('Project MCP endpoint handles initialize, node code fix loop (#1), dynamic canvas kind workflow (#2-#5), and disables global /mcp', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wg-mcp-'));
+  const runtimes = new ProjectRuntimeManager(dataDir);
+  await runtimes.init();
+  const app = createAppServer(runtimes);
+  await new Promise<void>((resolve) => app.listen(0, '127.0.0.1', resolve));
+  const addr = app.address();
+  assert.ok(addr && typeof addr === 'object');
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
   let seq = 1;
 
   try {
+    // Global /mcp endpoint is disabled
+    const globalRes = await fetch(`${baseUrl}/mcp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
+    });
+    assert.equal(globalRes.status, 404);
+
+    const mcpUrl = await createManagedProject(baseUrl, 'mcp-kinds', 'MCP Kinds');
+
     // 1. Initialize & tools/list
-    const init = await rpc(srv.url, seq++, 'initialize', {
+    const init = await rpc(mcpUrl, seq++, 'initialize', {
       protocolVersion: '2025-03-26',
       capabilities: {},
       clientInfo: { name: 'test-agent', version: '1.0' },
     });
     assert.equal((init.result?.serverInfo as { name: string }).name, 'work-graph');
 
-    const listed = await rpc(srv.url, seq++, 'tools/list');
+    const listed = await rpc(mcpUrl, seq++, 'tools/list');
     const toolNames = ((listed.result?.tools as Array<{ name: string }>) ?? []).map((t) => t.name);
     assert.ok(toolNames.includes('kind.create'));
     assert.ok(toolNames.includes('kind.test'));
     assert.ok(toolNames.includes('run.play'));
     assert.ok(toolNames.includes('run.report'));
+    assert.ok(!toolNames.includes('projects.list'));
+    assert.ok(!toolNames.includes('projects.create'));
+    assert.ok(!toolNames.includes('projects.delete'));
+    assert.ok(!toolNames.includes('project.open'));
 
-    // 2. Open project and create a graph with a buggy calcExec node + downstream calcDelay node (#1)
-    const opened = await callTool(srv.url, seq++, 'project.open', { path: root });
-    assert.equal(opened.isError, false);
+    const stateRes = await callTool<{ projectId: string }>(mcpUrl, seq++, 'project.state');
+    assert.equal(stateRes.isError, false);
+    assert.equal(stateRes.data.projectId, 'mcp-kinds');
 
-    const saved = await callTool(srv.url, seq++, 'graph.save', {
+    // 2. Create a graph with a buggy calcExec node + downstream calcDelay node (#1)
+    const saved = await callTool(mcpUrl, seq++, 'graph.save', {
       path: 'main.wg.json',
       document: {
         format: 'work-graph',
@@ -127,7 +116,7 @@ test('MCP endpoint handles initialize, node code fix loop (#1), and dynamic canv
       runId: string;
       status: string;
       nodes: Record<string, { state: string; error?: { code: string; message: string; line?: number }; rootCause?: unknown; blockedBy?: unknown }>;
-    }>(srv.url, seq++, 'run.play', { path: 'main.wg.json' });
+    }>(mcpUrl, seq++, 'run.play', { path: 'main.wg.json' });
     assert.equal(failRun.isError, false);
     assert.equal(failRun.data.status, 'failed');
     assert.equal(failRun.data.nodes.exec1.state, 'failed');
@@ -137,18 +126,18 @@ test('MCP endpoint handles initialize, node code fix loop (#1), and dynamic canv
     assert.deepEqual(failRun.data.nodes.delay1.blockedBy, { path: [], nodeId: 'exec1' });
 
     // Fix code via node.update and re-run
-    const updated = await callTool(srv.url, seq++, 'node.update', {
+    const updated = await callTool(mcpUrl, seq++, 'node.update', {
       path: 'main.wg.json',
       id: 'exec1',
       patch: { code: 'return 42;' },
     });
     assert.equal(updated.isError, false);
 
-    const okRun = await callTool<{ runId: string; status: string }>(srv.url, seq++, 'run.play', { path: 'main.wg.json' });
+    const okRun = await callTool<{ runId: string; status: string }>(mcpUrl, seq++, 'run.play', { path: 'main.wg.json' });
     assert.equal(okRun.data.status, 'succeeded');
 
     const report = await callTool<{ nodes: Record<string, { state: string; value?: unknown }> }>(
-      srv.url,
+      mcpUrl,
       seq++,
       'run.report',
       { runId: okRun.data.runId, keys: ['delay1'] },
@@ -158,7 +147,7 @@ test('MCP endpoint handles initialize, node code fix loop (#1), and dynamic canv
 
     // 3. Create a <canvas> drawing board kind via MCP (#2-#5)
     const createdKind = await callTool<{ info: { type: string; hasView: boolean; hash: string } }>(
-      srv.url,
+      mcpUrl,
       seq++,
       'kind.create',
       {
@@ -204,7 +193,7 @@ export default function View({ data, updateNode }: NodeContentProps) {
 
     // 4. Unit-test the kind first via kind.test (#5)
     const kindTest = await callTool<{ ok: boolean; passed: number; total: number; view: { ok: boolean } }>(
-      srv.url,
+      mcpUrl,
       seq++,
       'kind.test',
       { type: 'canvasBoard' },
@@ -216,7 +205,7 @@ export default function View({ data, updateNode }: NodeContentProps) {
     assert.equal(kindTest.data.total, 2);
 
     // 5. Add canvasBoard to main.wg.json, wire into calcExec, update pixels, and run
-    const addedBoard = await callTool<{ id: string }>(srv.url, seq++, 'node.add', {
+    const addedBoard = await callTool<{ id: string }>(mcpUrl, seq++, 'node.add', {
       path: 'main.wg.json',
       kind: 'canvasBoard',
       position: { x: 0, y: 0 },
@@ -224,7 +213,7 @@ export default function View({ data, updateNode }: NodeContentProps) {
     });
     const boardId = addedBoard.data.id;
 
-    const addedSum = await callTool<{ id: string }>(srv.url, seq++, 'node.add', {
+    const addedSum = await callTool<{ id: string }>(mcpUrl, seq++, 'node.add', {
       path: 'main.wg.json',
       kind: 'calcExec',
       position: { x: 300, y: 0 },
@@ -234,7 +223,7 @@ export default function View({ data, updateNode }: NodeContentProps) {
     });
     const sumId = addedSum.data.id;
 
-    const connected = await callTool(srv.url, seq++, 'edge.connect', {
+    const connected = await callTool(mcpUrl, seq++, 'edge.connect', {
       path: 'main.wg.json',
       source: boardId,
       target: sumId,
@@ -246,31 +235,30 @@ export default function View({ data, updateNode }: NodeContentProps) {
       status: string;
       kinds?: Record<string, { version?: number | string; hash?: string }>;
       nodes: Record<string, { state: string; value?: unknown }>;
-    }>(srv.url, seq++, 'run.play', { path: 'main.wg.json' });
+    }>(mcpUrl, seq++, 'run.play', { path: 'main.wg.json' });
     assert.equal(graphRun.data.status, 'succeeded');
     assert.deepEqual(graphRun.data.nodes[boardId].value, [[1, 0], [1, 0]]);
     assert.equal(graphRun.data.nodes[sumId].value, 2);
     assert.equal(graphRun.data.kinds?.canvasBoard?.hash, createdKind.data.info.hash);
 
     // 6. Deleting the kind reports readable node.unknown_kind on subsequent run
-    const deleted = await callTool(srv.url, seq++, 'kind.delete', { type: 'canvasBoard' });
+    const deleted = await callTool(mcpUrl, seq++, 'kind.delete', { type: 'canvasBoard' });
     assert.equal(deleted.isError, false);
 
     const afterDelete = await callTool<{
       status: string;
       nodes: Record<string, { state: string; error?: { code: string } }>;
-    }>(srv.url, seq++, 'run.play', { path: 'main.wg.json' });
+    }>(mcpUrl, seq++, 'run.play', { path: 'main.wg.json' });
     assert.equal(afterDelete.data.status, 'failed');
     assert.equal(afterDelete.data.nodes[boardId].error?.code, 'node.unknown_kind');
   } finally {
-    closeProject();
-    clearProjectKinds();
-    await srv.close();
-    fs.rmSync(root, { recursive: true, force: true });
+    for (const rt of runtimes.allRuntimes()) await rt.dispose();
+    await new Promise<void>((resolve) => app.close(() => resolve()));
+    fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
 
-test('MCP acts as a first-class builder across managed projects: create, secrets.declare, nodes, arrange, run, and clear', async () => {
+test('Project MCP acts as a first-class builder: secrets.declare, nodes, arrange, run, and clear', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wg-mcp-platform-'));
   const runtimes = new ProjectRuntimeManager(dataDir);
   await runtimes.init();
@@ -279,27 +267,16 @@ test('MCP acts as a first-class builder across managed projects: create, secrets
   const addr = app.address();
   assert.ok(addr && typeof addr === 'object');
   const baseUrl = `http://127.0.0.1:${addr.port}`;
-  const mcpUrl = `${baseUrl}/mcp`;
 
   try {
     let seq = 1;
-    const init = await rpc(mcpUrl, seq++, 'initialize', { protocolVersion: '2025-03-26' });
+    // 1. Create a managed project via HTTP API and connect to its project-level MCP endpoint
+    const projectMcpUrl = await createManagedProject(baseUrl, 'mcp-first-class', 'MCP First-Class Workflow');
+    const init = await rpc(projectMcpUrl, seq++, 'initialize', { protocolVersion: '2025-03-26' });
     assert.ok(init.result);
 
-    // 1. Create a managed project via MCP
-    const created = await callTool<{ project: { id: string; name: string } }>(mcpUrl, seq++, 'projects.create', {
-      id: 'mcp-first-class',
-      name: 'MCP First-Class Workflow',
-    });
-    assert.equal(created.isError, false);
-    assert.equal(created.data.project.id, 'mcp-first-class');
-
-    const listed = await callTool<{ projects: Array<{ id: string }> }>(mcpUrl, seq++, 'projects.list');
-    assert.ok(listed.data.projects.some((p) => p.id === 'mcp-first-class'));
-
     // 2. Declare required secret key without returning values
-    const declared = await callTool<{ keys: string[]; added: string[] }>(mcpUrl, seq++, 'secrets.declare', {
-      projectId: 'mcp-first-class',
+    const declared = await callTool<{ keys: string[]; added: string[] }>(projectMcpUrl, seq++, 'secrets.declare', {
       keys: ['DEMO_API_KEY'],
     });
     assert.equal(declared.isError, false);
@@ -307,7 +284,6 @@ test('MCP acts as a first-class builder across managed projects: create, secrets
     assert.deepEqual(declared.data.added, ['DEMO_API_KEY']);
 
     // 3. Build workflow via per-project /api/projects/:id/mcp endpoint, auto-arrange, run, and clear
-    const projectMcpUrl = `${baseUrl}/api/projects/mcp-first-class/mcp`;
     const n1 = await callTool<{ id: string }>(projectMcpUrl, seq++, 'node.add', {
       kind: 'calcNumber',
       data: { value: 21 },
@@ -383,31 +359,28 @@ test('MCP exposes self-documenting resources/guide, node.get edges, incremental 
 
   try {
     let seq = 1;
-    const globalMcp = `${baseUrl}/mcp`;
-    const init = await rpc(globalMcp, seq++, 'initialize', { protocolVersion: '2025-03-26' });
+    const projMcp = await createManagedProject(baseUrl, 'debug-proj', 'Debug Project');
+    const init = await rpc(projMcp, seq++, 'initialize', { protocolVersion: '2025-03-26' });
     assert.equal(typeof init.result?.instructions, 'string');
     assert.ok((init.result?.instructions as string).includes('kind.guide'));
     assert.ok((init.result?.capabilities as { resources?: unknown })?.resources);
 
-    const resList = await rpc(globalMcp, seq++, 'resources/list');
+    const resList = await rpc(projMcp, seq++, 'resources/list');
     const uris = ((resList.result?.resources as Array<{ uri: string }>) ?? []).map((r) => r.uri);
     assert.ok(uris.includes('work-graph://docs/kind-authoring'));
     assert.ok(uris.includes('work-graph://docs/builtin-kinds'));
 
-    const resRead = await rpc(globalMcp, seq++, 'resources/read', { uri: 'work-graph://docs/kind-authoring' });
+    const resRead = await rpc(projMcp, seq++, 'resources/read', { uri: 'work-graph://docs/kind-authoring' });
     const contents = (resRead.result?.contents as Array<{ text: string }>) ?? [];
     assert.ok(contents[0]?.text.includes('createPortal'));
 
     const guide = await callTool<{
       viewContract: { hostExternals: Record<string, unknown> };
       roles: Array<{ role: string }>;
-    }>(globalMcp, seq++, 'kind.guide');
+    }>(projMcp, seq++, 'kind.guide');
     assert.equal(guide.isError, false);
     assert.ok(guide.data.viewContract.hostExternals['react-dom']);
     assert.ok(guide.data.roles.some((r) => r.role === 'preview'));
-
-    await callTool(globalMcp, seq++, 'projects.create', { id: 'debug-proj', name: 'Debug Project' });
-    const projMcp = `${baseUrl}/api/projects/debug-proj/mcp`;
 
     await callTool(projMcp, seq++, 'graph.save', {
       path: 'main.wg.json',

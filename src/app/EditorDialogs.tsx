@@ -42,10 +42,6 @@ interface EditorDialogsProps {
   onCloseRenameDialog: () => void;
   mcpOpen: boolean;
   onCloseMcp: () => void;
-  isLeaseHolder: boolean;
-  pendingLeaseRequest: { clientId: string; label: string } | null;
-  myClientId: string;
-  onRespondLease: (requesterId: string, accept: boolean) => void;
   codeNode: GraphNode | undefined;
   noteNode: GraphNode | undefined;
   previewNode: GraphNode | undefined;
@@ -89,10 +85,6 @@ export function EditorDialogs({
   onCloseRenameDialog,
   mcpOpen,
   onCloseMcp,
-  isLeaseHolder,
-  pendingLeaseRequest,
-  myClientId,
-  onRespondLease,
   codeNode,
   noteNode,
   previewNode,
@@ -174,16 +166,7 @@ export function EditorDialogs({
           onClose={onCloseRenameDialog}
         />
       )}
-      {mcpOpen && <McpDialog projectId={managedId} projectName={projectDisplayName} onClose={onCloseMcp} />}
-      {managedId && isLeaseHolder && pendingLeaseRequest && pendingLeaseRequest.clientId !== myClientId && (
-        <ConfirmDialog
-          message={t('lease.handoverPrompt', { label: pendingLeaseRequest.label })}
-          confirmLabel={t('lease.accept')}
-          cancelLabel={t('lease.reject')}
-          onConfirm={() => onRespondLease(pendingLeaseRequest.clientId, true)}
-          onCancel={() => onRespondLease(pendingLeaseRequest.clientId, false)}
-        />
-      )}
+      {mcpOpen && managedId && <McpDialog projectId={managedId} projectName={projectDisplayName} onClose={onCloseMcp} />}
       {codeNode && !topologyReadOnly && (
         <CodeDialog
           code={(codeNode.data as Partial<ExecData>).code ?? ''}
