@@ -93,3 +93,25 @@ test('a layered layout stacks all nodes in one column when there are no wires', 
   assert.ok(pos.get('n2')!.y < pos.get('n3')!.y && pos.get('n3')!.y < pos.get('n1')!.y);
   assert.ok(apart(placed(items, pos), 0));
 });
+
+test('a layered layout with fixed obstacles shifts the arranged group clear of unselected nodes', () => {
+  const moving = [item('a', 0, 0), item('b', 0, 100)];
+  const fixed = [item('wall', 196, 0, 100, 50)];
+  const pos = layeredLayout(moving, [{ source: 'a', target: 'b' }], undefined, fixed);
+  const all = [...placed(moving, pos), ...fixed];
+  assert.ok(apart(all, 40 - 1e-6), `expected arranged nodes to avoid fixed obstacle: ${JSON.stringify(all)}`);
+});
+
+test('a layered layout with surrounding fixed obstacles falls back to per-column clearance', () => {
+  const moving = [item('a', 0, 0), item('b', 0, 100)];
+  // Bracket fixed nodes on left, right, top, and at the exact target position so no single group shift avoids all of them.
+  const fixed = [
+    item('wall', 196, 0, 100, 50),
+    item('left', -120, 0, 100, 300),
+    item('right', 350, 0, 100, 300),
+    item('top', 0, -120, 300, 100),
+  ];
+  const pos = layeredLayout(moving, [{ source: 'a', target: 'b' }], undefined, fixed);
+  const all = [...placed(moving, pos), ...fixed];
+  assert.ok(apart(all, 0), `expected every arranged node to avoid fixed obstacles: ${JSON.stringify(all)}`);
+});

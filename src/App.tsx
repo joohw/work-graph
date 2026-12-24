@@ -1549,15 +1549,17 @@ function Editor() {
     setDoc(next);
   }, [doc, setDoc, topologyReadOnly]);
 
-  // 按层排布: lays out the selected nodes, or every node of the open graph when fewer than two are selected.
+  // 按层排布: lays out the selected nodes (avoiding unselected ones), or every node of the open graph when fewer than two are selected.
   const arrangeNodes = useCallback(() => {
     if (topologyReadOnly) return;
     const selected = doc.nodes.filter((n) => n.selected);
     const subset = selected.length > 1 ? selected : doc.nodes;
     const ids = new Set(subset.map((n) => n.id));
+    const fixed = selected.length > 1 ? doc.nodes.filter((n) => !ids.has(n.id)) : [];
     const arranged = arrange(
       subset,
       doc.edges.filter((e) => ids.has(e.source) && ids.has(e.target)),
+      fixed,
     );
     const positions = new Map(arranged.map((n) => [n.id, n.position] as const));
     setDoc((d) => ({

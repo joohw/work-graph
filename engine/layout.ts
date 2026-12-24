@@ -48,7 +48,13 @@ function backEdges(reading: LayoutItem[], edges: LayoutLink[]): Set<LayoutLink> 
 // leftmost layer (column 0), while wired nodes follow by longest path from a wired node with no inputs, so every wire
 // points to a later column. Within a column, nodes are ordered by their neighbours (barycentre sweeps) to cut crossings.
 // Wires that close a cycle do not count for the ranks.
-export function layeredLayout(items: LayoutItem[], links: LayoutLink[], gap: Point = LAYER_GAP): Map<string, Point> {
+// When `fixed` items are provided (e.g., unselected nodes during a partial arrange), the placed group avoids overlapping them.
+export function layeredLayout(
+  items: LayoutItem[],
+  links: LayoutLink[],
+  gap: Point = LAYER_GAP,
+  fixed: readonly LayoutItem[] = [],
+): Map<string, Point> {
   if (items.length === 0) return new Map();
   const origin = originOf(items);
   const byId = new Map(items.map((i) => [i.id, i] as const));
@@ -135,5 +141,99 @@ export function layeredLayout(items: LayoutItem[], links: LayoutLink[], gap: Poi
     }
     x += width + gap.x;
   }
-  return positions;
+  return fixed.length > 0 ? avoidFixed(items, columns, byId, positions, fixed, gap) : positions;
+}
+
+function overlaps(ax: number, ay: number, aw: number, ah: number, b: LayoutItem, clear: Point): boolean {
+  return (
+    ax - clear.x < b.x + b.width &&
+    b.x - clear.x < ax + aw &&
+    ay - clear.y < b.y + b.height &&
+    b.y - clear.y < ay + ah
+  );
+}
+
+// Shifts the placed group away from fixed obstacles when possible, or pushes colliding items down within their columns.
+function avoidFixed(
+  items: LayoutItem[],
+  columns: string[][],
+  byId: Map<string, LayoutItem>,
+  positions: Map<string, Point>,
+  fixed: readonly LayoutItem[],
+  gap: Point,
+): Map<string, Point> {
+  const clear: Point = { x: Math.min(gap.x, 40), y: gap.y };
+  const placed = items.map((item) => ({ item, ...positions.get(item.id)! }));
+  const hitsFixed = (dx: number, dy: number) =>
+    placed.some((p) => fixed.some((f) => overlaps(p.x + dx, p.y + dy, p.item.width, p.item.height, f, clear)));
+
+  if (!hitsFixed(0, 0)) return positions;
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const p of placed) {
+    minX = Math.min(minX, p.x);
+    minY = Math.min(minY, p.y);
+    maxX = Math.max(maxX, p.x + p.item.width);
+    maxY = Math.max(maxY, p.y + p.item.height);
+  }
+
+  const dxs = new Set<number>([0]);
+  const dys = new Set<number>([0]);
+  for (const f of fixed) {
+    dys.add(Math.round(f.y + f.height + clear.y - minY));
+    dys.add(Math.round(f.y - clear.y - maxY));
+    dxs.add(Math.round(f.x + f.width + clear.x - minX));
+    dxs.add(Math.round(f.x - clear.x - maxX));
+    for (const p of placed) {
+      if (!overlaps(p.x, p.y, p.item.width, p.item.height, f, clear)) continue;
+      dys.add(Math.round(f.y + f.height + clear.y - p.y));
+      dys.add(Math.round(f.y - clear.y - p.item.height - p.y));
+      dxs.add(Math.round(f.x + f.width + clear.x - p.x));
+      dxs.add(Math.round(f.x - clear.x - p.item.width - p.x));
+    }
+  }
+
+  const candidates: Point[] = [];
+  for (const dx of dxs) {
+    for (const dy of dys) {
+      if (dx === 0 && dy === 0) continue;
+      candidates.push({ x: dx, y: dy });
+    }
+  }
+  candidates.sort((a, b) => Math.abs(a.x) + Math.abs(a.y) - (Math.abs(b.x) + Math.abs(b.y)));
+
+  for (const shift of candidates) {
+    if (!hitsFixed(shift.x, shift.y)) {
+      const shifted = new Map<string, Point>();
+      for (const p of placed) shifted.set(p.item.id, { x: p.x + shift.x, y: p.y + shift.y });
+      return shifted;
+    }
+  }
+
+  // Fallback when fixed items surround the group: push colliding items downward per column.
+  const out = new Map(positions);
+  for (const column of columns) {
+    let cursor = -Infinity;
+    for (const id of column) {
+      const item = byId.get(id)!;
+      const pos = out.get(id)!;
+      let y = Math.max(pos.y, cursor);
+      let bumped = true;
+      while (bumped) {
+        bumped = false;
+        for (const f of fixed) {
+          if (overlaps(pos.x, y, item.width, item.height, f, clear)) {
+            y = Math.round(f.y + f.height + clear.y);
+            bumped = true;
+          }
+        }
+      }
+      out.set(id, { x: pos.x, y });
+      cursor = y + item.height + gap.y;
+    }
+  }
+  return out;
 }
