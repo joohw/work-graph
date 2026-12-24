@@ -313,6 +313,16 @@ button:disabled {
   color: var(--destructive);
 }
 
+.toolbar.playback .edit {
+  color: var(--foreground);
+}
+
+.toolbar.playback .edit[aria-pressed='true'],
+.toolbar.playback .edit[aria-pressed='true']:hover {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
 .toolbar.playback .runs-history-btn {
   width: auto;
   padding: 0 10px;

@@ -1810,9 +1810,7 @@ function Editor() {
           clearProjectError={project.clearError}
           secretCount={project.secretKeys.length}
           isLeaseReadOnly={isLeaseReadOnly}
-          effectiveReadOnly={effectiveReadOnly}
           hasInspectedRun={inspectedRun !== null}
-          inspectedRunId={inspectedRun?.run.id ?? null}
           topologyUnlocked={topologyUnlocked}
           setTopologyUnlocked={setTopologyUnlocked}
           mcpOpen={mcpOpen}
@@ -1826,19 +1824,6 @@ function Editor() {
           availableGraphs={project.graphs}
           activeGraph={project.active}
           onSelectGraph={(graph) => void project.selectGraph(graph)}
-          activeRun={activeRun}
-          controlBusy={controlBusy}
-          pendingCount={pending.size}
-          hasRunState={hasRunState}
-          stepEnded={stepEnded}
-          onTogglePause={() => void togglePause()}
-          onPlayMain={playMain}
-          onAdvanceMain={advanceMain}
-          onStopCurrentRun={() => void stopCurrentRun()}
-          onRequestReset={requestReset}
-          projectRuns={projectRuns}
-          onRefreshRuns={() => void refreshProjectRuns()}
-          onInspectRun={(item) => void inspectHistoricalRun(item)}
         />
         {!hasProject && (
           <HomePage
@@ -1870,6 +1855,7 @@ function Editor() {
           >
             <CanvasBanners
               hasInspectedRun={inspectedRun !== null}
+              inspectedRunId={inspectedRun?.run.id ?? null}
               onExitInspectedRun={() => {
                 setScope([]);
                 setInspectedRun(null);
@@ -1882,6 +1868,10 @@ function Editor() {
               onGoTo={goTo}
               readOnly={readOnly}
               isLeaseReadOnly={isLeaseReadOnly}
+              effectiveReadOnly={effectiveReadOnly}
+              topologyUnlocked={topologyUnlocked}
+              onToggleTopology={() => setTopologyUnlocked((v) => !v)}
+              onLockTopology={() => setTopologyUnlocked(false)}
               route={route}
               routeRunId={routeRunId}
               leaseHolderLabel={leaseHolderLabel}
@@ -1892,6 +1882,19 @@ function Editor() {
               onForkExample={(template, name) => setCreateDialog({ initialTemplate: template, initialName: name })}
               onRequestEdit={() => void project.requestEdit()}
               onClearLeaseNotice={project.clearLeaseNotice}
+              activeRun={activeRun}
+              controlBusy={controlBusy}
+              pendingCount={pending.size}
+              hasRunState={hasRunState}
+              stepEnded={stepEnded}
+              onTogglePause={() => void togglePause()}
+              onPlayMain={playMain}
+              onAdvanceMain={advanceMain}
+              onStopCurrentRun={() => void stopCurrentRun()}
+              onRequestReset={requestReset}
+              projectRuns={projectRuns}
+              onRefreshRuns={() => void refreshProjectRuns()}
+              onInspectRun={(item) => void inspectHistoricalRun(item)}
             />
             <ProjectContext.Provider value={projectView}>
               <ReactFlow

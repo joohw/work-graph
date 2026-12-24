@@ -308,7 +308,7 @@
   right: 10px;
 }
 
-/* Top-left floating stack on the canvas: historical run banner and cluster breadcrumb trail. */
+/* Top-left floating stack on the canvas: playback/edit controls and cluster breadcrumb trail. */
 .canvas-top-left {
   position: absolute;
   top: 12px;
@@ -319,6 +319,14 @@
   align-items: flex-start;
   gap: 8px;
   max-width: calc(100% - 24px);
+}
+
+.canvas-top-left > .toolbar.playback {
+  --square: 32px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-control);
+  overflow: hidden;
+  box-shadow: var(--shadow-panel);
 }
 
 .scope-trail {
